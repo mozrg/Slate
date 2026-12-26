@@ -552,7 +552,7 @@
           </svg>
           <strong data-tauri-drag-region>Slate</strong>
           <span data-tauri-drag-region>/</span>
-          <span id="tb-mode" class="mono" data-tauri-drag-region>Setup v0.3.0</span>
+          <span id="tb-mode" class="mono" data-tauri-drag-region>Setup v0.3.1</span>
         </div>
 
         <div class="tb-right">
@@ -630,7 +630,7 @@
           </div>
 
           <div class="rail-foot mono" id="rail-meta">
-            v0.3.0 · Windows x64
+            v0.3.1 · Windows x64
           </div>
         </aside>
 
@@ -793,6 +793,7 @@
     </div>
 
     <script>
+      (function () {
       const I18N = {
         ru: {
           railDesc: "Быстрый лаунчер Minecraft на Rust",
@@ -878,13 +879,28 @@
         },
       };
 
-      const tauriApi = window.__TAURI__;
-      const isTauri = Boolean(tauriApi && tauriApi.core);
+      function getInvoke() {
+        if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
+          return window.__TAURI__.core.invoke;
+        }
+        if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) {
+          return window.__TAURI_INTERNALS__.invoke;
+        }
+        return null;
+      }
+
+      const inTauri = Boolean(getInvoke());
+
+      function invokeCmd(cmd, args) {
+        const fn = getInvoke();
+        if (!fn) return Promise.reject(new Error("Tauri IPC unavailable"));
+        return fn(cmd, args || {});
+      }
 
       let lang = (navigator.language || "ru").toLowerCase().startsWith("en") ? "en" : "ru";
       let ctx = {
         mode: "install",
-        version: "0.3.0",
+        version: "0.3.1",
         defaultDir: "C:\\Users\\User\\AppData\\Local\\Slate",
         dataDir: "C:\\Users\\User\\AppData\\Roaming\\SlateLauncher",
         existingInstall: false,
@@ -956,12 +972,12 @@
         btn.addEventListener("click", () => applyLang(btn.getAttribute("data-lang")));
       });
 
-      // Window controls
+      // Window controls (handled via native Rust commands)
       document.getElementById("btn-min").addEventListener("click", () => {
-        if (isTauri) tauriApi.window.getCurrentWindow().minimize();
+        if (inTauri) invokeCmd("win_minimize").catch(() => {});
       });
       const closeWin = () => {
-        if (isTauri) tauriApi.window.getCurrentWindow().close();
+        if (inTauri) invokeCmd("win_close").catch(() => {});
       };
       document.getElementById("btn-close").addEventListener("click", closeWin);
       document.getElementById("btn-done-close").addEventListener("click", closeWin);
@@ -969,10 +985,12 @@
 
       // Browse folder
       document.getElementById("btn-browse").addEventListener("click", async () => {
-        if (!isTauri) return;
+        if (!inTauri) return;
         const cur = document.getElementById("input-dir").value;
-        const picked = await tauriApi.core.invoke("pick_install_dir", { current: cur });
-        if (picked) document.getElementById("input-dir").value = picked;
+        try {
+          const picked = await invokeCmd("pick_install_dir", { current: cur });
+          if (picked) document.getElementById("input-dir").value = picked;
+        } catch {}
       });
 
       // Install action
@@ -988,8 +1006,7 @@
         document.getElementById("prog-title").textContent = I18N[lang].installingTitle;
         document.getElementById("prog-sub").textContent = I18N[lang].installingSub;
 
-        if (!isTauri) {
-          // Browser preview simulation
+        if (!inTauri) {
           document.getElementById("prog-pct").textContent = "68%";
           document.getElementById("prog-fill").style.width = "68%";
           document.getElementById("prog-stage").textContent = I18N[lang].stages.download;
@@ -999,7 +1016,7 @@
         }
 
         try {
-          const res = await tauriApi.core.invoke("start_install", {
+          const res = await invokeCmd("start_install", {
             req: {
               installDir: dir,
               desktopShortcut: isChecked("chk-desktop"),
@@ -1024,13 +1041,13 @@
 
       // Launch button on completion screen
       document.getElementById("btn-done-launch").addEventListener("click", async () => {
-        if (!isTauri) return;
-        await tauriApi.core.invoke("launch_installed", { installDir: installedDir });
+        if (!inTauri) return;
+        await invokeCmd("launch_installed", { installDir: installedDir });
       });
 
       // Uninstall action
       document.getElementById("btn-uninstall").addEventListener("click", async () => {
-        if (!isTauri) return;
+        if (!inTauri) return;
         const errEl = document.getElementById("uninstall-error");
         errEl.classList.remove("show");
         setStep(2);
@@ -1040,7 +1057,7 @@
         document.getElementById("prog-target-path").textContent = ctx.defaultDir;
 
         try {
-          await tauriApi.core.invoke("start_uninstall", {
+          await invokeCmd("start_uninstall", {
             installDir: ctx.defaultDir,
             removeUserData: isChecked("chk-rmdata"),
           });
@@ -1060,25 +1077,29 @@
 
       // Bootstrap context + live progress listener
       (async () => {
-        if (isTauri) {
+        if (inTauri) {
           try {
-            ctx = await tauriApi.core.invoke("get_setup_context");
+            ctx = await invokeCmd("get_setup_context");
           } catch {}
-          await tauriApi.event.listen("install-progress", (e) => {
-            const p = e.payload;
-            const stageLabel = I18N[lang].stages[p.stage] || p.stage;
-            document.getElementById("prog-stage").textContent = stageLabel;
-            document.getElementById("prog-pct").textContent = `${p.percent}%`;
-            document.getElementById("prog-fill").style.width = `${Math.max(4, p.percent)}%`;
-            if (p.totalBytes > 0) {
-              document.getElementById("prog-bytes").textContent =
-                `${fmtBytes(p.downloadedBytes)} / ${fmtBytes(p.totalBytes)}`;
-            } else if (p.downloadedBytes > 0) {
-              document.getElementById("prog-bytes").textContent = fmtBytes(p.downloadedBytes);
+          try {
+            if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
+              await window.__TAURI__.event.listen("install-progress", (e) => {
+                const p = e.payload;
+                const stageLabel = I18N[lang].stages[p.stage] || p.stage;
+                document.getElementById("prog-stage").textContent = stageLabel;
+                document.getElementById("prog-pct").textContent = `${p.percent}%`;
+                document.getElementById("prog-fill").style.width = `${Math.max(4, p.percent)}%`;
+                if (p.totalBytes > 0) {
+                  document.getElementById("prog-bytes").textContent =
+                    `${fmtBytes(p.downloadedBytes)} / ${fmtBytes(p.totalBytes)}`;
+                } else if (p.downloadedBytes > 0) {
+                  document.getElementById("prog-bytes").textContent = fmtBytes(p.downloadedBytes);
+                }
+                document.getElementById("prog-speed").textContent =
+                  p.speedBps > 0 ? `${(p.speedBps / (1024 * 1024)).toFixed(1)} MB/s` : "—";
+              });
             }
-            document.getElementById("prog-speed").textContent =
-              p.speedBps > 0 ? `${(p.speedBps / (1024 * 1024)).toFixed(1)} MB/s` : "—";
-          });
+          } catch {}
         }
 
         document.getElementById("tb-mode").textContent =
@@ -1091,6 +1112,7 @@
         if (ctx.mode === "uninstall") {
           showView("view-uninstall");
         }
+      })();
       })();
     </script>
   </body>

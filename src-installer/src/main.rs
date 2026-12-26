@@ -15,8 +15,6 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const RELEASE_TAG_URL: &str =
-    "https://github.com/mozrg/Slate/releases/download/v0.3.0/Slate-Portable-x64.exe";
 const RELEASE_LATEST_URL: &str =
     "https://github.com/mozrg/Slate/releases/latest/download/Slate-Portable-x64.exe";
 
@@ -262,6 +260,16 @@ fn emit_progress(
 }
 
 #[tauri::command]
+fn win_minimize(window: tauri::WebviewWindow) {
+    let _ = window.minimize();
+}
+
+#[tauri::command]
+fn win_close(window: tauri::WebviewWindow) {
+    let _ = window.close();
+}
+
+#[tauri::command]
 fn get_setup_context() -> SetupContext {
     let uninstall = is_uninstall_mode();
     let def_dir = if uninstall {
@@ -373,8 +381,11 @@ async fn start_install(app: AppHandle, req: InstallRequest) -> Result<InstallRes
             .build()
             .map_err(|e| e.to_string())?;
 
+        let tag_url = format!(
+            "https://github.com/mozrg/Slate/releases/download/v{VERSION}/Slate-Portable-x64.exe"
+        );
         let mut resp = client
-            .get(RELEASE_TAG_URL)
+            .get(&tag_url)
             .send()
             .await
             .map_err(|e| format!("Ошибка сети при загрузке Slate: {e}"))?;
@@ -536,6 +547,8 @@ async fn start_uninstall(
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            win_minimize,
+            win_close,
             get_setup_context,
             pick_install_dir,
             start_install,
