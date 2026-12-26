@@ -1,0 +1,187 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Search, Trash2 } from "lucide-react";
+import type { GameLogEvent, GameStatusEvent, Instance } from "../types";
+import type { LocaleStrings } from "../i18n";
+import { SlateCheckbox, SlateSegmented } from "./SlateUI";
+
+interface ConsoleViewProps {
+  t: LocaleStrings;
+  logs: GameLogEvent[];
+  lastStatus: GameStatusEvent | null;
+  runningInstance: Instance | undefined;
+  onClear: () => void;
+}
+
+type LogLevelFilter = "ALL" | "INFO" | "WARN" | "ERROR";
+
+export const ConsoleView: React.FC<ConsoleViewProps> = ({
+  t,
+  logs,
+  lastStatus,
+  runningInstance,
+  onClear,
+}) => {
+  const [filterText, setFilterText] = useState("");
+  const [levelFilter, setLevelFilter] = useState<LogLevelFilter>("ALL");
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    return logs.filter((entry) => {
+      if (levelFilter !== "ALL" && entry.level !== levelFilter) return false;
+      if (q && !entry.line.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [logs, filterText, levelFilter]);
+
+  useEffect(() => {
+    if (autoScroll && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [filtered.length, autoScroll]);
+
+  const handleCopy = () => {
+    const text = filtered
+      .map((l) => `[${l.timestamp}] [${l.level}] ${l.line}`)
+      .join("\n");
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <div className="h-full flex flex-col px-8 py-6 gap-4 overflow-hidden animate-page-enter">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-3">
+          <h1 className="text-[28px] leading-[1.15] font-medium text-[#ededed] tracking-[-0.015em]">
+            {t.console.title}
+          </h1>
+          {runningInstance ? (
+            <span className="flex items-center gap-2 font-mono-num text-[12px] text-[#4cc38a]">
+              <span className="w-2 h-2 rounded-full bg-[#4cc38a]" />
+              {runningInstance.name}
+              {lastStatus?.pid ? ` · ${t.console.pidLabel} ${lastStatus.pid}` : ""}
+            </span>
+          ) : lastStatus?.exitCode !== null && lastStatus?.exitCode !== undefined ? (
+            <span
+              className={`font-mono-num text-[12px] ${
+                lastStatus.exitCode === 0 ? "text-[#85858b]" : "text-[#e5484d]"
+              }`}
+            >
+              {t.console.exitCodeLabel} {lastStatus.exitCode}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopy}
+            disabled={filtered.length === 0}
+            className="h-8 px-3 rounded-[8px] bg-[#19191b] hover:bg-[#232325] disabled:opacity-40 border border-[rgba(237,237,237,0.08)] text-[12px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 t-fast active:scale-[0.97] cursor-pointer"
+          >
+            {copied ? (
+              <Check size={14} strokeWidth={1.5} className="text-[#4cc38a]" />
+            ) : (
+              <Copy size={14} strokeWidth={1.5} />
+            )}
+            <span>{copied ? t.common.copied : t.console.copyAll}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            disabled={logs.length === 0}
+            className="h-8 px-3 rounded-[8px] bg-[#19191b] hover:bg-[#232325] disabled:opacity-40 border border-[rgba(237,237,237,0.08)] text-[12px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 t-fast active:scale-[0.97] cursor-pointer"
+          >
+            <Trash2 size={14} strokeWidth={1.5} />
+            <span>{t.console.clear}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter toolbar (100% custom controls) */}
+      <div className="flex items-center gap-3 shrink-0 flex-wrap">
+        <div className="relative flex-1 min-w-[200px] max-w-[360px]">
+          <Search
+            size={14}
+            strokeWidth={1.5}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#85858b]"
+          />
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder={t.console.filterPlaceholder}
+            className="w-full h-9 pl-8 pr-3 rounded-[8px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] focus:border-[rgba(237,237,237,0.2)] text-[13px] text-[#ededed] placeholder:text-[#85858b] t-fast"
+          />
+        </div>
+
+        <SlateSegmented<LogLevelFilter>
+          value={levelFilter}
+          onChange={setLevelFilter}
+          options={[
+            { value: "ALL", label: t.console.levelAll },
+            { value: "INFO", label: "INFO" },
+            { value: "WARN", label: "WARN" },
+            { value: "ERROR", label: "ERROR" },
+          ]}
+        />
+
+        <div className="ml-auto">
+          <SlateCheckbox
+            checked={autoScroll}
+            onChange={setAutoScroll}
+            label={t.console.autoScroll}
+          />
+        </div>
+      </div>
+
+      {/* Monospace log buffer */}
+      <div
+        ref={scrollRef}
+        className="flex-1 rounded-[12px] bg-[#0f0f10] border border-[rgba(237,237,237,0.08)] p-4 overflow-y-auto font-mono-num text-[12px] leading-[19px] select-text"
+      >
+        {filtered.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-[#85858b] font-sans text-[13px]">
+            {t.console.emptyState}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-0.5">
+            {filtered.map((entry, idx) => {
+              const color =
+                entry.level === "ERROR"
+                  ? "text-[#e5484d]"
+                  : entry.level === "WARN"
+                    ? "text-[#d9a05b]"
+                    : entry.level === "DEBUG"
+                      ? "text-[#85858b]"
+                      : "text-[#d4d4d8]";
+              return (
+                <div key={idx} className="flex gap-3 break-all">
+                  <span className="text-[#626269] shrink-0 select-none">
+                    {entry.timestamp}
+                  </span>
+                  <span
+                    className={`w-11 shrink-0 select-none ${
+                      entry.level === "ERROR"
+                        ? "text-[#e5484d]"
+                        : entry.level === "WARN"
+                          ? "text-[#d9a05b]"
+                          : "text-[#85858b]"
+                    }`}
+                  >
+                    {entry.level}
+                  </span>
+                  <span className={color}>{entry.line}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

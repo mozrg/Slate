@@ -1,0 +1,42 @@
+[package]
+name = "slate-launcher"
+version = "0.2.0"
+description = "Fast Minecraft launcher with offline and Microsoft accounts, Modrinth and CurseForge support"
+authors = ["Slate"]
+edition = "2021"
+
+[lib]
+name = "slate_launcher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip", "deflate"] }
+futures-util = "0.3"
+sha1 = "0.10"
+md-5 = "0.10"
+hex = "0.4"
+uuid = { version = "1", features = ["v4"] }
+dirs = "6"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+walkdir = "2"
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+anyhow = "1"
+sysinfo = "0.33"
+urlencoding = "2"
+regex = "1"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

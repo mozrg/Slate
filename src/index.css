@@ -1,0 +1,289 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+
+:root {
+  /* Unslop graphite dark neutral ramp */
+  --bg-sidebar: #0f0f10;
+  --bg-page: #141415;
+  --bg-card: #19191b;
+  --bg-raised: #232325;
+  --bg-raised-hover: #2a2a2d;
+  --border-hairline: rgba(237, 237, 237, 0.08);
+  --border-strong: rgba(237, 237, 237, 0.14);
+  --text-primary: #ededed;
+  --text-secondary: #a1a1a6;
+  --text-muted: #85858b;
+  --accent: #4cc38a;
+  --accent-hover: #58cf96;
+  --accent-ink: #0c1712;
+  --danger: #e5484d;
+  --warning: #d9a05b;
+  --ease-slate: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    background-color: var(--bg-page);
+    color: var(--text-primary);
+    font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 20px;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Strip ugly browser number spinners everywhere */
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Active surface highlight from unslop tokens (subtle neutral step + top hairline, no glow) */
+.surface-active {
+  background: linear-gradient(180deg, #272729 0%, #212123 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  border-color: rgba(237, 237, 237, 0.12);
+}
+
+.btn-primary-highlight {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.btn-secondary-highlight {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* ── Unified Slate Motion System (single ease-out curve, compositor properties only) ── */
+.t-fast {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-slate);
+}
+
+.t-smooth {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease-slate);
+}
+
+.t-panel {
+  transition-property: opacity, transform;
+  transition-duration: 280ms;
+  transition-timing-function: var(--ease-slate);
+}
+
+@keyframes slate-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slate-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slate-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes slate-drawer-right {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slate-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes slate-popover-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes slate-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes slate-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes slate-check-draw {
+  from {
+    stroke-dashoffset: 18;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes slate-splash-slab-top {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slate-splash-slab-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slate-enter {
+  animation: slate-page-enter 280ms var(--ease-slate) both;
+}
+
+.animate-page-enter {
+  animation: slate-page-enter 260ms var(--ease-slate) both;
+}
+
+.animate-backdrop-in {
+  animation: slate-backdrop-in 180ms var(--ease-slate) both;
+}
+
+.animate-modal-in {
+  animation: slate-modal-in 240ms var(--ease-slate) both;
+}
+
+.animate-drawer-right {
+  animation: slate-drawer-right 240ms var(--ease-slate) both;
+}
+
+.animate-popover-in {
+  animation: slate-popover-in 160ms var(--ease-slate) both;
+}
+
+.animate-popover-up {
+  animation: slate-popover-up 160ms var(--ease-slate) both;
+}
+
+.animate-toast-in {
+  animation: slate-toast-in 220ms var(--ease-slate) both;
+}
+
+.animate-slate-spin {
+  animation: slate-spin 720ms linear infinite;
+}
+
+.animate-check-draw {
+  stroke-dasharray: 18;
+  animation: slate-check-draw 180ms var(--ease-slate) forwards;
+}
+
+.animate-stagger {
+  animation: slate-page-enter 260ms var(--ease-slate) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 7) * 32ms);
+}
+
+.animate-slab-top {
+  animation: slate-splash-slab-top 420ms var(--ease-slate) both;
+}
+
+.animate-slab-bottom {
+  animation: slate-splash-slab-bottom 420ms var(--ease-slate) 80ms both;
+}
+
+/* Custom graphite scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(237, 237, 237, 0.12);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(237, 237, 237, 0.24);
+}
+
+/* Focus ring inside palette */
+:focus-visible {
+  outline: 1.5px solid rgba(76, 195, 138, 0.65);
+  outline-offset: 2px;
+}

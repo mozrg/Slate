@@ -1,0 +1,676 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api";
+import { LOCALES } from "./i18n";
+import type {
+  AppConfig,
+  DownloadProgressEvent,
+  GameLogEvent,
+  GameStatusEvent,
+  ImportResult,
+  Instance,
+  JavaRuntime,
+  LanguageCode,
+  NavPage,
+  PublicAccount,
+  SystemInfo,
+  UpdateInfo,
+} from "./types";
+import { TitleBar } from "./components/TitleBar";
+import { Sidebar } from "./components/Sidebar";
+import { InstancesView } from "./components/InstancesView";
+import { BrowseView } from "./components/BrowseView";
+import { AccountsView } from "./components/AccountsView";
+import { ConsoleView } from "./components/ConsoleView";
+import { SettingsView } from "./components/SettingsView";
+import {
+  CreateInstanceModal,
+  EditInstanceModal,
+} from "./components/InstanceModals";
+import { CommandPalette } from "./components/CommandPalette";
+import { SplashScreen } from "./components/SplashScreen";
+import { DragDropOverlay } from "./components/DragDropOverlay";
+import { UrlImportModal } from "./components/UrlImportModal";
+
+interface ToastNotice {
+  id: number;
+  text: string;
+  tone: "neutral" | "error";
+}
+
+export const App: React.FC = () => {
+  const [activePage, setActivePage] = useState<NavPage>("instances");
+  const [appVersion, setAppVersion] = useState("0.2.0");
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
+  const [instances, setInstances] = useState<Instance[]>([]);
+  const [accounts, setAccounts] = useState<PublicAccount[]>([]);
+  const [javaRuntimes, setJavaRuntimes] = useState<JavaRuntime[]>([]);
+
+  // Startup splash state (eliminates black screen flash)
+  const [splashVisible, setSplashVisible] = useState(true);
+  const [splashMounted, setSplashMounted] = useState(true);
+  const [splashProgress, setSplashProgress] = useState(18);
+  const [splashStage, setSplashStage] = useState("Slate");
+
+  // Auto-updater state
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+
+  // Drag-and-drop state
+  const [dragActive, setDragActive] = useState(false);
+  const [dragCount, setDragCount] = useState(0);
+
+  const [activeInstanceId, setActiveInstanceId] = useState<string | null>(null);
+  const [preparingId, setPreparingId] = useState<string | null>(null);
+  const [activeDownload, setActiveDownload] =
+    useState<DownloadProgressEvent | null>(null);
+  const [logs, setLogs] = useState<GameLogEvent[]>([]);
+  const [lastStatus, setLastStatus] = useState<GameStatusEvent | null>(null);
+  const [unreadErrors, setUnreadErrors] = useState(0);
+
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [urlImportOpen, setUrlImportOpen] = useState(false);
+  const [editingInstance, setEditingInstance] = useState<Instance | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
+
+  const activeInstanceIdRef = useRef<string | null>(null);
+  activeInstanceIdRef.current = activeInstanceId;
+
+  const lang: LanguageCode =
+    config && config.language in LOCALES
+      ? (config.language as LanguageCode)
+      : "ru";
+  const t = LOCALES[lang];
+
+  const notify = useCallback(
+    (text: string, tone: "neutral" | "error" = "neutral") => {
+      const id = Date.now();
+      setToast({ id, text, tone });
+      setTimeout(() => {
+        setToast((cur) => (cur?.id === id ? null : cur));
+      }, 3800);
+    },
+    []
+  );
+
+  const refreshInstances = useCallback(async () => {
+    const list = await api.listInstances();
+    setInstances(list);
+    setActiveInstanceId((cur) => {
+      if (cur && list.some((i) => i.id === cur)) return cur;
+      return list[0]?.id ?? null;
+    });
+  }, []);
+
+  const refreshAccounts = useCallback(async () => {
+    const [accs, cfg] = await Promise.all([api.listAccounts(), api.getConfig()]);
+    setAccounts(accs);
+    setConfig(cfg);
+  }, []);
+
+  const refreshJava = useCallback(async () => {
+    const runtimes = await api.detectJavaRuntimes();
+    setJavaRuntimes(runtimes);
+  }, []);
+
+  const checkUpdates = useCallback(
+    async (silent = false) => {
+      setCheckingUpdates(true);
+      try {
+        const info = await api.checkForUpdates();
+        setUpdateInfo(info);
+        if (!silent && !info.hasUpdate) {
+          notify(t.updater.upToDate);
+        }
+      } catch (err) {
+        if (!silent) notify(String(err), "error");
+      } finally {
+        setCheckingUpdates(false);
+      }
+    },
+    [notify, t.updater.upToDate]
+  );
+
+  // Staged initial bootstrap with smooth splash transition
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const started = performance.now();
+      const [ver, cfg, sys] = await Promise.all([
+        api.getAppVersion().catch(() => "0.2.0"),
+        api.getConfig(),
+        api.getSystemInfo(),
+      ]);
+      if (cancelled) return;
+      const loc =
+        cfg.language in LOCALES ? LOCALES[cfg.language as LanguageCode] : LOCALES.ru;
+      setAppVersion(ver);
+      setConfig(cfg);
+      setSystemInfo(sys);
+      setSplashStage(loc.splash.loadingJava);
+      setSplashProgress(52);
+
+      const [insts, accs, javas] = await Promise.all([
+        api.listInstances(),
+        api.listAccounts(),
+        api.detectJavaRuntimes(),
+      ]);
+      if (cancelled) return;
+      setInstances(insts);
+      setAccounts(accs);
+      setJavaRuntimes(javas);
+
+      const initialId =
+        cfg.activeInstanceId && insts.some((i) => i.id === cfg.activeInstanceId)
+          ? cfg.activeInstanceId
+          : insts[0]?.id ?? null;
+      setActiveInstanceId(initialId);
+
+      setSplashStage(loc.splash.ready);
+      setSplashProgress(100);
+
+      // Keep splash visible briefly so transition feels deliberate rather than a flicker
+      const elapsed = performance.now() - started;
+      const waitMs = Math.max(0, 420 - elapsed);
+      setTimeout(() => {
+        if (cancelled) return;
+        setSplashVisible(false);
+        setTimeout(() => {
+          if (!cancelled) setSplashMounted(false);
+        }, 360);
+      }, waitMs);
+
+      // Quiet background update check against github.com/mozrg/Slate
+      api
+        .checkForUpdates()
+        .then((info) => {
+          if (!cancelled) setUpdateInfo(info);
+        })
+        .catch(() => {});
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleImportCompleted = useCallback(
+    async (res: ImportResult) => {
+      await refreshInstances();
+      if (res.createdInstance) {
+        setActiveInstanceId(res.createdInstance.id);
+        setActivePage("instances");
+        notify(`${t.browse.modpackInstalledNotice}: ${res.createdInstance.name}`);
+      } else if (res.imported.length > 0) {
+        const names = res.imported.map((e) => e.message).slice(0, 2).join(", ");
+        const extra =
+          res.imported.length > 2 ? ` +${res.imported.length - 2}` : "";
+        notify(`${t.import.importedNotice}: ${names}${extra}`);
+      }
+    },
+    [notify, refreshInstances, t.browse.modpackInstalledNotice, t.import.importedNotice]
+  );
+
+  // Native Tauri drag-and-drop listener + browser fallback
+  useEffect(() => {
+    let unsubDrop: (() => void) | undefined;
+    api
+      .onDragDrop(async (ev) => {
+        if (ev.type === "enter") {
+          setDragCount(ev.paths?.length ?? 0);
+          setDragActive(true);
+        } else if (ev.type === "over") {
+          setDragActive(true);
+        } else if (ev.type === "leave") {
+          setDragActive(false);
+          setDragCount(0);
+        } else if (ev.type === "drop") {
+          setDragActive(false);
+          setDragCount(0);
+          if (ev.paths && ev.paths.length > 0) {
+            try {
+              const res = await api.importLocalFiles({
+                instanceId: activeInstanceIdRef.current,
+                paths: ev.paths,
+              });
+              await handleImportCompleted(res);
+            } catch (err) {
+              notify(String(err), "error");
+            }
+          }
+        }
+      })
+      .then((u) => {
+        unsubDrop = u;
+      });
+
+    // HTML5 fallback for browser preview
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) {
+        e.preventDefault();
+        setDragActive(true);
+        setDragCount(e.dataTransfer.items.length || 1);
+      }
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (e.relatedTarget === null) {
+        setDragActive(false);
+        setDragCount(0);
+      }
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      setDragActive(false);
+      setDragCount(0);
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+
+    return () => {
+      unsubDrop?.();
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [handleImportCompleted, notify]);
+
+  // Subscribe to native Rust telemetry events
+  useEffect(() => {
+    let unsubDownload: (() => void) | undefined;
+    let unsubLog: (() => void) | undefined;
+    let unsubStatus: (() => void) | undefined;
+
+    api
+      .onDownloadProgress((ev) => {
+        setActiveDownload(ev.done ? null : ev);
+      })
+      .then((u) => {
+        unsubDownload = u;
+      });
+
+    api
+      .onGameLog((ev) => {
+        setLogs((prev) => {
+          const next = prev.length > 2000 ? prev.slice(-1600) : prev;
+          return [...next, ev];
+        });
+        if (ev.level === "ERROR") {
+          setUnreadErrors((n) => n + 1);
+        }
+      })
+      .then((u) => {
+        unsubLog = u;
+      });
+
+    api
+      .onGameStatus((ev) => {
+        setLastStatus(ev);
+        if (ev.status === "running") {
+          setPreparingId(null);
+          setInstances((prev) =>
+            prev.map((i) =>
+              i.id === ev.instanceId ? { ...i, isRunning: true } : i
+            )
+          );
+        } else if (ev.status === "stopped" || ev.status === "crashed") {
+          setPreparingId(null);
+          refreshInstances();
+          if (ev.status === "crashed") {
+            notify(`Minecraft exited (${ev.exitCode ?? -1})`, "error");
+          }
+        }
+      })
+      .then((u) => {
+        unsubStatus = u;
+      });
+
+    return () => {
+      unsubDownload?.();
+      unsubLog?.();
+      unsubStatus?.();
+    };
+  }, [notify, refreshInstances]);
+
+  const activeInstance = useMemo(
+    () => instances.find((i) => i.id === activeInstanceId) ?? instances[0] ?? null,
+    [instances, activeInstanceId]
+  );
+
+  const activeAccount = useMemo(() => {
+    if (accounts.length === 0) return null;
+    return (
+      accounts.find((a) => a.id === config?.activeAccountId) ?? accounts[0]
+    );
+  }, [accounts, config?.activeAccountId]);
+
+  const runningInstance = useMemo(
+    () => instances.find((i) => i.isRunning),
+    [instances]
+  );
+
+  const handleLaunch = useCallback(
+    async (inst: Instance) => {
+      if (!activeAccount) {
+        setActivePage("accounts");
+        notify(t.accounts.noAccountHint, "error");
+        return;
+      }
+      setPreparingId(inst.id);
+      try {
+        await api.launchInstance(inst.id, activeAccount.id);
+      } catch (err) {
+        setPreparingId(null);
+        setActiveDownload(null);
+        notify(String(err), "error");
+      }
+    },
+    [activeAccount, notify, t.accounts.noAccountHint]
+  );
+
+  const handleStop = useCallback(
+    async (instanceId: string) => {
+      try {
+        await api.stopInstance(instanceId);
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (
+        e.key === "Enter" &&
+        activePage === "instances" &&
+        !createModalOpen &&
+        !urlImportOpen &&
+        !editingInstance &&
+        !paletteOpen &&
+        activeInstance &&
+        !activeInstance.isRunning &&
+        preparingId === null
+      ) {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && tag !== "BUTTON") {
+          e.preventDefault();
+          handleLaunch(activeInstance);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    activePage,
+    createModalOpen,
+    urlImportOpen,
+    editingInstance,
+    paletteOpen,
+    activeInstance,
+    preparingId,
+    handleLaunch,
+  ]);
+
+  const handleSelectInstance = async (id: string) => {
+    setActiveInstanceId(id);
+    if (config) {
+      const updated = { ...config, activeInstanceId: id };
+      setConfig(updated);
+      await api.saveConfig(updated);
+    }
+  };
+
+  const handleSelectAccount = async (id: string) => {
+    await api.setActiveAccount(id);
+    await refreshAccounts();
+  };
+
+  const handleSaveConfig = async (next: AppConfig) => {
+    const saved = await api.saveConfig(next);
+    setConfig(saved);
+  };
+
+  const handleDuplicate = async (inst: Instance) => {
+    try {
+      const copy = await api.duplicateInstance(inst.id, `${inst.name} copy`);
+      await refreshInstances();
+      setActiveInstanceId(copy.id);
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  };
+
+  const handleDelete = async (inst: Instance) => {
+    try {
+      await api.deleteInstance(inst.id);
+      await refreshInstances();
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  };
+
+  const handleNavigate = (page: NavPage) => {
+    setActivePage(page);
+    if (page === "console") setUnreadErrors(0);
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#141415] text-[#ededed] overflow-hidden border border-[rgba(237,237,237,0.08)]">
+      {splashMounted && (
+        <SplashScreen
+          visible={splashVisible}
+          stage={splashStage}
+          progress={splashProgress}
+          version={appVersion}
+        />
+      )}
+
+      <TitleBar
+        t={t}
+        activePage={activePage}
+        runningInstance={runningInstance}
+        activeDownload={activeDownload}
+        updateInfo={updateInfo}
+        onOpenConsole={() => handleNavigate("console")}
+        onOpenUrlImport={() => setUrlImportOpen(true)}
+        onOpenUpdates={() => handleNavigate("settings")}
+      />
+
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <Sidebar
+          t={t}
+          appVersion={appVersion}
+          activePage={activePage}
+          onNavigate={handleNavigate}
+          instances={instances}
+          activeInstanceId={activeInstance?.id ?? null}
+          onSelectInstance={handleSelectInstance}
+          accounts={accounts}
+          activeAccount={activeAccount}
+          onSelectAccount={handleSelectAccount}
+          onOpenPalette={() => setPaletteOpen(true)}
+          hasRunningInstance={Boolean(runningInstance)}
+          unreadErrors={unreadErrors}
+        />
+
+        <main className="flex-1 min-w-0 bg-[#141415] overflow-hidden relative">
+          {activePage === "instances" && (
+            <InstancesView
+              key="instances"
+              t={t}
+              lang={lang}
+              instances={instances}
+              activeInstance={activeInstance}
+              activeAccount={activeAccount}
+              javaRuntimes={javaRuntimes}
+              preparingId={preparingId}
+              activeDownload={activeDownload}
+              onSelectInstance={handleSelectInstance}
+              onLaunch={handleLaunch}
+              onStop={handleStop}
+              onOpenCreate={() => setCreateModalOpen(true)}
+              onOpenUrlImport={() => setUrlImportOpen(true)}
+              onOpenEdit={(inst) => setEditingInstance(inst)}
+              onDuplicate={handleDuplicate}
+              onDelete={handleDelete}
+              onOpenBrowse={() => handleNavigate("browse")}
+              onModsChanged={refreshInstances}
+            />
+          )}
+
+          {activePage === "browse" && (
+            <BrowseView
+              key="browse"
+              t={t}
+              lang={lang}
+              instances={instances}
+              activeInstance={activeInstance}
+              onSelectInstance={handleSelectInstance}
+              onOpenSettings={() => handleNavigate("settings")}
+              onOpenUrlImport={() => setUrlImportOpen(true)}
+              onInstalledMod={(name) => {
+                refreshInstances();
+                notify(`${t.browse.modInstalledNotice}: ${name}`);
+              }}
+              onInstalledModpack={(inst) => {
+                refreshInstances();
+                setActiveInstanceId(inst.id);
+                setActivePage("instances");
+                notify(`${t.browse.modpackInstalledNotice}: ${inst.name}`);
+              }}
+            />
+          )}
+
+          {activePage === "accounts" && (
+            <AccountsView
+              key="accounts"
+              t={t}
+              accounts={accounts}
+              activeAccount={activeAccount}
+              hasCustomAzureClientId={Boolean(config?.microsoftClientId?.trim())}
+              onRefresh={refreshAccounts}
+              onSelectAccount={handleSelectAccount}
+            />
+          )}
+
+          {activePage === "console" && (
+            <ConsoleView
+              key="console"
+              t={t}
+              logs={logs}
+              lastStatus={lastStatus}
+              runningInstance={runningInstance}
+              onClear={() => setLogs([])}
+            />
+          )}
+
+          {activePage === "settings" && config && (
+            <SettingsView
+              key="settings"
+              t={t}
+              config={config}
+              appVersion={appVersion}
+              systemInfo={systemInfo}
+              javaRuntimes={javaRuntimes}
+              updateInfo={updateInfo}
+              checkingUpdates={checkingUpdates}
+              onCheckUpdates={() => checkUpdates(false)}
+              onSaveConfig={handleSaveConfig}
+              onRefreshJava={refreshJava}
+            />
+          )}
+
+          {/* Quiet docked toast notice */}
+          {toast && (
+            <div
+              key={toast.id}
+              className={`fixed bottom-5 right-6 z-40 max-w-[420px] px-4 py-2.5 rounded-[10px] border text-[13px] animate-toast-in shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
+                toast.tone === "error"
+                  ? "bg-[#23191a] border-[#e5484d]/35 text-[#f0a8ab]"
+                  : "bg-[#19191b] border-[rgba(237,237,237,0.14)] text-[#ededed]"
+              }`}
+            >
+              {toast.text}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Drag-and-Drop Overlay */}
+      <DragDropOverlay
+        t={t}
+        visible={dragActive}
+        activeInstance={activeInstance}
+        fileCount={dragCount}
+      />
+
+      {/* Modals */}
+      {createModalOpen && (
+        <CreateInstanceModal
+          t={t}
+          defaultMemoryMb={config?.defaultMemoryMb ?? 4096}
+          maxMemoryMb={systemInfo?.totalMemoryMb ?? 16384}
+          onClose={() => setCreateModalOpen(false)}
+          onCreated={(created) => {
+            setCreateModalOpen(false);
+            refreshInstances();
+            setActiveInstanceId(created.id);
+          }}
+        />
+      )}
+
+      {urlImportOpen && (
+        <UrlImportModal
+          t={t}
+          instances={instances}
+          activeInstance={activeInstance}
+          onClose={() => setUrlImportOpen(false)}
+          onImported={async (res) => {
+            setUrlImportOpen(false);
+            await handleImportCompleted(res);
+          }}
+        />
+      )}
+
+      {editingInstance && (
+        <EditInstanceModal
+          t={t}
+          instance={editingInstance}
+          javaRuntimes={javaRuntimes}
+          maxMemoryMb={systemInfo?.totalMemoryMb ?? 16384}
+          onClose={() => setEditingInstance(null)}
+          onSaved={() => {
+            setEditingInstance(null);
+            refreshInstances();
+          }}
+          onDeleted={() => {
+            setEditingInstance(null);
+            refreshInstances();
+          }}
+        />
+      )}
+
+      {paletteOpen && (
+        <CommandPalette
+          t={t}
+          instances={instances}
+          onClose={() => setPaletteOpen(false)}
+          onNavigate={handleNavigate}
+          onSelectInstance={handleSelectInstance}
+          onLaunchInstance={handleLaunch}
+          onCreateInstance={() => setCreateModalOpen(true)}
+          onOpenUrlImport={() => setUrlImportOpen(true)}
+        />
+      )}
+    </div>
+  );
+};
+
+export default App;

@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Slate — Быстрый лаунчер Minecraft на Rust</title>
+    <meta
+      name="description"
+      content="Быстрый десктопный лаунчер Minecraft на Rust и Tauri: офлайн- и Microsoft-аккаунты, Modrinth, CurseForge, импорт с GitHub и автообновления."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="container nav-inner">
+        <a href="/" class="brand" aria-label="Slate">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 12.6L21 16.4L12 20.2L3 16.4L12 12.6Z" fill="#4cc38a" />
+            <path d="M12 4.2L21 8L12 11.8L3 8L12 4.2Z" fill="#ededed" />
+          </svg>
+          <span class="brand-name">Slate</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Navigation">
+          <a href="#features" data-i18n="navFeatures">Возможности</a>
+          <a href="#releases" data-i18n="navReleases">Версии</a>
+          <a
+            href="https://github.com/mozrg/Slate"
+            target="_blank"
+            rel="noopener noreferrer"
+          >GitHub</a>
+        </nav>
+
+        <div class="nav-actions">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-btn is-active" data-lang="ru">RU</button>
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+          </div>
+          <a
+            id="nav-download-btn"
+            href="https://github.com/mozrg/Slate/releases/latest"
+            class="btn btn-primary btn-sm"
+            data-i18n="navDownload"
+          >Скачать</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero: calm typography above a real interactive Slate desktop preview -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="hero-meta mono" id="hero-version-meta">
+              <span class="status-dot"></span>
+              <span id="version-badge-text">v0.2.0 · Windows x64 · Rust + Tauri v2</span>
+            </div>
+
+            <h1 class="hero-title" data-i18n="heroTitle">
+              Быстрый лаунчер Minecraft на Rust
+            </h1>
+
+            <p class="hero-sub" data-i18n="heroSub">
+              Офлайн-профили и прямой вход Microsoft, изолированные сборки на Fabric, NeoForge, Forge и Quilt, установка модов с Modrinth, CurseForge и GitHub.
+            </p>
+
+            <div class="hero-actions">
+              <a
+                id="hero-download-btn"
+                href="https://github.com/mozrg/Slate/releases/latest"
+                class="btn btn-primary btn-lg"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span id="hero-download-label" data-i18n="heroDownload">Скачать для Windows</span>
+              </a>
+
+              <a
+                href="https://github.com/mozrg/Slate"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-secondary btn-lg"
+                data-i18n="heroSource"
+              >Исходный код</a>
+            </div>
+
+            <div class="hero-footnote mono" id="hero-file-meta">
+              Windows 10 / 11 (x64) · WebView2
+            </div>
+          </div>
+
+          <!-- Interactive Slate Window Preview (The Product Moment) -->
+          <div class="preview-shell" aria-label="Slate Launcher preview">
+            <div class="preview-titlebar">
+              <div class="preview-crumb mono">
+                <span class="muted">Slate</span>
+                <span class="sep">/</span>
+                <span id="preview-page-title">Сборки</span>
+              </div>
+              <div class="preview-controls" aria-hidden="true">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+
+            <div class="preview-body">
+              <aside class="preview-sidebar">
+                <div class="preview-brand">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 12.6L21 16.4L12 20.2L3 16.4L12 12.6Z" fill="#4cc38a" />
+                    <path d="M12 4.2L21 8L12 11.8L3 8L12 4.2Z" fill="#ededed" />
+                  </svg>
+                  <span>Slate</span>
+                  <span class="mono muted ml-auto" id="preview-ver">0.2</span>
+                </div>
+
+                <div class="preview-nav" role="tablist">
+                  <button type="button" class="preview-nav-item is-active" data-tab="instances" role="tab" aria-selected="true">
+                    <span class="dot-spacer"></span>
+                    <span data-i18n="tabInstances">Сборки</span>
+                    <span class="mono muted ml-auto">3</span>
+                  </button>
+                  <button type="button" class="preview-nav-item" data-tab="browse" role="tab" aria-selected="false">
+                    <span class="dot-spacer"></span>
+                    <span data-i18n="tabBrowse">Каталог модов</span>
+                  </button>
+                  <button type="button" class="preview-nav-item" data-tab="console" role="tab" aria-selected="false">
+                    <span class="dot-spacer"></span>
+                    <span data-i18n="tabConsole">Консоль</span>
+                    <span class="status-dot ml-auto"></span>
+                  </button>
+                </div>
+
+                <div class="preview-quick">
+                  <div class="preview-quick-row">
+                    <span class="loader-dot" style="background:#4cc38a"></span>
+                    <span>Deepslate Fabric</span>
+                    <span class="mono muted ml-auto">1.21.4</span>
+                  </div>
+                  <div class="preview-quick-row">
+                    <span class="loader-dot" style="background:#d98a5b"></span>
+                    <span>Create NeoForge</span>
+                    <span class="mono muted ml-auto">1.21.1</span>
+                  </div>
+                  <div class="preview-quick-row">
+                    <span class="loader-dot" style="background:#85858b"></span>
+                    <span>Vanilla 1.21.4</span>
+                    <span class="mono muted ml-auto">1.21.4</span>
+                  </div>
+                </div>
+              </aside>
+
+              <div class="preview-content">
+                <!-- Tab 1: Instances -->
+                <div class="preview-pane is-active" data-pane="instances">
+                  <div class="spotlight-card">
+                    <div class="spotlight-left">
+                      <div class="spotlight-meta mono">
+                        <span class="loader-dot" style="background:#4cc38a"></span>
+                        <span>Fabric 0.16.10</span>
+                        <span class="muted">·</span>
+                        <span class="secondary">Minecraft 1.21.4</span>
+                      </div>
+                      <div class="spotlight-name">Deepslate Fabric</div>
+                      <div class="spotlight-stats">
+                        <div>
+                          <div class="stat-label" data-i18n="statMods">Моды</div>
+                          <div class="stat-val mono">12</div>
+                        </div>
+                        <div>
+                          <div class="stat-label" data-i18n="statRam">Память</div>
+                          <div class="stat-val mono">4096 МБ</div>
+                        </div>
+                        <div>
+                          <div class="stat-label">Java</div>
+                          <div class="stat-val mono">Java 21</div>
+                        </div>
+                      </div>
+                      <div class="spotlight-actions">
+                        <span class="mock-play">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                          <span data-i18n="mockPlay">Играть</span>
+                          <kbd class="mono">Enter</kbd>
+                        </span>
+                        <span class="mock-sec" data-i18n="mockBrowse">Каталог</span>
+                        <span class="mock-sec" data-i18n="mockUrl">По ссылке</span>
+                      </div>
+                    </div>
+
+                    <!-- Isometric Deepslate Diorama Moment -->
+                    <svg class="diorama" width="164" height="122" viewBox="0 0 208 148" fill="none" aria-hidden="true">
+                      <g stroke="rgba(237,237,237,0.08)" stroke-width="0.8" stroke-linejoin="round">
+                        <polygon points="104,40 123,51 104,62 85,51" fill="#3a3d40"/>
+                        <polygon points="85,51 104,62 104,84 85,73" fill="#26282b"/>
+                        <polygon points="123,51 104,62 104,84 123,73" fill="#1c1d20"/>
+                        <polygon points="123,51 142,62 123,73 104,62" fill="#3a3d40"/>
+                        <polygon points="104,62 123,73 123,95 104,84" fill="#26282b"/>
+                        <polygon points="142,62 123,73 123,95 142,84" fill="#1c1d20"/>
+                        <polygon points="85,51 104,62 85,73 66,62" fill="#3a3d40"/>
+                        <polygon points="66,62 85,73 85,95 66,84" fill="#26282b"/>
+                        <polygon points="104,62 85,73 85,95 104,84" fill="#1c1d20"/>
+                        <polygon points="104,62 123,73 104,84 85,73" fill="#3a3d40"/>
+                        <polygon points="85,73 104,84 104,106 85,95" fill="#26282b"/>
+                        <polygon points="123,73 104,84 104,106 123,95" fill="#1c1d20"/>
+                        <polygon points="123,29 142,40 123,51 104,40" fill="#52b788"/>
+                        <polygon points="104,40 123,51 123,73 104,62" fill="#378a64"/>
+                        <polygon points="142,40 123,51 123,73 142,62" fill="#266146"/>
+                        <polygon points="104,40 123,51 104,62 85,51" fill="#52b788"/>
+                        <polygon points="85,51 104,62 104,84 85,73" fill="#378a64"/>
+                        <polygon points="123,51 104,62 104,84 123,73" fill="#266146"/>
+                        <polygon points="123,7 142,18 123,29 104,18" fill="#52b788"/>
+                        <polygon points="104,18 123,29 123,51 104,40" fill="#378a64"/>
+                        <polygon points="142,18 123,29 123,51 142,40" fill="#266146"/>
+                      </g>
+                    </svg>
+                  </div>
+
+                  <div class="telemetry-bar mono">
+                    <span>Libraries &amp; Assets</span>
+                    <span class="muted">318 / 318 · SHA-1 verified · 24 threads</span>
+                  </div>
+                </div>
+
+                <!-- Tab 2: Browse -->
+                <div class="preview-pane" data-pane="browse">
+                  <div class="mock-mod-list">
+                    <div class="mock-mod-row">
+                      <div class="mock-mod-icon" style="background:#263b2f;color:#4cc38a">S</div>
+                      <div class="mock-mod-info">
+                        <div class="mock-mod-title">Sodium <span class="muted">jellysquid3</span></div>
+                        <div class="mock-mod-desc">Modern rendering engine replacement · fabric · neoforge</div>
+                      </div>
+                      <span class="mono muted">269.8M</span>
+                      <span class="mock-tag-installed">✓</span>
+                    </div>
+                    <div class="mock-mod-row">
+                      <div class="mock-mod-icon" style="background:#282a34;color:#a1a1a6">I</div>
+                      <div class="mock-mod-info">
+                        <div class="mock-mod-title">Iris Shaders <span class="muted">coderbot</span></div>
+                        <div class="mock-mod-desc">Shader pack loader compatible with Sodium · fabric</div>
+                      </div>
+                      <span class="mono muted">205.8M</span>
+                      <span class="mock-tag-installed">✓</span>
+                    </div>
+                    <div class="mock-mod-row">
+                      <div class="mock-mod-icon" style="background:#2a2723;color:#d98a5b">L</div>
+                      <div class="mock-mod-info">
+                        <div class="mock-mod-title">Lithium <span class="muted">jellysquid3</span></div>
+                        <div class="mock-mod-desc">No-compromises game physics &amp; AI optimization</div>
+                      </div>
+                      <span class="mono muted">148.2M</span>
+                      <span class="mock-tag-install" data-i18n="mockInstall">Установить</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Tab 3: Console -->
+                <div class="preview-pane" data-pane="console">
+                  <div class="mock-console mono">
+                    <div><span class="c-time">23:41:08</span> <span class="c-info">INFO</span> Launching Deepslate Fabric (1.21.4 · fabric) with Java 21.0.11</div>
+                    <div><span class="c-time">23:41:09</span> <span class="c-info">INFO</span> Loading 12 mods: fabric-api, sodium, lithium, iris, modmenu</div>
+                    <div><span class="c-time">23:41:10</span> <span class="c-info">INFO</span> [Sodium] Loaded configuration file for Sodium 0.6.5</div>
+                    <div><span class="c-time">23:41:11</span> <span class="c-ok">INFO</span> OpenAL initialized on default audio device (1.84s)</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features: asymmetric technical layout -->
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-head">
+            <h2 class="section-title" data-i18n="featuresTitle">Устроен на скорости и контроле</h2>
+            <p class="section-sub" data-i18n="featuresSub">
+              Никакого Electron, навязанной регистрации или рекламных баннеров — только нативный Rust и чистый интерфейс.
+            </p>
+          </div>
+
+          <div class="features-grid">
+            <article class="feature-card feature-wide">
+              <div class="feature-kicker mono">01 · Rust + Tokio</div>
+              <h3 data-i18n="f1Title">Многопоточная загрузка с проверкой SHA-1</h3>
+              <p data-i18n="f1Body">
+                Клиент, библиотеки и тысячи игровых ассетов загружаются параллельно до 48 потоков с общим кешем между всеми сборками и атомарной записью файлов.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-kicker mono">02 · Auth</div>
+              <h3 data-i18n="f2Title">Офлайн сразу, Microsoft по желанию</h3>
+              <p data-i18n="f2Body">
+                Мгновенные локальные профили со стандартным UUIDv3 или прямой вход Microsoft во встроенном окне — без сторонних лаунчеров.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-kicker mono">03 · Content</div>
+              <h3 data-i18n="f3Title">Modrinth, CurseForge, GitHub и drag-and-drop</h3>
+              <p data-i18n="f3Body">
+                Ищите моды, шейдеры и модпаки внутри лаунчера, вставляйте ссылки на релизы GitHub или перетаскивайте .jar, .zip и .mrpack прямо в окно.
+              </p>
+            </article>
+
+            <article class="feature-card feature-wide">
+              <div class="feature-kicker mono">04 · Runtime</div>
+              <h3 data-i18n="f4Title">Все загрузчики, умная Java и автообновления</h3>
+              <p data-i18n="f4Body">
+                Vanilla, Fabric, Quilt, NeoForge и Forge в изолированных папках, автоопределение Java с загрузкой Eclipse Temurin и проверка обновлений через GitHub Releases.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Releases pulled live from GitHub API -->
+      <section id="releases" class="section">
+        <div class="container">
+          <div class="section-head section-head-row">
+            <div>
+              <h2 class="section-title" data-i18n="releasesTitle">Релизы</h2>
+              <p class="section-sub" data-i18n="releasesSub">
+                Сборки публикуются напрямую из репозитория GitHub с автоматической проверкой обновлений внутри лаунчера.
+              </p>
+            </div>
+            <a
+              href="https://github.com/mozrg/Slate/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-secondary"
+              data-i18n="allReleases"
+            >Все релизы на GitHub</a>
+          </div>
+
+          <div id="releases-list" class="releases-list">
+            <div class="release-card mono muted" data-i18n="loadingReleases">
+              Загрузка списка релизов из github.com/mozrg/Slate
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <div class="footer-left">
+          <span class="brand-name">Slate</span>
+          <span class="muted">·</span>
+          <span class="muted" data-i18n="footerNote">Открытый лаунчер Minecraft на Rust и Tauri v2</span>
+        </div>
+        <div class="footer-right mono">
+          <a href="https://github.com/mozrg/Slate" target="_blank" rel="noopener noreferrer">mozrg/Slate</a>
+          <span class="muted">·</span>
+          <span class="muted">Design principles: unslop by @heydamir</span>
+        </div>
+      </div>
+    </footer>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
