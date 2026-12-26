@@ -1,9 +1,9 @@
 use crate::downloader::download_single_file;
 use crate::models::{DownloadProgressEvent, UpdateInfo};
-use crate::storage::Storage;
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
@@ -27,6 +27,7 @@ struct GhAsset {
     name: String,
     browser_download_url: String,
     size: u64,
+    digest: Option<String>,
 }
 
 fn parse_semver(v: &str) -> (u64, u64, u64) {
@@ -48,7 +49,10 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
 }
 
 pub async fn check_for_updates(client: &Client) -> Result<UpdateInfo> {
-    let url = format!("https://api.github.com/repos/{}/releases/latest", GITHUB_REPO);
+    let url = format!(
+        "https://api.github.com/repos/{}/releases/latest",
+        GITHUB_REPO
+    );
     let resp = client
         .get(&url)
         .header("Accept", "application/vnd.github+json")
@@ -78,27 +82,7 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateInfo> {
         .trim_start_matches('V')
         .to_string();
 
-    // Pick best Windows installer asset: Slate-Setup-x64.exe > *-setup.exe > .msi > portable .exe
-    let chosen_asset = rel
-        .assets
-        .iter()
-        .find(|a| a.name.eq_ignore_ascii_case("Slate-Setup-x64.exe"))
-        .or_else(|| {
-            rel.assets.iter().find(|a| {
-                let l = a.name.to_lowercase();
-                l.ends_with("-setup.exe") || l.ends_with("_setup.exe")
-            })
-        })
-        .or_else(|| {
-            rel.assets
-                .iter()
-                .find(|a| a.name.to_lowercase().ends_with(".msi"))
-        })
-        .or_else(|| {
-            rel.assets
-                .iter()
-                .find(|a| a.name.to_lowercase().ends_with(".exe"))
-        });
+    let chosen_asset = rel.assets.iter().find(|a| a.name == PORTABLE);
 
     Ok(UpdateInfo {
         current_version: CURRENT_VERSION.to_string(),
@@ -114,26 +98,76 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateInfo> {
     })
 }
 
+const PORTABLE: &str = "Slate-Portable-x64.exe";
+
+#[cfg(windows)]
+pub fn cleanup_helper() {
+    let Some(dir) = std::env::var_os("SLATE_UPDATE_DIR").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if dir.parent() != exe.parent()
+        || !dir
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(".slate-update-"))
+    {
+        return;
+    }
+    std::thread::spawn(move || {
+        let helper = dir.join("Slate-Updater.exe");
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            if std::fs::remove_file(&helper).is_ok() {
+                let _ = std::fs::remove_dir(&dir);
+                break;
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
 pub async fn download_and_install_update(
     app: &AppHandle,
     client: &Client,
-    storage: &Storage,
-    download_url: &str,
-    asset_name: &str,
-    expected_size: u64,
+    version: &str,
 ) -> Result<()> {
-    let updates_dir = storage.cache_dir().join("updates");
-    std::fs::create_dir_all(&updates_dir)?;
-    let safe_name = std::path::Path::new(asset_name)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Slate-setup.exe");
-    let dest = updates_dir.join(safe_name);
-
+    // Resolve the asset from GitHub again. Never execute a URL supplied by the UI.
+    let release: GhRelease = client
+        .get(format!(
+            "https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+        ))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    anyhow::ensure!(
+        release.tag_name == format!("v{version}") && is_newer_version(version, CURRENT_VERSION),
+        "Release changed. Check for updates again."
+    );
+    let asset = release
+        .assets
+        .iter()
+        .find(|a| a.name == PORTABLE)
+        .ok_or_else(|| anyhow!("Missing Slate portable update"))?;
+    let expected_size = asset.size;
+    let digest = asset
+        .digest
+        .as_deref()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .ok_or_else(|| anyhow!("Missing release SHA-256"))?;
+    let target = std::env::current_exe()?;
+    let staging = tempfile::Builder::new()
+        .prefix(".slate-update-")
+        .tempdir_in(target.parent().unwrap())?;
+    let dest = staging.path().join("new.exe");
+    let helper = staging.path().join("Slate-Updater.exe");
     let downloaded = Arc::new(AtomicU64::new(0));
     let dl_clone = downloaded.clone();
     let app_clone = app.clone();
-    let name_owned = safe_name.to_string();
+    let name_owned = PORTABLE.to_string();
 
     let cb: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(move |n| {
         let cur = dl_clone.fetch_add(n, Ordering::Relaxed) + n;
@@ -155,7 +189,20 @@ pub async fn download_and_install_update(
         );
     });
 
-    download_single_file(client, download_url, &dest, None, Some(cb)).await?;
+    let size =
+        download_single_file(client, &asset.browser_download_url, &dest, None, Some(cb)).await?;
+    anyhow::ensure!(size == expected_size && size > 0, "Incomplete Slate update");
+    let bytes = tokio::fs::read(&dest).await?;
+    anyhow::ensure!(
+        hex::encode(Sha256::digest(&bytes)) == digest,
+        "Slate update checksum mismatch"
+    );
+    std::fs::write(
+        &helper,
+        include_bytes!(concat!(env!("OUT_DIR"), "/Slate-Updater.exe")),
+    )?;
+    std::process::Command::new(&helper).arg(&target).spawn()?;
+    let _ = staging.keep();
 
     let _ = app.emit(
         "download-progress",
@@ -169,31 +216,16 @@ pub async fn download_and_install_update(
             total_bytes: expected_size,
             speed_bytes_per_sec: 0,
             active_threads: 0,
-            message: safe_name.to_string(),
+            message: PORTABLE.to_string(),
             done: true,
         },
     );
 
-    #[cfg(target_os = "windows")]
-    {
-        if safe_name.to_lowercase().ends_with(".msi") {
-            std::process::Command::new("msiexec")
-                .args(["/i", &dest.to_string_lossy()])
-                .spawn()
-                .map_err(|e| anyhow!("Failed to launch installer: {}", e))?;
-        } else {
-            std::process::Command::new(&dest)
-                .spawn()
-                .map_err(|e| anyhow!("Failed to launch installer: {}", e))?;
-        }
-    }
-
-    // Exit current instance cleanly so installer can overwrite files
-    let app_exit = app.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-        app_exit.exit(0);
-    });
-
+    app.exit(0);
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub async fn download_and_install_update(_: &AppHandle, _: &Client, _: &str) -> Result<()> {
+    Err(anyhow!("Automatic updates require Windows"))
 }

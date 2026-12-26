@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { LOCALES } from "./i18n";
 import type {
@@ -80,6 +80,7 @@ export const App: React.FC = () => {
 
   // Drag-and-drop & smart file import review state
   const [dragActive, setDragActive] = useState(false);
+  const [droppingPack, setDroppingPack] = useState(false);
   const [dragCount, setDragCount] = useState(0);
   const [pendingImportFiles, setPendingImportFiles] = useState<
     InspectedFile[] | null
@@ -248,19 +249,32 @@ export const App: React.FC = () => {
     ]
   );
 
+  const importingDrop = useRef(false);
   const inspectAndOpenImportReview = useCallback(
-    async (paths: string[]) => {
-      if (paths.length === 0) return;
+    async (paths: string[], dropped = false) => {
+      if (!paths.length || importingDrop.current || pendingImportFiles) return;
+      importingDrop.current = true;
       try {
         const inspected = await api.inspectLocalFiles(paths);
-        if (inspected.length > 0) {
+        const pack = inspected[0];
+        // Only skip review for a single self-describing pack.
+        if (dropped && paths.length === 1 && pack?.isModpack &&
+            pack.detectedKind === "modrinth_pack" && pack.suggestedMcVersion) {
+          notify(`${t.common.installing} · ${pack.fileName}`);
+          const result = await api.executeImportPlan({
+            paths, mode: "new_instance",
+          });
+          await handleImportCompleted(result);
+        } else if (inspected.length > 0) {
           setPendingImportFiles(inspected);
         }
       } catch (err) {
         notify(String(err), "error");
+      } finally {
+        importingDrop.current = false;
       }
     },
-    [notify]
+    [notify, handleImportCompleted, pendingImportFiles, t.common.installing]
   );
 
   const handlePickImportFiles = useCallback(async () => {
@@ -274,12 +288,15 @@ export const App: React.FC = () => {
     }
   }, [inspectAndOpenImportReview, notify]);
 
-  // Native Tauri drag-and-drop listener -> opens ImportReviewModal with full archive inspection
+  // WebView2 provides native paths through Tauri, not browser File objects.
   useEffect(() => {
+    let disposed = false;
     let unsubDrop: (() => void) | undefined;
     api
       .onDragDrop(async (ev) => {
+        if (disposed) return;
         if (ev.type === "enter") {
+          setDroppingPack(ev.paths?.length === 1 && /\.mrpack$/i.test(ev.paths[0]));
           setDragCount(ev.paths?.length ?? 0);
           setDragActive(true);
         } else if (ev.type === "over") {
@@ -291,43 +308,21 @@ export const App: React.FC = () => {
           setDragActive(false);
           setDragCount(0);
           if (ev.paths && ev.paths.length > 0) {
-            await inspectAndOpenImportReview(ev.paths);
+            await inspectAndOpenImportReview(ev.paths, true);
           }
         }
       })
       .then((u) => {
-        unsubDrop = u;
-      });
-
-    const onDragOver = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes("Files")) {
-        e.preventDefault();
-        setDragActive(true);
-        setDragCount(e.dataTransfer.items.length || 1);
-      }
-    };
-    const onDragLeave = (e: DragEvent) => {
-      if (e.relatedTarget === null) {
-        setDragActive(false);
-        setDragCount(0);
-      }
-    };
-    const onDrop = (e: DragEvent) => {
-      e.preventDefault();
-      setDragActive(false);
-      setDragCount(0);
-    };
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", onDrop);
+        if (disposed) u();
+        else unsubDrop = u;
+      })
+      .catch((err) => notify(String(err), "error"));
 
     return () => {
+      disposed = true;
       unsubDrop?.();
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
     };
-  }, [inspectAndOpenImportReview]);
+  }, [inspectAndOpenImportReview, notify]);
 
   // Subscribe to native Rust telemetry & P2P events
   useEffect(() => {
@@ -564,7 +559,6 @@ export const App: React.FC = () => {
         updateInfo={updateInfo}
         onOpenConsole={() => handleNavigate("console")}
         onOpenCoop={() => handleNavigate("coop")}
-        onOpenUrlImport={() => setUrlImportOpen(true)}
         onOpenUpdates={() => handleNavigate("settings")}
       />
 
@@ -621,7 +615,6 @@ export const App: React.FC = () => {
               instances={instances}
               activeInstance={activeInstance}
               onSelectInstance={handleSelectInstance}
-              onOpenUrlImport={() => setUrlImportOpen(true)}
               onInstalledMod={(name) => {
                 refreshInstances();
                 notify(`${t.browse.modInstalledNotice}: ${name}`);
@@ -704,7 +697,7 @@ export const App: React.FC = () => {
       <DragDropOverlay
         t={t}
         visible={dragActive}
-        activeInstance={activeInstance}
+        activeInstance={droppingPack ? null : activeInstance}
         fileCount={dragCount}
       />
 

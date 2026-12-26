@@ -1,13 +1,13 @@
 [package]
 name = "slate-launcher"
-version = "0.3.2"
+version = "0.3.3"
 description = "Fast Minecraft launcher with offline and Microsoft accounts, skins, Modrinth/GitHub mods, smart pack import, and built-in P2P multiplayer"
 authors = ["Slate"]
 edition = "2021"
 
 [lib]
 name = "slate_launcher_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -20,6 +20,8 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip", "deflate", "multipart"] }
 futures-util = "0.3"
+tempfile = "3"
+sha2 = "0.11"
 sha1 = "0.10"
 md-5 = "0.10"
 hex = "0.4"
@@ -35,6 +37,7 @@ sysinfo = "0.33"
 urlencoding = "2"
 regex = "1"
 rfd = "0.15"
+socket2 = "0.6"
 iroh = "1.7"
 
 [features]
@@ -42,7 +45,7 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [profile.release]
 panic = "abort"
-codegen-units = 1
-lto = true
+codegen-units = 16
+lto = false
 opt-level = "s"
 strip = true

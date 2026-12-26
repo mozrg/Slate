@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpCircle, Link2, Minus, Radio, Square, X } from "lucide-react";
+import { ArrowUpCircle, Minus, Radio, Square, X } from "lucide-react";
 import { api } from "../api";
 import type {
   CoopStatus,
@@ -21,7 +21,6 @@ interface TitleBarProps {
   updateInfo: UpdateInfo | null;
   onOpenConsole: () => void;
   onOpenCoop: () => void;
-  onOpenUrlImport: () => void;
   onOpenUpdates: () => void;
 }
 
@@ -34,7 +33,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   updateInfo,
   onOpenConsole,
   onOpenCoop,
-  onOpenUrlImport,
   onOpenUpdates,
 }) => {
   const pageTitle =
@@ -135,16 +133,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <span>v{updateInfo.latestVersion}</span>
           </button>
         )}
-
-        <button
-          type="button"
-          onClick={onOpenUrlImport}
-          title={t.import.urlTitle}
-          className="h-7 px-2.5 rounded-[6px] bg-[#19191b] hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[12px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 t-fast active:scale-[0.97] cursor-pointer"
-        >
-          <Link2 size={13} strokeWidth={1.5} />
-          <span className="hidden sm:inline">{t.import.addByUrl}</span>
-        </button>
 
         <div className="w-px h-4 bg-[rgba(237,237,237,0.08)] mx-1" />
 

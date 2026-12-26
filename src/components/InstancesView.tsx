@@ -178,14 +178,6 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={onOpenUrlImport}
-              className="h-9 px-3 rounded-[8px] bg-[#19191b] hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[13px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-2 t-fast active:scale-[0.98] cursor-pointer"
-            >
-              <Link2 size={14} strokeWidth={1.5} />
-              <span>{t.import.addByUrl}</span>
-            </button>
-            <button
-              type="button"
               onClick={onOpenCreate}
               className="h-9 px-3.5 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] border border-[rgba(237,237,237,0.1)] btn-secondary-highlight text-[13px] font-medium text-[#ededed] flex items-center gap-2 t-fast active:scale-[0.98] cursor-pointer"
             >
@@ -193,6 +185,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               <span>{t.instances.newInstance}</span>
             </button>
           </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-white/15 px-4 py-2 text-[13px] text-[#a1a1a6]">
+          <button type="button" onClick={onImportFile} className="flex items-center gap-2 hover:text-white cursor-pointer"><Upload size={15} />{t.import.dropHintInline}</button>
+          <button type="button" onClick={onOpenUrlImport} className="flex items-center gap-2 px-2 py-1 hover:text-white cursor-pointer">
+            <Link2 size={14} />{t.import.addByUrl}
+          </button>
         </div>
 
         {/* Empty state when no instances exist */}
@@ -221,14 +220,6 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 >
                   <Upload size={15} strokeWidth={1.5} />
                   <span>{t.instances.importFile}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenUrlImport}
-                  className="h-10 px-4 rounded-[8px] bg-transparent hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[#a1a1a6] hover:text-[#ededed] text-[14px] flex items-center gap-2 t-fast cursor-pointer"
-                >
-                  <Link2 size={15} strokeWidth={1.5} />
-                  <span>{t.import.addByUrl}</span>
                 </button>
                 <button
                   type="button"
@@ -695,15 +686,6 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   </div>
                 )}
 
-                {/* Quiet inline drag-and-drop footer hint */}
-                <button
-                  type="button"
-                  onClick={onImportFile}
-                  className="pt-2.5 border-t border-[rgba(237,237,237,0.06)] flex items-center gap-2 text-[11px] text-[#85858b] hover:text-[#a1a1a6] t-fast cursor-pointer text-left"
-                >
-                  <Upload size={12} strokeWidth={1.5} className="shrink-0" />
-                  <span>{t.import.dropHintInline}</span>
-                </button>
               </div>
             </div>
           </>

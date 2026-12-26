@@ -1288,6 +1288,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recognizes_dropped_mrpack_with_version() {
+        use std::io::Write;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("Моя сборка.mrpack");
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        archive.start_file("modrinth.index.json", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.write_all(br#"{"name":"Test","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.0"},"files":[]}"#).unwrap();
+        archive.finish().unwrap();
+        let files = inspect_local_files(vec![path.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].is_modpack);
+        assert_eq!(files[0].detected_kind, "modrinth_pack");
+        assert_eq!(files[0].suggested_mc_version.as_deref(), Some("1.21.1"));
+        assert_eq!(files[0].suggested_loader, Some(ModLoader::Fabric));
+    }
+
+    #[test]
     fn detects_arachnid_folder_modpack_if_present() {
         let p = Path::new(r"c:\Users\Miver\Downloads\Telegram Desktop\ARACHNID-Forge-1.20.1-Full.zip");
         if !p.exists() {

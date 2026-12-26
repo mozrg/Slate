@@ -22,6 +22,8 @@ use tokio::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    updater::cleanup_helper();
     let storage = Arc::new(storage::Storage::new().expect("Failed to initialize Slate storage"));
     let client = downloader::build_http_client().expect("Failed to initialize HTTP client");
     let running = Arc::new(Mutex::new(HashMap::new()));

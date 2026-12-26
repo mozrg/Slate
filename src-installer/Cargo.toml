@@ -1,6 +1,6 @@
 [package]
 name = "slate-setup"
-version = "0.3.2"
+version = "0.3.3"
 description = "Custom graphical installer for Slate Minecraft Launcher"
 edition = "2021"
 
@@ -19,7 +19,7 @@ rfd = "0.15"
 
 [profile.release]
 panic = "abort"
-codegen-units = 1
-lto = true
+codegen-units = 16
+lto = false
 opt-level = "s"
 strip = true

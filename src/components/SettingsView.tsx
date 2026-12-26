@@ -79,11 +79,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setInstallingUpdate(true);
     setUpdateError(null);
     try {
-      await api.downloadAndInstallUpdate({
-        downloadUrl: updateInfo.downloadUrl,
-        assetName: updateInfo.assetName,
-        expectedSize: updateInfo.assetSize,
-      });
+      await api.downloadAndInstallUpdate(updateInfo.latestVersion);
     } catch (err) {
       setUpdateError(String(err));
       setInstallingUpdate(false);

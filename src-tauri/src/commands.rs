@@ -824,7 +824,7 @@ pub async fn coop_start_host(
 ) -> Result<CoopStatus, String> {
     state
         .coop
-        .start_host(app, target_port, room_name)
+        .start_host(app.into(), target_port, room_name)
         .await
         .map_err(map_err)
 }
@@ -837,14 +837,14 @@ pub async fn coop_join_room(
 ) -> Result<CoopStatus, String> {
     state
         .coop
-        .join_room(app, invite_code)
+        .join_room(app.into(), invite_code)
         .await
         .map_err(map_err)
 }
 
 #[tauri::command]
 pub async fn coop_stop(app: AppHandle, state: State<'_, AppState>) -> Result<CoopStatus, String> {
-    Ok(state.coop.stop(&app).await)
+    Ok(state.coop.stop(&app.into()).await)
 }
 
 // ── GitHub Releases Auto-Updater ─────────────────────────────────────────────
@@ -871,18 +871,9 @@ pub async fn check_for_updates(state: State<'_, AppState>) -> Result<UpdateInfo,
 pub async fn download_and_install_update(
     app: AppHandle,
     state: State<'_, AppState>,
-    download_url: String,
-    asset_name: String,
-    expected_size: u64,
+    version: String,
 ) -> Result<(), String> {
-    updater::download_and_install_update(
-        &app,
-        &state.client,
-        &state.storage,
-        &download_url,
-        &asset_name,
-        expected_size,
-    )
-    .await
-    .map_err(map_err)
+    updater::download_and_install_update(&app, &state.client, &version)
+        .await
+        .map_err(map_err)
 }

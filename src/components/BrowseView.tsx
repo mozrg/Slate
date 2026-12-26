@@ -3,7 +3,6 @@ import {
   Check,
   Download,
   ExternalLink,
-  Link2,
   Package,
   Search,
   X,
@@ -37,7 +36,6 @@ interface BrowseViewProps {
   instances: Instance[];
   activeInstance: Instance | null;
   onSelectInstance: (id: string) => void;
-  onOpenUrlImport: () => void;
   onInstalledMod: (msg: string) => void;
   onInstalledModpack: (inst: Instance) => void;
 }
@@ -48,7 +46,6 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   instances,
   activeInstance,
   onSelectInstance,
-  onOpenUrlImport,
   onInstalledMod,
   onInstalledModpack,
 }) => {
@@ -248,15 +245,6 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                   className="w-[230px]"
                 />
               )}
-
-              <button
-                type="button"
-                onClick={onOpenUrlImport}
-                className="h-9 px-3 rounded-[8px] bg-[#19191b] hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[12px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 t-fast active:scale-[0.98] cursor-pointer"
-              >
-                <Link2 size={14} strokeWidth={1.5} />
-                <span>{t.import.addByUrl}</span>
-              </button>
 
               <SlateSegmented<"modrinth" | "github">
                 value={source}

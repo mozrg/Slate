@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -751,12 +752,8 @@ export const api = {
     return invoke("check_for_updates");
   },
 
-  async downloadAndInstallUpdate(params: {
-    downloadUrl: string;
-    assetName: string;
-    expectedSize: number;
-  }): Promise<void> {
-    return invoke("download_and_install_update", params);
+  async downloadAndInstallUpdate(version: string): Promise<void> {
+    return invoke("download_and_install_update", { version });
   },
 
   async openExternal(url: string): Promise<void> {
@@ -796,7 +793,7 @@ export const api = {
     cb: (event: { type: "enter" | "over" | "drop" | "leave"; paths?: string[] }) => void
   ): Promise<UnlistenFn> {
     if (!isTauri()) return () => {};
-    return getCurrentWindow().onDragDropEvent((e) => {
+    return getCurrentWebview().onDragDropEvent((e) => {
       const payload = e.payload;
       if (payload.type === "enter") {
         cb({ type: "enter", paths: payload.paths });
