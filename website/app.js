@@ -8,7 +8,8 @@ const STRINGS = {
     heroTitle: "Быстрый лаунчер Minecraft на Rust",
     heroSub:
       "Офлайн-профили и прямой вход Microsoft, изолированные сборки на Fabric, NeoForge, Forge и Quilt, установка модов с Modrinth, CurseForge и GitHub.",
-    heroDownload: "Скачать для Windows",
+    heroDownload: "Скачать установщик (.exe)",
+    heroPortable: "Портативный .exe",
     heroSource: "Исходный код",
     tabInstances: "Сборки",
     tabBrowse: "Каталог модов",
@@ -51,7 +52,8 @@ const STRINGS = {
     heroTitle: "Fast Minecraft launcher built in Rust",
     heroSub:
       "Offline profiles and direct Microsoft sign-in, isolated Fabric, NeoForge, Forge and Quilt instances, plus Modrinth, CurseForge and GitHub imports.",
-    heroDownload: "Download for Windows",
+    heroDownload: "Download installer (.exe)",
+    heroPortable: "Portable .exe",
     heroSource: "Source code",
     tabInstances: "Instances",
     tabBrowse: "Browse mods",
@@ -111,11 +113,17 @@ function formatDate(iso) {
 function pickInstaller(assets) {
   if (!Array.isArray(assets)) return null;
   return (
+    assets.find((a) => /^Slate-Setup-x64\.exe$/i.test(a.name)) ||
     assets.find((a) => /setup\.exe$/i.test(a.name)) ||
     assets.find((a) => /\.msi$/i.test(a.name)) ||
     assets.find((a) => /\.exe$/i.test(a.name)) ||
     null
   );
+}
+
+function pickPortable(assets) {
+  if (!Array.isArray(assets)) return null;
+  return assets.find((a) => /portable.*\.exe$/i.test(a.name)) || null;
 }
 
 function applyLanguage(lang) {
@@ -187,10 +195,12 @@ async function fetchReleases() {
     if (cachedReleases.length > 0) {
       const latest = cachedReleases[0];
       const asset = pickInstaller(latest.assets);
+      const portable = pickPortable(latest.assets);
       const badge = document.getElementById("version-badge-text");
       const previewVer = document.getElementById("preview-ver");
       const fileMeta = document.getElementById("hero-file-meta");
       const heroBtn = document.getElementById("hero-download-btn");
+      const portableBtn = document.getElementById("hero-portable-btn");
       const navBtn = document.getElementById("nav-download-btn");
 
       if (badge) {
@@ -200,11 +210,21 @@ async function fetchReleases() {
         previewVer.textContent = latest.tag_name.replace(/^v/i, "");
       }
       if (asset) {
-        if (heroBtn) heroBtn.href = asset.browser_download_url;
-        if (navBtn) navBtn.href = asset.browser_download_url;
+        if (heroBtn) {
+          heroBtn.href = asset.browser_download_url;
+          heroBtn.setAttribute("download", asset.name);
+        }
+        if (navBtn) {
+          navBtn.href = asset.browser_download_url;
+          navBtn.setAttribute("download", asset.name);
+        }
         if (fileMeta) {
           fileMeta.textContent = `${asset.name} · ${formatBytes(asset.size)} · Windows 10 / 11 (x64)`;
         }
+      }
+      if (portable && portableBtn) {
+        portableBtn.href = portable.browser_download_url;
+        portableBtn.setAttribute("download", portable.name);
       }
     }
   } catch {

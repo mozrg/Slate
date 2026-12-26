@@ -1,6 +1,18 @@
 {
   "outputDirectory": "website",
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/download",
+      "destination": "https://github.com/mozrg/Slate/releases/latest/download/Slate-Setup-x64.exe",
+      "permanent": false
+    },
+    {
+      "source": "/download/portable",
+      "destination": "https://github.com/mozrg/Slate/releases/latest/download/Slate-Portable-x64.exe",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

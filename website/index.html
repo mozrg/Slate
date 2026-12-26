@@ -45,7 +45,8 @@
           </div>
           <a
             id="nav-download-btn"
-            href="https://github.com/mozrg/Slate/releases/latest"
+            href="https://github.com/mozrg/Slate/releases/download/v0.2.0/Slate_0.2.0_x64-setup.exe"
+            download="Slate-Setup-x64.exe"
             class="btn btn-primary btn-sm"
             data-i18n="navDownload"
           >Скачать</a>
@@ -74,7 +75,8 @@
             <div class="hero-actions">
               <a
                 id="hero-download-btn"
-                href="https://github.com/mozrg/Slate/releases/latest"
+                href="https://github.com/mozrg/Slate/releases/download/v0.2.0/Slate_0.2.0_x64-setup.exe"
+                download="Slate-Setup-x64.exe"
                 class="btn btn-primary btn-lg"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -82,20 +84,34 @@
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                <span id="hero-download-label" data-i18n="heroDownload">Скачать для Windows</span>
+                <span id="hero-download-label" data-i18n="heroDownload">Скачать установщик (.exe)</span>
               </a>
 
+              <a
+                id="hero-portable-btn"
+                href="https://github.com/mozrg/Slate/releases/download/v0.2.0/Slate-portable-x64.exe"
+                download="Slate-Portable-x64.exe"
+                class="btn btn-secondary btn-lg"
+                data-i18n="heroPortable"
+              >Портативный .exe</a>
+            </div>
+
+            <div class="hero-footnote mono">
+              <span id="hero-file-meta">Slate-Setup-x64.exe · Windows 10 / 11 (x64)</span>
+              <span class="muted">·</span>
+              <a
+                id="hero-checksums-link"
+                href="https://github.com/mozrg/Slate/releases/latest/download/SHA256SUMS.txt"
+                class="footnote-link"
+              >SHA-256</a>
+              <span class="muted">·</span>
               <a
                 href="https://github.com/mozrg/Slate"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="btn btn-secondary btn-lg"
+                class="footnote-link"
                 data-i18n="heroSource"
               >Исходный код</a>
-            </div>
-
-            <div class="hero-footnote mono" id="hero-file-meta">
-              Windows 10 / 11 (x64) · WebView2
             </div>
           </div>
 

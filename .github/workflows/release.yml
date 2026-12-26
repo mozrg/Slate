@@ -39,9 +39,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination release-assets/
+          $nsis = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($nsis) {
+            Copy-Item $nsis.FullName "release-assets/$($nsis.Name)"
+            Copy-Item $nsis.FullName "release-assets/Slate-Setup-x64.exe"
+          }
           Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue | Copy-Item -Destination release-assets/
-          Copy-Item "src-tauri/target/release/slate-launcher.exe" "release-assets/Slate-portable-x64.exe"
+          Copy-Item "src-tauri/target/release/slate-launcher.exe" "release-assets/Slate-Portable-x64.exe"
           Get-ChildItem release-assets | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
             "$hash  $($_.Name)" | Add-Content "release-assets/SHA256SUMS.txt"

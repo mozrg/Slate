@@ -1,6 +1,6 @@
 [package]
 name = "slate-launcher"
-version = "0.2.0"
+version = "0.2.1"
 description = "Fast Minecraft launcher with offline and Microsoft accounts, Modrinth and CurseForge support"
 authors = ["Slate"]
 edition = "2021"

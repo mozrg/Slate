@@ -262,8 +262,21 @@ a {
 }
 
 .hero-footnote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.footnote-link {
+  color: var(--text-secondary);
+  transition: color 150ms var(--ease);
+}
+
+.footnote-link:hover {
+  color: var(--text-primary);
 }
 
 /* ── Real App Window Preview ───────────────────────────────────────────────── */

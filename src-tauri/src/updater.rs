@@ -78,13 +78,16 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateInfo> {
         .trim_start_matches('V')
         .to_string();
 
-    // Pick best Windows installer asset: NSIS setup.exe > .msi > portable .exe
+    // Pick best Windows installer asset: Slate-Setup-x64.exe > *-setup.exe > .msi > portable .exe
     let chosen_asset = rel
         .assets
         .iter()
-        .find(|a| {
-            let l = a.name.to_lowercase();
-            l.ends_with("-setup.exe") || l.ends_with("_setup.exe")
+        .find(|a| a.name.eq_ignore_ascii_case("Slate-Setup-x64.exe"))
+        .or_else(|| {
+            rel.assets.iter().find(|a| {
+                let l = a.name.to_lowercase();
+                l.ends_with("-setup.exe") || l.ends_with("_setup.exe")
+            })
         })
         .or_else(|| {
             rel.assets
