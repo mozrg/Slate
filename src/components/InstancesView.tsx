@@ -127,11 +127,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     const minor = parts[1] ?? 0;
     const patch = parts[2] ?? 0;
     const req =
-      major >= 26 || minor >= 21 || (minor === 20 && patch >= 5)
-        ? 21
-        : minor >= 17
-          ? 17
-          : 8;
+      major >= 26
+        ? 25
+        : minor >= 21 || (minor === 20 && patch >= 5)
+          ? 21
+          : minor >= 17
+            ? 17
+            : 8;
     const found = javaRuntimes.find((j) => j.majorVersion === req);
     return found ? `Java ${found.majorVersion}` : `${t.instances.autoJava} (${req})`;
   };

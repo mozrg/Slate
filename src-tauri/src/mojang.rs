@@ -309,6 +309,41 @@ pub fn maven_dedup_key(coord: &str) -> String {
     }
 }
 
+/// Filters out mismatched-architecture native artifacts (e.g., Mojang 26.2 ships
+/// `natives-windows`, `natives-windows-arm64`, and `natives-windows-x86` all under `os.name=windows`).
+fn matches_current_arch_classifier(coord: &str) -> bool {
+    let lower = coord.to_lowercase();
+    let is_arm64_lib = lower.ends_with("-arm64") || lower.ends_with("-aarch_64") || lower.ends_with("-aarch64");
+    let is_x86_32_lib = lower.ends_with("-x86");
+    let is_x86_64_lib = lower.ends_with("-x86_64") || lower.ends_with("-amd64");
+
+    #[cfg(target_arch = "x86_64")]
+    {
+        if is_arm64_lib || is_x86_32_lib {
+            return false;
+        }
+        let _ = is_x86_64_lib;
+        true
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if is_x86_32_lib || is_x86_64_lib {
+            return false;
+        }
+        // On ARM64, skip unsuffixed x64 natives if an ARM64 build exists? Keep plain natives unless explicitly x86/x86_64
+        let _ = is_arm64_lib;
+        true
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        if is_arm64_lib || is_x86_64_lib {
+            return false;
+        }
+        let _ = is_x86_32_lib;
+        true
+    }
+}
+
 pub fn resolve_library_downloads(
     storage: &Storage,
     libraries: &[LibraryEntry],
@@ -321,6 +356,9 @@ pub fn resolve_library_downloads(
 
     for lib in libraries {
         if !rules_allow(lib.rules.as_deref(), false) {
+            continue;
+        }
+        if !matches_current_arch_classifier(&lib.name) {
             continue;
         }
 

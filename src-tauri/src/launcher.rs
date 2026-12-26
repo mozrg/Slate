@@ -77,7 +77,33 @@ pub async fn launch_instance(
     })?;
     let java_path = PathBuf::from(&chosen_java.path);
 
-    // 3. Resolve Mod Loader profile (if not Vanilla)
+    // 3. Ensure vanilla client JAR is downloaded BEFORE running Forge/NeoForge patchers
+    let vanilla_client_path = storage
+        .versions_dir()
+        .join(&instance.mc_version)
+        .join(format!("{}.jar", instance.mc_version));
+
+    if let Some(ref dls) = vanilla_profile.downloads {
+        if let Some(ref client_art) = dls.client {
+            download_batch(
+                &app,
+                &client,
+                &format!("client-{}", inst_id),
+                Some(inst_id.clone()),
+                "Minecraft Client",
+                vec![DownloadItem {
+                    url: client_art.url.clone(),
+                    path: vanilla_client_path.clone(),
+                    sha1: client_art.sha1.clone(),
+                    size: client_art.size,
+                }],
+                config.max_concurrent_downloads,
+            )
+            .await?;
+        }
+    }
+
+    // 4. Resolve Mod Loader profile (if not Vanilla)
     let loader_profile: Option<VersionProfile> = if instance.loader != ModLoader::Vanilla {
         let loader_ver = instance.loader_version.clone().ok_or_else(|| {
             anyhow!(
@@ -100,23 +126,8 @@ pub async fn launch_instance(
         None
     };
 
-    // 4. Collect client JAR + libraries (loader libraries override vanilla on same group:artifact)
+    // 5. Collect libraries (loader libraries override vanilla on same group:artifact)
     let mut all_downloads: Vec<DownloadItem> = Vec::new();
-    let vanilla_client_path = storage
-        .versions_dir()
-        .join(&instance.mc_version)
-        .join(format!("{}.jar", instance.mc_version));
-
-    if let Some(ref dls) = vanilla_profile.downloads {
-        if let Some(ref client_art) = dls.client {
-            all_downloads.push(DownloadItem {
-                url: client_art.url.clone(),
-                path: vanilla_client_path.clone(),
-                sha1: client_art.sha1.clone(),
-                size: client_art.size,
-            });
-        }
-    }
 
     let (vanilla_lib_dls, vanilla_cp, mut native_jars) =
         resolve_library_downloads(&storage, &vanilla_profile.libraries);
@@ -164,24 +175,38 @@ pub async fn launch_instance(
         .await?;
     }
 
-    // 6. Extract native libraries
+    // 6. Extract native libraries (and prepare modern MC 26.x native workdirs)
     let inst_dir = storage.instance_dir(&inst_id);
     let natives_dir = inst_dir.join("natives");
+    let _ = std::fs::create_dir_all(natives_dir.join("java"));
+    let _ = std::fs::create_dir_all(natives_dir.join("jna"));
+    let _ = std::fs::create_dir_all(natives_dir.join("lwjgl"));
+    let _ = std::fs::create_dir_all(natives_dir.join("netty"));
     let native_jars_clone = native_jars.clone();
     let natives_dir_clone = natives_dir.clone();
-    tokio::task::spawn_blocking(move || extract_native_jars(&native_jars_clone, &natives_dir_clone))
-        .await??;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        extract_native_jars(&native_jars_clone, &natives_dir_clone)?;
+        extract_native_jars(&native_jars_clone, &natives_dir_clone.join("java"))?;
+        Ok(())
+    })
+    .await??;
 
     // 7. Build deduplicated classpath (loader entries first so newer versions win)
     let mut seen_keys: HashSet<String> = HashSet::new();
     let mut cp_paths: Vec<PathBuf> = Vec::new();
+    let mut has_patched_mc_client = false;
 
     for (key, path) in loader_cp.into_iter().chain(vanilla_cp.into_iter()) {
-        if seen_keys.insert(key) && path.exists() {
+        if seen_keys.insert(key.clone()) && path.exists() {
+            if key == "net.minecraftforge:forge:client"
+                || key == "net.neoforged:neoforge:client"
+            {
+                has_patched_mc_client = true;
+            }
             cp_paths.push(path);
         }
     }
-    if vanilla_client_path.exists() {
+    if !has_patched_mc_client && vanilla_client_path.exists() {
         cp_paths.push(vanilla_client_path.clone());
     }
 

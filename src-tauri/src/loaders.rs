@@ -516,6 +516,43 @@ async fn prefetch_installer_libraries(
     Ok(())
 }
 
+/// Verifies that every local/processor-generated library (`url == ""`) in a Forge/NeoForge
+/// `VersionProfile` actually exists on disk (and matches its SHA-1 when specified).
+/// Prevents reusing a broken partial installation where `<id>.json` was written before patching failed.
+fn profile_generated_libs_valid(storage: &Storage, profile: &VersionProfile) -> bool {
+    let lib_root = storage.libraries_dir();
+    for lib in &profile.libraries {
+        if let Some(ref dls) = lib.downloads {
+            if let Some(ref art) = dls.artifact {
+                if art.url.trim().is_empty() {
+                    let Some(rel) = art
+                        .path
+                        .clone()
+                        .or_else(|| maven_coord_to_path(&lib.name))
+                    else {
+                        continue;
+                    };
+                    let full = lib_root.join(&rel);
+                    if !full.is_file() {
+                        return false;
+                    }
+                    if let Ok(meta) = std::fs::metadata(&full) {
+                        if meta.len() == 0 {
+                            return false;
+                        }
+                    }
+                    if let Some(ref sha1) = art.sha1 {
+                        if !sha1.is_empty() && !verify_sha1_sync(&full, sha1) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn install_via_official_installer(
     app: &AppHandle,
@@ -532,8 +569,15 @@ async fn install_via_official_installer(
         .join(&expected_id)
         .join(format!("{}.json", expected_id));
     if profile_path.exists() {
-        let raw = std::fs::read_to_string(&profile_path)?;
-        return Ok(Some(serde_json::from_str(&raw)?));
+        if let Ok(raw) = std::fs::read_to_string(&profile_path) {
+            if let Ok(profile) = serde_json::from_str::<VersionProfile>(&raw) {
+                if profile_generated_libs_valid(storage, &profile) {
+                    return Ok(Some(profile));
+                }
+            }
+        }
+        // Stale or incomplete profile (e.g. missing patched client JAR) — reinstall cleanly
+        let _ = std::fs::remove_file(&profile_path);
     }
 
     let _ = app.emit(
@@ -647,7 +691,15 @@ async fn install_via_official_installer(
 
     if profile_path.exists() {
         let raw = std::fs::read_to_string(&profile_path)?;
-        return Ok(Some(serde_json::from_str(&raw)?));
+        let profile: VersionProfile = serde_json::from_str(&raw)?;
+        if !profile_generated_libs_valid(storage, &profile) {
+            let _ = std::fs::remove_file(&profile_path);
+            return Err(anyhow!(
+                "{} installer finished, but patched client JAR was not generated. Try again.",
+                label
+            ));
+        }
+        return Ok(Some(profile));
     }
 
     let lower_label = label.to_lowercase();
