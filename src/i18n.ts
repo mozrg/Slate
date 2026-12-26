@@ -231,6 +231,7 @@ export interface LocaleStrings {
     urlTitle: string;
     urlHint: string;
     inspect: string;
+    cursePackWarning: string;
     dropTitle: string;
     dropTarget: string;
     dropModpackOnly: string;
@@ -493,6 +494,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       urlTitle: "Добавить по ссылке",
       urlHint: "Вставьте ссылку на репозиторий или релиз GitHub, проект Modrinth либо прямой URL на .jar, .zip или .mrpack",
       inspect: "Проверить",
+      cursePackWarning: "Из ZIP CurseForge будут извлечены только файлы overrides. Моды из manifest.json нужно скачать отдельно.",
       dropTitle: "Отпустите файлы для добавления",
       dropTarget: "В сборку",
       dropModpackOnly: "Перетащите .mrpack для создания новой сборки",
@@ -754,6 +756,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       urlTitle: "Add from URL",
       urlHint: "Paste a GitHub repository or release link, a Modrinth project link, or a direct .jar, .zip, or .mrpack URL",
       inspect: "Inspect",
+      cursePackWarning: "Only overrides are extracted from CurseForge ZIPs. Download the mods listed in manifest.json separately.",
       dropTitle: "Drop files to add",
       dropTarget: "Into instance",
       dropModpackOnly: "Drop a .mrpack to create a new instance",
@@ -1015,6 +1018,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       urlTitle: "Додати за посиланням",
       urlHint: "Вставте посилання на репозиторій чи реліз GitHub, проєкт Modrinth або прямий URL на .jar, .zip чи .mrpack",
       inspect: "Перевірити",
+      cursePackWarning: "Із ZIP CurseForge буде розпаковано лише overrides. Моди з manifest.json потрібно завантажити окремо.",
       dropTitle: "Відпустіть файли для додавання",
       dropTarget: "До збірки",
       dropModpackOnly: "Перетягніть .mrpack для створення нової збірки",
@@ -1276,6 +1280,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       urlTitle: "Per Link hinzufügen",
       urlHint: "GitHub-Repository oder Release-Link, Modrinth-Link oder direkte .jar/.zip/.mrpack-URL einfügen",
       inspect: "Prüfen",
+      cursePackWarning: "Aus CurseForge-ZIPs wird nur overrides entpackt. Mods aus manifest.json bitte separat laden.",
       dropTitle: "Dateien zum Hinzufügen loslassen",
       dropTarget: "In Instanz",
       dropModpackOnly: ".mrpack ablegen, um eine neue Instanz zu erstellen",

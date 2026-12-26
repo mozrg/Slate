@@ -1,4 +1,5 @@
 mod auth;
+mod catalog;
 mod commands;
 mod downloader;
 mod import;
@@ -39,6 +40,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                for site in ["curseforge", "planet"] {
+                    if let Some(catalog) = window.get_webview_window(site) {
+                        let _ = catalog.close();
+                    }
+                }
+            }
+        })
         .setup(|app| {
             // Safety fallback: reveal window even if WebView2 fires rAF slowly
             let handle = app.handle().clone();
@@ -54,6 +64,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            catalog::open_catalog,
             commands::show_main_window,
             commands::get_system_info,
             commands::get_config,

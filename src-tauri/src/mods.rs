@@ -1065,6 +1065,9 @@ pub fn toggle_installed_content(
     } else {
         format!("{}.disabled", file_name)
     };
+    if dir.join(&new_name).exists() {
+        return Err(anyhow!("File already exists: {}", new_name));
+    }
     std::fs::rename(&src, dir.join(&new_name))?;
     Ok(new_name)
 }
@@ -1088,4 +1091,24 @@ pub fn delete_installed_content(
     store.items.remove(base);
     storage.save_mods_meta(instance_id, &store)?;
     Ok(())
+}
+
+#[test]
+fn toggle_keeps_the_same_file_and_rejects_conflicts() {
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage { base_dir: temp.path().to_owned() };
+    for kind in [ContentKind::Mod, ContentKind::Shader, ContentKind::Resourcepack] {
+        let dir = storage.instance_dir("test").join(kind.folder_name());
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = if kind == ContentKind::Mod { "a.jar" } else { "a.zip" };
+        std::fs::write(dir.join(name), b"one").unwrap();
+        let off = toggle_installed_content(&storage, "test", kind.clone(), name).unwrap();
+        assert_eq!(off, format!("{name}.disabled"));
+        std::fs::write(dir.join(name), b"two").unwrap();
+        assert!(toggle_installed_content(&storage, "test", kind.clone(), &off).is_err());
+        assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"two");
+        std::fs::remove_file(dir.join(name)).unwrap();
+        assert_eq!(toggle_installed_content(&storage, "test", kind, &off).unwrap(), name);
+        assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"one");
+    }
 }

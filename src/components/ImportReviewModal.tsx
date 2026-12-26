@@ -197,6 +197,9 @@ export const ImportReviewModal: React.FC<ImportReviewModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto flex flex-col gap-4 pr-1">
+          {primary?.detectedKind === "curseforge_pack" && (
+            <p className="text-[13px] text-amber-300">{t.import.cursePackWarning}</p>
+          )}
           {/* Inspected files & exact archive contents */}
           <div className="rounded-[12px] bg-[#141415] border border-[rgba(237,237,237,0.08)] p-4 flex flex-col gap-3">
             {files.map((f) => (

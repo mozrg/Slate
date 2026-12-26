@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "./api";
+import { api, isTauri } from "./api";
+import { listen } from "@tauri-apps/api/event";
 import { LOCALES } from "./i18n";
 import type {
   AppConfig,
@@ -56,6 +57,7 @@ const IDLE_COOP: CoopStatus = {
 };
 
 export const App: React.FC = () => {
+  const [updateShortcut, setUpdateShortcut] = useState(0);
   const [activePage, setActivePage] = useState<NavPage>("instances");
   const [appVersion, setAppVersion] = useState("0.3.0");
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -276,6 +278,28 @@ export const App: React.FC = () => {
     },
     [notify, handleImportCompleted, pendingImportFiles, t.common.installing]
   );
+
+  // Browser downloads always go through review. Queue simultaneous downloads.
+  const [catalogQueue, setCatalogQueue] = useState<string[]>([]);
+  useEffect(() => {
+    if (!isTauri()) return;
+    const listeners = [
+      listen<string>("catalog-download", e => setCatalogQueue(q => [...q, e.payload])),
+      listen<string>("catalog-error", e => notify(e.payload, "error")),
+    ];
+    return () => { listeners.forEach(p => void p.then(stop => stop())); };
+  }, [notify]);
+
+  useEffect(() => {
+    if (!catalogQueue.length || pendingImportFiles || urlImportOpen) return;
+    const timer = window.setInterval(() => {
+      if (importingDrop.current) return;
+      clearInterval(timer);
+      setCatalogQueue(q => q.slice(1));
+      void inspectAndOpenImportReview([catalogQueue[0]]);
+    }, 150);
+    return () => clearInterval(timer);
+  }, [catalogQueue, pendingImportFiles, urlImportOpen, inspectAndOpenImportReview]);
 
   const handlePickImportFiles = useCallback(async () => {
     try {
@@ -559,7 +583,7 @@ export const App: React.FC = () => {
         updateInfo={updateInfo}
         onOpenConsole={() => handleNavigate("console")}
         onOpenCoop={() => handleNavigate("coop")}
-        onOpenUpdates={() => handleNavigate("settings")}
+        onOpenUpdates={() => { setUpdateShortcut(n => n + 1); handleNavigate("settings"); }}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -631,6 +655,7 @@ export const App: React.FC = () => {
           {activePage === "coop" && (
             <CoopView
               key="coop"
+              lang={lang}
               t={t}
               status={coopStatus}
               detectedLanPort={detectedLanPort}
@@ -663,9 +688,9 @@ export const App: React.FC = () => {
 
           {activePage === "settings" && config && (
             <SettingsView
-              key="settings"
+              key={"settings-" + updateShortcut}
               t={t}
-              config={config}
+              config={{ ...config, language: lang }}
               appVersion={appVersion}
               systemInfo={systemInfo}
               javaRuntimes={javaRuntimes}

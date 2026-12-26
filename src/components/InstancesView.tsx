@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Compass,
   Copy,
@@ -80,39 +80,52 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   const [contentItems, setContentItems] = useState<InstalledMod[]>([]);
   const [loadingContent, setLoadingContent] = useState(true);
 
-  const loadContent = async (instId: string, kind: ContentKind) => {
-    setLoadingContent(true);
-    try {
-      const list = await api.listInstalledContent(instId, kind);
-      setContentItems(list);
-    } catch {
-      setContentItems([]);
-    } finally {
-      setLoadingContent(false);
-    }
-  };
+  const [busyFiles, setBusyFiles] = useState(new Set<string>());
+  const [fileError, setFileError] = useState("");
+  const generation = useRef(0);
 
   useEffect(() => {
+    const current = ++generation.current;
+    setBusyFiles(new Set());
+    setFileError("");
+    setContentItems([]);
+    setLoadingContent(Boolean(activeInstance));
     if (activeInstance) {
-      loadContent(activeInstance.id, contentKind);
-    } else {
-      setContentItems([]);
-      setLoadingContent(false);
+      api.listInstalledContent(activeInstance.id, contentKind)
+        .then(list => { if (current === generation.current) setContentItems(list); })
+        .catch(err => { if (current === generation.current) setFileError(String(err)); })
+        .finally(() => { if (current === generation.current) setLoadingContent(false); });
     }
+    return () => { generation.current++; };
   }, [activeInstance?.id, activeInstance?.modCount, contentKind]);
 
-  const handleToggleMod = async (fileName: string) => {
-    if (!activeInstance) return;
-    await api.toggleInstalledContent(activeInstance.id, contentKind, fileName);
-    await loadContent(activeInstance.id, contentKind);
-    onModsChanged();
-  };
-
-  const handleDeleteMod = async (fileName: string) => {
-    if (!activeInstance) return;
-    await api.deleteInstalledContent(activeInstance.id, contentKind, fileName);
-    await loadContent(activeInstance.id, contentKind);
-    onModsChanged();
+  const changeFile = async (item: InstalledMod, remove = false) => {
+    if (!activeInstance || busyFiles.has(item.fileName)) return;
+    const current = generation.current;
+    const name = item.fileName;
+    setFileError("");
+    setBusyFiles(prev => new Set(prev).add(name));
+    try {
+      if (remove) {
+        await api.deleteInstalledContent(activeInstance.id, contentKind, name);
+        if (current === generation.current) setContentItems(prev => prev.filter(row => row !== item));
+        onModsChanged();
+      } else {
+        const fileName = await api.toggleInstalledContent(activeInstance.id, contentKind, name);
+        if (current === generation.current) {
+          setContentItems(prev => prev.map(row => row === item
+            ? { ...row, fileName, enabled: !row.enabled } : row));
+        }
+      }
+    } catch (err) {
+      if (current === generation.current) setFileError(String(err));
+    } finally {
+      if (current === generation.current) setBusyFiles(prev => {
+        const next = new Set(prev);
+        next.delete(name);
+        return next;
+      });
+    }
   };
 
   const matchedJavaLabel = (inst: Instance): string => {
@@ -610,6 +623,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 />
 
                 {/* Content list */}
+                {fileError && <p role="alert" className="text-sm text-red-400">{fileError}</p>}
                 {loadingContent ? (
                   <div className="py-10 flex items-center justify-center gap-2 text-[13px] text-[#85858b]">
                     <SlateSpinner size={15} />
@@ -646,7 +660,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   <div className="flex flex-col gap-1 max-h-[320px] overflow-y-auto pr-1">
                     {contentItems.map((item, idx) => (
                       <div
-                        key={item.fileName}
+                        key={item.fileName.replace(/\.disabled$/, "") + ":" + idx}
                         style={{ "--stagger-i": idx } as React.CSSProperties}
                         className="h-12 px-3 rounded-[8px] hover:bg-[#232325]/60 flex items-center justify-between gap-3 t-fast animate-stagger"
                       >
@@ -669,12 +683,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                         <div className="flex items-center gap-2 shrink-0">
                           <SlateSwitch
                             checked={item.enabled}
-                            onChange={() => handleToggleMod(item.fileName)}
+                            disabled={busyFiles.has(item.fileName)}
+                            onChange={() => changeFile(item)}
                             ariaLabel={item.name}
                           />
                           <button
                             type="button"
-                            onClick={() => handleDeleteMod(item.fileName)}
+                            disabled={busyFiles.has(item.fileName)}
+                            onClick={() => changeFile(item, true)}
                             aria-label={t.common.delete}
                             className="w-7 h-7 rounded-[6px] hover:bg-[#e5484d]/15 flex items-center justify-center text-[#85858b] hover:text-[#e5484d] t-fast active:scale-[0.94] cursor-pointer"
                           >

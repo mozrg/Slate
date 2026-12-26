@@ -315,6 +315,28 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
             )}
           </div>
 
+          <div className="flex items-center flex-wrap gap-2 text-[12px] text-[#a1a1a6]">
+            {(["curseforge", "planet"] as const).map(site => (
+              <div key={site} className="flex items-center border border-white/10 rounded-lg">
+              <button type="button"
+                onClick={() => api.openCatalog(site, query, contentKind).catch(e => setError(String(e)))}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[#232325] hover:text-white cursor-pointer">
+                <span className="size-2 rounded-full" style={{ background: site === "planet" ? "#76b7ff" : "#fc8b55" }} />
+                {site === "planet" ? "Planet Minecraft" : "CurseForge"}
+              </button>
+              <button type="button" className="p-2 border-l border-white/10 hover:text-white cursor-pointer"
+                title={lang === "ru" ? "Открыть в браузере" : lang === "uk" ? "Відкрити в браузері" : lang === "de" ? "Im Browser öffnen" : "Open in browser"}
+                onClick={() => api.openCatalog(site, query, contentKind, true).catch(e => setError(String(e)))}>
+                <ExternalLink size={13} />
+              </button>
+              </div>
+            ))}
+            <span className="flex-1 min-w-48">{lang === "ru" ? "Скачайте файл в каталоге. Slate предложит импорт." :
+              lang === "uk" ? "Завантажте файл у каталозі. Slate запропонує імпорт." :
+              lang === "de" ? "Datei im Katalog herunterladen und in Slate prüfen." :
+              "Download a file in the catalog to review it in Slate."}</span>
+          </div>
+
           {/* Results count meta */}
           <div className="flex items-center justify-between text-[12px] text-[#85858b]">
             <span className="font-mono-num flex items-center gap-2">

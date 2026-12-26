@@ -550,7 +550,7 @@ export const api = {
     contentKind: ContentKind
   ): Promise<InstalledMod[]> {
     if (!isTauri()) {
-      return contentKind === "mod" ? [...previewState.installedMods] : [];
+      return contentKind === "mod" ? previewState.installedMods.map(item => ({ ...item })) : [];
     }
     return invoke("list_installed_content", { instanceId, contentKind });
   },
@@ -562,8 +562,10 @@ export const api = {
   ): Promise<string> {
     if (!isTauri()) {
       const m = previewState.installedMods.find((x) => x.fileName === fileName);
-      if (m) m.enabled = !m.enabled;
-      return fileName;
+      if (!m) throw new Error(fileName);
+      m.enabled = !m.enabled;
+      m.fileName = m.enabled ? fileName.replace(/\.disabled$/, "") : fileName + ".disabled";
+      return m.fileName;
     }
     return invoke("toggle_installed_content", { instanceId, contentKind, fileName });
   },
@@ -787,6 +789,15 @@ export const api = {
   async onCoopStatus(cb: (event: CoopStatus) => void): Promise<UnlistenFn> {
     if (!isTauri()) return () => {};
     return listen<CoopStatus>("coop-status", (e) => cb(e.payload));
+  },
+
+  async openCatalog(site: "curseforge" | "planet", query: string, kind: ContentKind, external = false) {
+    if (!isTauri() || external) {
+      const base = site === "curseforge" ? "https://www.curseforge.com/minecraft/search?search=" : "https://www.planetminecraft.com/resources/?keywords=";
+      await api.openExternal(base + encodeURIComponent(query));
+      return;
+    }
+    await invoke("open_catalog", { site, query, kind });
   },
 
   async onDragDrop(

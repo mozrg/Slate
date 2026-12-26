@@ -287,3 +287,26 @@
   outline: 1.5px solid rgba(76, 195, 138, 0.65);
   outline-offset: 2px;
 }
+
+/* Semantic overrides for existing Slate surfaces, including portal menus. */
+:where([class~="bg-[#0f0f10]"]) { background-color: var(--bg-sidebar); }
+:where([class~="bg-[#141415]"]) { background-color: var(--bg-page); }
+:where([class~="bg-[#19191b]"]) { background-color: var(--bg-card); }
+:where([class~="bg-[#232325]"]) { background-color: var(--bg-raised); }
+[class~="hover:bg-[#19191b]"]:hover { background-color: var(--bg-card); }
+[class~="hover:bg-[#232325]"]:hover { background-color: var(--bg-raised); }
+[class~="hover:bg-[#2a2a2d]"]:hover { background-color: var(--bg-raised-hover); }
+[class~="text-[#4cc38a]"] { color: var(--accent); }
+[class~="bg-[#4cc38a]"] { background-color: var(--accent); }
+[class~="border-[#4cc38a]"] { border-color: var(--accent); }
+[class~="rounded-[14px]"], [class~="rounded-[16px]"] { border-radius: var(--card-radius, 14px); }
+aside[class~="w-[252px]"] { width: var(--sidebar-width, 252px); }
+.surface-active {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised));
+  box-shadow: inset 3px 0 var(--accent);
+}
+html[data-motion="off"] *:not(.animate-slate-spin) {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0ms !important;
+}

@@ -8,12 +8,52 @@ import {
   Wifi,
 } from "lucide-react";
 import { api } from "../api";
-import type { CoopStatus, Instance } from "../types";
+import type { CoopStatus, Instance, LanguageCode } from "../types";
 import type { LocaleStrings } from "../i18n";
 import { SlateNumberStepper, SlateSpinner } from "./SlateUI";
 import { formatBytes } from "../utils/format";
 
+const guides = {
+  ru: [
+    "Запустите одинаковые версии Minecraft Java, загрузчика и модов. У игроков должны быть разные имена.",
+    "Хозяин открывает одиночный мир. Нажмите Esc → Открыть для сети → Открыть мир для сети. Запомните порт из чата.",
+    "Вернитесь в Slate через Alt+Tab. Подставьте обнаруженный порт или введите число из чата. Нажмите «Открыть доступ друзьям».",
+    "Скопируйте весь код SLATE-… и отправьте другу лично. Оставьте мир и Slate открытыми.",
+    "Друг открывает в Slate «Совместная игра», вставляет код в «Подключиться к другу» и нажимает «Подключиться».",
+    "В Minecraft друг выбирает «Сетевая игра» → мир Slate → «Подключиться». Если мира нет, откройте «Прямое подключение» и вставьте адрес из Slate на компьютере друга.",
+    "Не получается? Проверьте порт в чате и версии модов. После повторного открытия мира создайте комнату заново и отправьте свежий код. Когда закончите, остановите сессию.",
+  ],
+  en: [
+    "Use matching Minecraft Java, loader and mod versions. Choose different player names.",
+    "Host: enter a single-player world. Press Esc → Open to LAN → Start LAN World. Note the port in chat.",
+    "Alt+Tab to Slate, use the detected port or enter the one from chat, then start hosting.",
+    "Send the complete SLATE-… code privately. Keep Slate and the world open.",
+    "Friend: open Co-op in Slate, paste the invitation into the join panel and connect.",
+    "In Minecraft select Multiplayer → Slate world → Join Server. If missing, use Direct Connection with the address shown in the guest’s Slate.",
+    "Check the port and mod versions. Reopening the world requires a new room and code. Stop the session when done.",
+  ],
+  uk: [
+    "Запустіть однакові версії Minecraft Java, завантажувача та модів. Імена гравців мають відрізнятися.",
+    "Хазяїн відкриває одиночний світ. Esc → Відкрити для мережі → Запустити світ. Порт з’явиться в чаті.",
+    "Поверніться до Slate через Alt+Tab. Виберіть знайдений порт або введіть його з чату й відкрийте кімнату.",
+    "Надішліть другові весь код SLATE-… приватно. Не закривайте світ і Slate.",
+    "Друг відкриває спільну гру у Slate, вставляє код у форму приєднання та підключається.",
+    "У Minecraft виберіть мережеву гру та світ Slate. Якщо його немає, скористайтеся прямим підключенням за адресою зі Slate друга.",
+    "Перевірте порт і моди. Після перезапуску світу створіть кімнату й надішліть новий код. Після гри зупиніть сесію.",
+  ],
+  de: [
+    "Nutzt dieselbe Minecraft-Java-, Loader- und Mod-Version und verschiedene Spielernamen.",
+    "Host: Einzelspielerwelt öffnen. Esc → Im LAN öffnen → LAN-Welt starten. Port im Chat merken.",
+    "Mit Alt+Tab zu Slate wechseln, erkannten Port übernehmen oder aus dem Chat eingeben und Raum öffnen.",
+    "Den vollständigen SLATE-… Code privat senden. Welt und Slate offen lassen.",
+    "Gast: In Slate den Koop-Bereich öffnen, den Code einfügen und verbinden.",
+    "In Minecraft Mehrspieler → Slate-Welt → Beitreten wählen. Fehlt die Welt, über Direktverbindung die Adresse aus Slate auf dem Gast-PC verwenden.",
+    "Port und Mods prüfen. Nach einem Neustart der Welt einen neuen Raum und Code erstellen. Nach dem Spiel Sitzung beenden.",
+  ],
+};
+
 interface CoopViewProps {
+  lang: LanguageCode;
   t: LocaleStrings;
   status: CoopStatus;
   detectedLanPort: number | null;
@@ -23,6 +63,7 @@ interface CoopViewProps {
 
 export const CoopView: React.FC<CoopViewProps> = ({
   t,
+  lang,
   status,
   detectedLanPort,
   activeInstance,
@@ -37,8 +78,13 @@ export const CoopView: React.FC<CoopViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const copyText = (key: string, text: string) => {
-    navigator.clipboard.writeText(text);
+  const copyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (err) {
+      setError(String(err));
+      return;
+    }
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1800);
   };
@@ -85,6 +131,9 @@ export const CoopView: React.FC<CoopViewProps> = ({
     }
   };
 
+  const guide = guides[lang];
+  const step = status.mode === "guest" ? 5 : status.mode === "host"
+    ? (status.connectedPeers ? 5 : 3) : detectedLanPort ? 2 : 0;
   const isActive = status.mode === "host" || status.mode === "guest";
 
   return (
@@ -96,6 +145,28 @@ export const CoopView: React.FC<CoopViewProps> = ({
           </h1>
           <p className="text-[13px] text-[#a1a1a6] mt-1">{t.coop.subtitle}</p>
         </div>
+
+        <section className="rounded-[14px] bg-[#19191b] border border-white/10 p-5 space-y-4">
+          {(isActive || detectedLanPort) && <div className="flex items-start gap-3 text-sm text-[#ededed]">
+            <span className="font-mono-num text-[#4cc38a] shrink-0">{step + 1} / 6</span>
+            <span>{guide[step]} {status.mode === "guest" && status.localPort &&
+              <strong className="font-mono-num text-[#4cc38a]">127.0.0.1:{status.localPort}</strong>}</span>
+          </div>}
+          <details open={!isActive}>
+            <summary className="cursor-pointer text-[13px] text-[#a1a1a6] hover:text-white">
+              {t.coop.hostTitle} → {t.coop.joinTitle}
+            </summary>
+            <ol className="mt-4 grid md:grid-cols-2 gap-x-6 gap-y-3">
+              {guide.slice(0, 6).map((text, i) => (
+                <li key={i} className="flex gap-3 text-[13px] leading-5 text-[#a1a1a6]">
+                  <span className="rounded-full bg-[#232325] text-[#4cc38a] size-6 shrink-0 grid place-items-center font-mono-num">{i+1}</span>
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="border-t border-white/10 pt-3 mt-4 text-[12px] text-[#a1a1a6]">{guide[6]}</p>
+          </details>
+        </section>
 
         {/* Auto-detected LAN port banner */}
         {detectedLanPort !== null && status.mode === "idle" && (
@@ -254,7 +325,7 @@ export const CoopView: React.FC<CoopViewProps> = ({
         )}
 
         {/* Host & Join Panels */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {!isActive && <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Host card */}
           <form
             onSubmit={handleStartHost}
@@ -349,17 +420,7 @@ export const CoopView: React.FC<CoopViewProps> = ({
               </span>
             </button>
           </form>
-        </div>
-
-        {/* Quiet usage notes */}
-        <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-2 text-[13px] text-[#a1a1a6]">
-          <div>{t.coop.howItWorks1}</div>
-          <div>{t.coop.howItWorks2}</div>
-          <div>{t.coop.howItWorks3}</div>
-          <div className="pt-2 mt-1 border-t border-[rgba(237,237,237,0.06)] text-[12px] text-[#85858b]">
-            {t.coop.offlineTip}
-          </div>
-        </section>
+        </div>}
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import {
   FolderOpen,
   RefreshCw,
 } from "lucide-react";
+import { Appearance, appearanceLabel } from "./Appearance";
 import { api } from "../api";
 import type {
   AppConfig,
@@ -44,6 +45,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSaveConfig,
   onRefreshJava,
 }) => {
+  const [category, setCategory] = useState(updateInfo?.hasUpdate ? "updates" : "appearance");
   const [draft, setDraft] = useState<AppConfig>(config);
   const [savedFlag, setSavedFlag] = useState(false);
   const [downloadingJava, setDownloadingJava] = useState<number | null>(null);
@@ -108,8 +110,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
 
+        <nav className="flex items-center gap-1 flex-wrap p-1 bg-[#19191b] rounded-xl border border-white/10">
+          {[
+            ["appearance", appearanceLabel(config.language)],
+            ["java", t.settings.javaSection],
+            ["downloads", t.settings.downloadsSection],
+            ["updates", t.updater.sectionTitle],
+          ].map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={category === id}
+              onClick={() => setCategory(id)}
+              className="flex-1 px-3 py-2 text-[13px] rounded-lg whitespace-nowrap cursor-pointer text-[#a1a1a6] hover:text-white aria-pressed:text-white aria-pressed:bg-[#232325]">
+              {label}{id === "updates" && updateInfo?.hasUpdate && <span className="ml-2 text-[#4cc38a]">●</span>}
+            </button>
+          ))}
+        </nav>
+        {category === "appearance" && <Appearance lang={config.language}/>}
+
         {/* Slate Auto-Updater (GitHub Releases mozrg/Slate) */}
-        <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-4">
+        {category === "updates" && <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
               <div className="flex items-center gap-2.5">
@@ -195,10 +213,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {updateError && (
             <div className="text-[12px] text-[#e5484d]">{updateError}</div>
           )}
-        </section>
+        </section>}
 
         {/* Language (animated segmented control) */}
-        <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-4">
+        {category === "appearance" && <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
               <h2 className="text-[15px] font-medium text-[#ededed]">
@@ -219,10 +237,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               ]}
             />
           </div>
-        </section>
+        </section>}
 
         {/* Java & Memory */}
-        <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-5">
+        {category === "java" && <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-5">
           <div className="flex items-center justify-between">
             <h2 className="text-[15px] font-medium text-[#ededed]">
               {t.settings.javaSection}
@@ -342,10 +360,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="p-2.5 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] focus:border-[rgba(237,237,237,0.22)] font-mono-num text-[12px] text-[#ededed] resize-none t-fast"
             />
           </div>
-        </section>
+        </section>}
 
         {/* Downloads & Storage */}
-        <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-4">
+        {category === "downloads" && <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-4">
           <h2 className="text-[15px] font-medium text-[#ededed]">
             {t.settings.downloadsSection}
           </h2>
@@ -417,7 +435,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             )}
           </div>
-        </section>
+        </section>}
       </div>
     </div>
   );
