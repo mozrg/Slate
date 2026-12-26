@@ -1,7 +1,8 @@
 import React from "react";
-import { ArrowUpCircle, Link2, Minus, Square, X } from "lucide-react";
+import { ArrowUpCircle, Link2, Minus, Radio, Square, X } from "lucide-react";
 import { api } from "../api";
 import type {
+  CoopStatus,
   DownloadProgressEvent,
   Instance,
   NavPage,
@@ -15,9 +16,11 @@ interface TitleBarProps {
   t: LocaleStrings;
   activePage: NavPage;
   runningInstance: Instance | undefined;
+  coopStatus: CoopStatus;
   activeDownload: DownloadProgressEvent | null;
   updateInfo: UpdateInfo | null;
   onOpenConsole: () => void;
+  onOpenCoop: () => void;
   onOpenUrlImport: () => void;
   onOpenUpdates: () => void;
 }
@@ -26,9 +29,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   t,
   activePage,
   runningInstance,
+  coopStatus,
   activeDownload,
   updateInfo,
   onOpenConsole,
+  onOpenCoop,
   onOpenUrlImport,
   onOpenUpdates,
 }) => {
@@ -37,11 +42,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       ? t.nav.instances
       : activePage === "browse"
         ? t.nav.browse
-        : activePage === "accounts"
-          ? t.nav.accounts
-          : activePage === "console"
-            ? t.nav.console
-            : t.nav.settings;
+        : activePage === "coop"
+          ? t.nav.coop
+          : activePage === "accounts"
+            ? t.nav.accounts
+            : activePage === "console"
+              ? t.nav.console
+              : t.nav.settings;
 
   return (
     <header
@@ -98,6 +105,22 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <span className="text-[#85858b]">{runningInstance.mcVersion}</span>
           </button>
         ) : null}
+
+        {/* Active P2P Coop indicator */}
+        {coopStatus.mode !== "idle" && (
+          <button
+            type="button"
+            onClick={onOpenCoop}
+            className="h-6 px-2.5 rounded-[6px] bg-[#19191b] hover:bg-[#232325] border border-[#4cc38a]/30 flex items-center gap-1.5 font-mono-num text-[11px] text-[#4cc38a] t-fast active:scale-[0.98] cursor-pointer animate-slate-enter"
+          >
+            <Radio size={12} strokeWidth={1.5} />
+            <span>
+              {coopStatus.mode === "host"
+                ? `P2P · ${coopStatus.connectedPeers}`
+                : `127.0.0.1:${coopStatus.localPort}`}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Right quick actions + bespoke window controls */}

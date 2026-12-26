@@ -21,16 +21,6 @@ impl ModLoader {
             ModLoader::NeoForge => "neoforge",
         }
     }
-
-    pub fn curseforge_loader_id(&self) -> Option<u32> {
-        match self {
-            ModLoader::Forge => Some(1),
-            ModLoader::Fabric => Some(4),
-            ModLoader::Quilt => Some(5),
-            ModLoader::NeoForge => Some(6),
-            ModLoader::Vanilla => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -38,6 +28,10 @@ impl ModLoader {
 pub enum AccountKind {
     Offline,
     Microsoft,
+}
+
+fn default_skin_model() -> String {
+    "classic".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +51,12 @@ pub struct Account {
     pub expires_at: Option<i64>,
     #[serde(default)]
     pub skin_url: Option<String>,
+    #[serde(default)]
+    pub skin_path: Option<String>,
+    #[serde(default = "default_skin_model")]
+    pub skin_model: String,
+    #[serde(default)]
+    pub cape_path: Option<String>,
     pub created_at: i64,
 }
 
@@ -68,6 +68,9 @@ pub struct PublicAccount {
     pub uuid: String,
     pub kind: AccountKind,
     pub skin_url: Option<String>,
+    pub skin_model: String,
+    pub skin_data_url: Option<String>,
+    pub cape_data_url: Option<String>,
     pub created_at: i64,
 }
 
@@ -79,9 +82,31 @@ impl From<&Account> for PublicAccount {
             uuid: acc.uuid.clone(),
             kind: acc.kind.clone(),
             skin_url: acc.skin_url.clone(),
+            skin_model: if acc.skin_model.is_empty() {
+                "classic".to_string()
+            } else {
+                acc.skin_model.clone()
+            },
+            skin_data_url: acc.skin_path.as_deref().and_then(file_to_png_data_url),
+            cape_data_url: acc.cape_path.as_deref().and_then(file_to_png_data_url),
             created_at: acc.created_at,
         }
     }
+}
+
+pub fn file_to_png_data_url(path: &str) -> Option<String> {
+    use base64::Engine;
+    let bytes = std::fs::read(path).ok()?;
+    let lower = path.to_lowercase();
+    let mime = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else {
+        "image/png"
+    };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:{};base64,{}", mime, b64))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +126,14 @@ pub struct Instance {
     pub last_played: Option<i64>,
     pub play_time_secs: u64,
     #[serde(default)]
+    pub accent_color: Option<String>,
+    #[serde(default)]
+    pub icon_path: Option<String>,
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
     pub mod_count: usize,
     #[serde(default)]
     pub is_running: bool,
@@ -115,7 +148,9 @@ pub struct AppConfig {
     pub close_on_launch: bool,
     pub default_jvm_args: String,
     pub default_java_path: Option<String>,
+    #[serde(default)]
     pub curseforge_api_key: String,
+    #[serde(default)]
     pub microsoft_client_id: String,
     pub active_account_id: Option<String>,
     pub active_instance_id: Option<String>,
@@ -132,7 +167,6 @@ impl Default for AppConfig {
             default_jvm_args: "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M".to_string(),
             default_java_path: None,
             curseforge_api_key: String::new(),
-            // Empty by default: Slate uses official Microsoft Live WebView sign-in directly (no third-party launcher ID)
             microsoft_client_id: String::new(),
             active_account_id: None,
             active_instance_id: None,
@@ -184,6 +218,7 @@ pub struct LoaderVersionOption {
 #[serde(rename_all = "lowercase")]
 pub enum ModSource {
     Modrinth,
+    Github,
     CurseForge,
     Local,
 }
@@ -213,15 +248,6 @@ impl ContentKind {
             ContentKind::Resourcepack => "resourcepack",
             ContentKind::Shader => "shader",
             ContentKind::Modpack => "modpack",
-        }
-    }
-
-    pub fn curseforge_class_id(&self) -> u32 {
-        match self {
-            ContentKind::Mod => 6,
-            ContentKind::Resourcepack => 12,
-            ContentKind::Shader => 6552,
-            ContentKind::Modpack => 4471,
         }
     }
 }
@@ -338,13 +364,9 @@ pub struct GameStatusEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DeviceCodePrompt {
-    pub device_code: String,
-    pub user_code: String,
-    pub verification_uri: String,
-    pub expires_in: u64,
-    pub interval: u64,
-    pub message: String,
+pub struct LanPortEvent {
+    pub instance_id: String,
+    pub port: u16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -355,6 +377,8 @@ pub struct CreateInstanceRequest {
     pub loader: ModLoader,
     pub loader_version: Option<String>,
     pub memory_mb: Option<u32>,
+    pub accent_color: Option<String>,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -367,6 +391,8 @@ pub struct UpdateInstanceRequest {
     pub jvm_args: String,
     pub window_width: u32,
     pub window_height: u32,
+    pub accent_color: Option<String>,
+    pub notes: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -399,6 +425,42 @@ pub struct ImportResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct InspectedFile {
+    pub path: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    /// "modrinth_pack" | "curseforge_pack" | "folder_modpack" | "mod" | "shader" | "resourcepack" | "unknown"
+    pub detected_kind: String,
+    pub is_modpack: bool,
+    pub suggested_name: String,
+    pub suggested_mc_version: Option<String>,
+    pub suggested_loader: Option<ModLoader>,
+    pub suggested_loader_version: Option<String>,
+    pub mod_count: usize,
+    pub config_count: usize,
+    pub resourcepack_count: usize,
+    pub shader_count: usize,
+    pub has_options: bool,
+    pub total_entries: usize,
+    pub sample_entries: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportExecuteRequest {
+    pub paths: Vec<String>,
+    /// "new_instance" | "into_instance"
+    pub mode: String,
+    pub target_instance_id: Option<String>,
+    pub content_kind: Option<ContentKind>,
+    pub new_instance_name: Option<String>,
+    pub mc_version: Option<String>,
+    pub loader: Option<ModLoader>,
+    pub loader_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UrlReleaseAsset {
     pub name: String,
     pub download_url: String,
@@ -416,6 +478,9 @@ pub struct UrlInspectResult {
     pub version: Option<String>,
     pub project_id: Option<String>,
     pub content_kind: String,
+    pub is_modpack: bool,
+    pub suggested_mc_version: Option<String>,
+    pub suggested_loader: Option<ModLoader>,
     pub assets: Vec<UrlReleaseAsset>,
 }
 
@@ -432,4 +497,39 @@ pub struct UpdateInfo {
     pub download_url: Option<String>,
     pub asset_name: Option<String>,
     pub asset_size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoopStatus {
+    /// "idle" | "host" | "guest"
+    pub mode: String,
+    pub room_name: String,
+    pub invite_code: Option<String>,
+    pub local_port: Option<u16>,
+    pub target_port: Option<u16>,
+    pub connected_peers: usize,
+    pub active_streams: usize,
+    pub bytes_sent: u64,
+    pub bytes_received: u64,
+    pub relay_url: Option<String>,
+    pub lan_broadcasting: bool,
+}
+
+impl Default for CoopStatus {
+    fn default() -> Self {
+        Self {
+            mode: "idle".to_string(),
+            room_name: String::new(),
+            invite_code: None,
+            local_port: None,
+            target_port: None,
+            connected_peers: 0,
+            active_streams: 0,
+            bytes_sent: 0,
+            bytes_received: 0,
+            relay_url: None,
+            lan_broadcasting: false,
+        }
+    }
 }

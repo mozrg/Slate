@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { X, Trash2 } from "lucide-react";
+import { Image as ImageIcon, RotateCcw, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type {
   Instance,
@@ -19,6 +19,16 @@ import {
 } from "./SlateUI";
 
 const LOADERS: ModLoader[] = ["vanilla", "fabric", "neoforge", "forge", "quilt"];
+
+const ACCENT_SWATCHES = [
+  "#4cc38a",
+  "#d98a5b",
+  "#c8a962",
+  "#63b3b8",
+  "#7c8cf8",
+  "#d96b70",
+  "#85858b",
+];
 
 interface CreateInstanceModalProps {
   t: LocaleStrings;
@@ -40,10 +50,14 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   const [versions, setVersions] = useState<MinecraftVersionSummary[]>([]);
   const [mcVersion, setMcVersion] = useState("1.21.4");
   const [loader, setLoader] = useState<ModLoader>("fabric");
-  const [loaderVersions, setLoaderVersions] = useState<LoaderVersionOption[]>([]);
+  const [loaderVersions, setLoaderVersions] = useState<LoaderVersionOption[]>(
+    []
+  );
   const [loaderVersion, setLoaderVersion] = useState<string>("");
   const [loadingLoaderVers, setLoadingLoaderVers] = useState(false);
   const [memoryMb, setMemoryMb] = useState(defaultMemoryMb);
+  const [accentColor, setAccentColor] = useState<string | null>(null);
+  const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,6 +144,8 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
         loader,
         loaderVersion: loader === "vanilla" ? null : loaderVersion || null,
         memoryMb,
+        accentColor,
+        notes: notes.trim(),
       });
       onCreated(created);
     } catch (err) {
@@ -152,10 +168,10 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-[520px] rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.12)] p-6 flex flex-col gap-5 animate-modal-in shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
+        className="w-full max-w-[540px] max-h-[88vh] rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.12)] p-6 flex flex-col gap-5 animate-modal-in shadow-[0_24px_64px_rgba(0,0,0,0.6)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between shrink-0">
           <h2 className="text-[18px] font-medium text-[#ededed]">
             {t.instances.createModalTitle}
           </h2>
@@ -168,7 +184,10 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-4 overflow-y-auto pr-1"
+        >
           {/* Name */}
           <div className="flex flex-col gap-1.5">
             <label className="text-[12px] text-[#a1a1a6]">
@@ -184,7 +203,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
             />
           </div>
 
-          {/* Minecraft Version (searchable custom dropdown + custom checkbox) */}
+          {/* Minecraft Version */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <label className="text-[12px] text-[#a1a1a6]">
@@ -275,6 +294,54 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
             />
           </div>
 
+          {/* Accent color + short note */}
+          <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-end">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12px] text-[#a1a1a6]">
+                {t.instances.accentColorLabel}
+              </label>
+              <div className="flex items-center gap-1.5 h-9">
+                <button
+                  type="button"
+                  onClick={() => setAccentColor(null)}
+                  title={t.instances.autoJava}
+                  className={`w-6 h-6 rounded-full border flex items-center justify-center t-fast cursor-pointer ${
+                    accentColor === null
+                      ? "border-[#ededed] scale-110"
+                      : "border-[rgba(237,237,237,0.16)] opacity-75 hover:opacity-100"
+                  }`}
+                  style={{ backgroundColor: loaderDotColor(loader) }}
+                />
+                {ACCENT_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => setAccentColor(hex)}
+                    className={`w-6 h-6 rounded-full border t-fast cursor-pointer ${
+                      accentColor === hex
+                        ? "border-[#ededed] scale-110"
+                        : "border-transparent opacity-80 hover:opacity-100"
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12px] text-[#a1a1a6]">
+                {t.instances.notesLabel}
+              </label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={t.instances.notesPlaceholder}
+                className="h-9 px-3 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] focus:border-[rgba(237,237,237,0.22)] text-[13px] text-[#ededed] placeholder:text-[#626269] t-fast"
+              />
+            </div>
+          </div>
+
           {error && (
             <div className="p-3 rounded-[8px] bg-[#e5484d]/10 border border-[#e5484d]/25 text-[12px] text-[#e5484d]">
               {error}
@@ -294,7 +361,9 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
               disabled={submitting || (loader !== "vanilla" && !loaderVersion)}
               className="h-9 px-4 rounded-[8px] bg-[#ededed] hover:bg-white disabled:opacity-50 text-[#141415] text-[13px] font-medium flex items-center gap-2 t-fast active:scale-[0.97] cursor-pointer"
             >
-              {submitting && <SlateSpinner size={13} className="text-[#141415]" />}
+              {submitting && (
+                <SlateSpinner size={13} className="text-[#141415]" />
+              )}
               <span>{t.common.create}</span>
             </button>
           </div>
@@ -311,6 +380,7 @@ interface EditInstanceModalProps {
   maxMemoryMb: number;
   onClose: () => void;
   onSaved: (instance: Instance) => void;
+  onIconChanged: () => void;
   onDeleted: (instanceId: string) => void;
 }
 
@@ -321,6 +391,7 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
   maxMemoryMb,
   onClose,
   onSaved,
+  onIconChanged,
   onDeleted,
 }) => {
   const [name, setName] = useState(instance.name);
@@ -329,6 +400,15 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
   const [jvmArgs, setJvmArgs] = useState(instance.jvmArgs);
   const [width, setWidth] = useState(instance.windowWidth || 1280);
   const [height, setHeight] = useState(instance.windowHeight || 720);
+  const [accentColor, setAccentColor] = useState<string | null>(
+    instance.accentColor ?? null
+  );
+  const [notes, setNotes] = useState(instance.notes ?? "");
+  const [iconDataUrl, setIconDataUrl] = useState<string | null>(
+    instance.iconDataUrl ?? null
+  );
+  const [iconBusy, setIconBusy] = useState(false);
+
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -358,6 +438,36 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
     [javaRuntimes, t.instances.autoJava]
   );
 
+  const handleChooseIcon = async () => {
+    setError(null);
+    try {
+      const path = await api.pickImageFile();
+      if (!path) return;
+      setIconBusy(true);
+      const updated = await api.setInstanceIcon(instance.id, path);
+      setIconDataUrl(updated.iconDataUrl);
+      onIconChanged();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setIconBusy(false);
+    }
+  };
+
+  const handleResetIcon = async () => {
+    setError(null);
+    setIconBusy(true);
+    try {
+      const updated = await api.setInstanceIcon(instance.id, null);
+      setIconDataUrl(updated.iconDataUrl);
+      onIconChanged();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setIconBusy(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -371,6 +481,8 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
         jvmArgs,
         windowWidth: width,
         windowHeight: height,
+        accentColor,
+        notes: notes.trim(),
       });
       onSaved(updated);
     } catch (err) {
@@ -397,10 +509,10 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-[540px] rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.12)] p-6 flex flex-col gap-5 animate-modal-in shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
+        className="w-full max-w-[560px] max-h-[88vh] rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.12)] p-6 flex flex-col gap-5 animate-modal-in shadow-[0_24px_64px_rgba(0,0,0,0.6)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between shrink-0">
           <div>
             <h2 className="text-[18px] font-medium text-[#ededed]">
               {t.instances.editModalTitle}
@@ -419,19 +531,116 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[12px] text-[#a1a1a6]">
-              {t.instances.nameLabel}
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="h-9 px-3 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] focus:border-[rgba(237,237,237,0.22)] text-[14px] text-[#ededed] t-fast"
-            />
+        <form
+          onSubmit={handleSave}
+          className="flex flex-col gap-4 overflow-y-auto pr-1"
+        >
+          {/* Icon + Name row */}
+          <div className="flex items-end gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12px] text-[#a1a1a6]">
+                {t.instances.iconLabel}
+              </label>
+              <div className="flex items-center gap-2">
+                {iconDataUrl ? (
+                  <img
+                    src={iconDataUrl}
+                    alt=""
+                    className="w-9 h-9 rounded-[8px] object-cover border border-[rgba(237,237,237,0.12)] bg-[#141415]"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] flex items-center justify-center text-[#85858b]">
+                    <ImageIcon size={15} strokeWidth={1.5} />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={iconBusy}
+                  onClick={handleChooseIcon}
+                  className="h-9 px-2.5 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] border border-[rgba(237,237,237,0.08)] text-[12px] text-[#ededed] t-fast cursor-pointer"
+                >
+                  {iconBusy ? (
+                    <SlateSpinner size={12} />
+                  ) : (
+                    t.instances.chooseIcon
+                  )}
+                </button>
+                {iconDataUrl && (
+                  <button
+                    type="button"
+                    disabled={iconBusy}
+                    onClick={handleResetIcon}
+                    title={t.instances.resetIcon}
+                    className="w-9 h-9 rounded-[8px] hover:bg-[#232325] flex items-center justify-center text-[#85858b] hover:text-[#ededed] t-fast cursor-pointer"
+                  >
+                    <RotateCcw size={14} strokeWidth={1.5} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 flex flex-col gap-1.5">
+              <label className="text-[12px] text-[#a1a1a6]">
+                {t.instances.nameLabel}
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="h-9 px-3 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] focus:border-[rgba(237,237,237,0.22)] text-[14px] text-[#ededed] t-fast"
+              />
+            </div>
           </div>
 
+          {/* Accent color + Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-end">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12px] text-[#a1a1a6]">
+                {t.instances.accentColorLabel}
+              </label>
+              <div className="flex items-center gap-1.5 h-9">
+                <button
+                  type="button"
+                  onClick={() => setAccentColor(null)}
+                  title={t.instances.autoJava}
+                  className={`w-6 h-6 rounded-full border t-fast cursor-pointer ${
+                    accentColor === null
+                      ? "border-[#ededed] scale-110"
+                      : "border-[rgba(237,237,237,0.16)] opacity-75 hover:opacity-100"
+                  }`}
+                  style={{ backgroundColor: loaderDotColor(instance.loader) }}
+                />
+                {ACCENT_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => setAccentColor(hex)}
+                    className={`w-6 h-6 rounded-full border t-fast cursor-pointer ${
+                      accentColor === hex
+                        ? "border-[#ededed] scale-110"
+                        : "border-transparent opacity-80 hover:opacity-100"
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12px] text-[#a1a1a6]">
+                {t.instances.notesLabel}
+              </label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={t.instances.notesPlaceholder}
+                className="h-9 px-3 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] focus:border-[rgba(237,237,237,0.22)] text-[13px] text-[#ededed] placeholder:text-[#626269] t-fast"
+              />
+            </div>
+          </div>
+
+          {/* Memory */}
           <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between text-[12px]">
               <span className="text-[#a1a1a6]">{t.instances.memoryLabel}</span>
@@ -547,7 +756,9 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
                 disabled={saving}
                 className="h-9 px-4 rounded-[8px] bg-[#ededed] hover:bg-white text-[#141415] text-[13px] font-medium flex items-center gap-2 t-fast active:scale-[0.97] cursor-pointer"
               >
-                {saving && <SlateSpinner size={13} className="text-[#141415]" />}
+                {saving && (
+                  <SlateSpinner size={13} className="text-[#141415]" />
+                )}
                 <span>{t.common.save}</span>
               </button>
             </div>

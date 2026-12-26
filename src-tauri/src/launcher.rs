@@ -3,15 +3,17 @@ use crate::java::{discover_java_runtimes, required_java_major, select_best_java}
 use crate::loaders::resolve_loader_profile;
 use crate::models::{
     Account, AccountKind, AppConfig, DownloadProgressEvent, GameLogEvent, GameStatusEvent,
-    Instance, ModLoader,
+    Instance, LanPortEvent, ModLoader,
 };
 use crate::mojang::{
     collect_arguments, extract_native_jars, fetch_vanilla_profile, resolve_asset_downloads,
     resolve_library_downloads, VersionProfile,
 };
+use crate::skins;
 use crate::storage::Storage;
 use anyhow::{anyhow, Context, Result};
 use chrono::Local;
+use regex::Regex;
 use reqwest::Client;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -292,6 +294,42 @@ pub async fn launch_instance(
         }
     }
 
+    // Optional local Yggdrasil skin server + authlib-injector for offline accounts with custom skin/cape
+    let mut yggdrasil_stop: Option<tokio::sync::oneshot::Sender<()>> = None;
+    if account.kind == AccountKind::Offline
+        && (account.skin_path.is_some() || account.cape_path.is_some())
+    {
+        match skins::ensure_authlib_injector(&client, &storage).await {
+            Ok(agent_jar) => {
+                if let Ok((skin_port, stop_tx)) =
+                    skins::start_local_yggdrasil_server(account.clone()).await
+                {
+                    jvm_args.push(format!(
+                        "-javaagent:{}=http://127.0.0.1:{}",
+                        agent_jar.to_string_lossy(),
+                        skin_port
+                    ));
+                    jvm_args.push("-Dauthlibinjector.side=client".to_string());
+                    yggdrasil_stop = Some(stop_tx);
+                    emit_log(
+                        &app,
+                        &inst_id,
+                        "INFO",
+                        format!("Slate local skin server active on 127.0.0.1:{}", skin_port),
+                    );
+                }
+            }
+            Err(e) => {
+                emit_log(
+                    &app,
+                    &inst_id,
+                    "WARN",
+                    format!("Custom offline skin server skipped: {}", e),
+                );
+            }
+        }
+    }
+
     // Ensure classpath is present if not supplied by profile arguments
     if !jvm_args.iter().any(|a| a == "-cp" || a == "-classpath") {
         jvm_args.push("-cp".to_string());
@@ -384,13 +422,29 @@ pub async fn launch_instance(
         );
     }
 
-    // Stream stdout
+    // Stream stdout + auto-detect Minecraft LAN port for built-in P2P multiplayer
     if let Some(stdout) = child.stdout.take() {
         let app_out = app.clone();
         let id_out = inst_id.clone();
         tokio::spawn(async move {
+            let lan_re = Regex::new(
+                r"(?i)(?:Local game hosted on port|Локальная игра запущена на порту|Started serving on|Listening on port)\s+(\d{2,5})"
+            ).ok();
             let mut reader = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = reader.next_line().await {
+                if let Some(ref re) = lan_re {
+                    if let Some(caps) = re.captures(&line) {
+                        if let Some(port) = caps.get(1).and_then(|m| m.as_str().parse::<u16>().ok()) {
+                            let _ = app_out.emit(
+                                "lan-port-detected",
+                                LanPortEvent {
+                                    instance_id: id_out.clone(),
+                                    port,
+                                },
+                            );
+                        }
+                    }
+                }
                 let level = detect_log_level(&line);
                 emit_log(&app_out, &id_out, level, line);
             }
@@ -427,6 +481,10 @@ pub async fn launch_instance(
                 0
             }
         };
+
+        if let Some(tx) = yggdrasil_stop {
+            let _ = tx.send(());
+        }
 
         let elapsed_secs = {
             let mut map = running_clone.lock().await;

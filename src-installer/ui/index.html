@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Установка Slate</title>
+    <style>
+      :root {
+        --bg-rail: #0f0f10;
+        --bg-canvas: #141415;
+        --bg-card: #19191b;
+        --bg-raised: #232325;
+        --bg-raised-hover: #2b2b2e;
+        --border: rgba(237, 237, 237, 0.09);
+        --border-strong: rgba(237, 237, 237, 0.16);
+        --text-1: #ededed;
+        --text-2: #a1a1a6;
+        --text-3: #85858b;
+        --accent: #4cc38a;
+        --danger: #e5484d;
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-canvas);
+        color: var(--text-1);
+        font-family: "IBM Plex Sans", "Segoe UI Variable", "Segoe UI", -apple-system, sans-serif;
+        font-size: 14px;
+        line-height: 20px;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      .mono {
+        font-family: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .shell {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid rgba(237, 237, 237, 0.1);
+        background: var(--bg-canvas);
+      }
+
+      /* Custom frameless title bar */
+      .titlebar {
+        height: 40px;
+        flex-shrink: 0;
+        background: var(--bg-rail);
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 8px 0 16px;
+      }
+
+      .tb-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--text-3);
+      }
+
+      .tb-left strong {
+        color: var(--text-1);
+        font-weight: 500;
+      }
+
+      .tb-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .lang-pill {
+        display: inline-flex;
+        padding: 2px;
+        border-radius: 6px;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+      }
+
+      .lang-btn {
+        height: 22px;
+        padding: 0 7px;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--text-3);
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: color 150ms var(--ease), background-color 150ms var(--ease);
+      }
+
+      .lang-btn.active {
+        background: var(--bg-raised);
+        color: var(--text-1);
+      }
+
+      .win-btn {
+        width: 30px;
+        height: 26px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-3);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: color 150ms var(--ease), background-color 150ms var(--ease), transform 120ms var(--ease);
+      }
+
+      .win-btn:hover {
+        background: var(--bg-card);
+        color: var(--text-1);
+      }
+
+      .win-btn.close:hover {
+        background: rgba(229, 72, 77, 0.22);
+        color: var(--text-1);
+      }
+
+      .win-btn:active {
+        transform: scale(0.93);
+      }
+
+      /* Main asymmetric two-column body */
+      .body {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 224px 1fr;
+      }
+
+      .rail {
+        background: var(--bg-rail);
+        border-right: 1px solid var(--border);
+        padding: 24px 20px 20px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+
+      .brand-block {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .diorama-wrap {
+        width: 100%;
+        height: 124px;
+        border-radius: 12px;
+        background: var(--bg-canvas);
+        border: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .brand-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .brand-title {
+        font-size: 20px;
+        font-weight: 500;
+        letter-spacing: -0.015em;
+      }
+
+      .brand-desc {
+        font-size: 12.5px;
+        line-height: 18px;
+        color: var(--text-2);
+      }
+
+      .steps {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+      }
+
+      .step-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        color: var(--text-3);
+        transition: color 200ms var(--ease);
+      }
+
+      .step-row.active {
+        color: var(--text-1);
+      }
+
+      .step-row.done {
+        color: var(--accent);
+      }
+
+      .step-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgba(237, 237, 237, 0.16);
+        flex-shrink: 0;
+        transition: background-color 200ms var(--ease);
+      }
+
+      .step-row.active .step-dot {
+        background: var(--text-1);
+      }
+
+      .step-row.done .step-dot {
+        background: var(--accent);
+      }
+
+      .rail-foot {
+        font-size: 11px;
+        color: var(--text-3);
+      }
+
+      /* Right panel */
+      .main {
+        padding: 24px 28px 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        position: relative;
+      }
+
+      .view {
+        display: none;
+        flex: 1;
+        flex-direction: column;
+        gap: 18px;
+        animation: view-in 240ms var(--ease) both;
+      }
+
+      .view.active {
+        display: flex;
+      }
+
+      @keyframes view-in {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .heading h1 {
+        font-size: 22px;
+        line-height: 28px;
+        font-weight: 500;
+        letter-spacing: -0.015em;
+      }
+
+      .heading p {
+        font-size: 13px;
+        color: var(--text-2);
+        margin-top: 4px;
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .field-label {
+        font-size: 12px;
+        color: var(--text-2);
+      }
+
+      .path-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      .input {
+        flex: 1;
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 8px;
+        background: var(--bg-card);
+        border: 1px solid var(--border-strong);
+        color: var(--text-1);
+        font-size: 12.5px;
+        outline: none;
+        transition: border-color 150ms var(--ease);
+      }
+
+      .input:focus {
+        border-color: rgba(76, 195, 138, 0.55);
+      }
+
+      .btn {
+        height: 36px;
+        padding: 0 16px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        cursor: pointer;
+        transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease), transform 120ms var(--ease), opacity 150ms var(--ease);
+      }
+
+      .btn:active {
+        transform: scale(0.975);
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .btn-primary {
+        background: var(--text-1);
+        color: var(--bg-canvas);
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: #ffffff;
+      }
+
+      .btn-secondary {
+        background: var(--bg-raised);
+        color: var(--text-1);
+        border-color: var(--border-strong);
+      }
+
+      .btn-secondary:hover:not(:disabled) {
+        background: var(--bg-raised-hover);
+      }
+
+      .btn-danger {
+        background: var(--danger);
+        color: #ffffff;
+      }
+
+      .btn-danger:hover:not(:disabled) {
+        background: #ef575c;
+      }
+
+      .btn-ghost {
+        background: transparent;
+        color: var(--text-2);
+      }
+
+      .btn-ghost:hover:not(:disabled) {
+        background: var(--bg-raised);
+        color: var(--text-1);
+      }
+
+      /* Custom checkboxes */
+      .checks {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px;
+        border-radius: 10px;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+      }
+
+      .check-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        font-size: 13px;
+        color: var(--text-1);
+      }
+
+      .check-box {
+        width: 16px;
+        height: 16px;
+        border-radius: 5px;
+        border: 1px solid rgba(237, 237, 237, 0.22);
+        background: var(--bg-canvas);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
+      }
+
+      .check-item[data-checked="true"] .check-box {
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+
+      .check-box svg {
+        opacity: 0;
+        transform: scale(0.7);
+        transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+      }
+
+      .check-item[data-checked="true"] .check-box svg {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      /* Progress view */
+      .progress-card {
+        padding: 18px;
+        border-radius: 12px;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .progress-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .progress-stage {
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--text-1);
+      }
+
+      .progress-pct {
+        font-size: 13px;
+        color: var(--accent);
+      }
+
+      .track {
+        height: 6px;
+        width: 100%;
+        border-radius: 999px;
+        background: var(--bg-raised);
+        overflow: hidden;
+      }
+
+      .fill {
+        height: 100%;
+        width: 6%;
+        background: var(--accent);
+        border-radius: 999px;
+        transition: width 180ms var(--ease);
+      }
+
+      .progress-meta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11.5px;
+        color: var(--text-3);
+      }
+
+      /* Done card */
+      .done-badge {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        background: rgba(76, 195, 138, 0.14);
+        border: 1px solid rgba(76, 195, 138, 0.3);
+        color: var(--accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .path-pill {
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--text-2);
+        word-break: break-all;
+      }
+
+      .error-box {
+        display: none;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: rgba(229, 72, 77, 0.12);
+        border: 1px solid rgba(229, 72, 77, 0.28);
+        color: #f0a8ab;
+        font-size: 12px;
+        line-height: 17px;
+      }
+
+      .error-box.show {
+        display: block;
+      }
+
+      .footer-bar {
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+      }
+
+      .source-note {
+        font-size: 11.5px;
+        color: var(--text-3);
+      }
+
+      .actions-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <!-- Frameless custom title bar -->
+      <header class="titlebar" data-tauri-drag-region>
+        <div class="tb-left" data-tauri-drag-region>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 12.6L21 16.4L12 20.2L3 16.4L12 12.6Z" fill="#4cc38a" />
+            <path d="M12 4.2L21 8L12 11.8L3 8L12 4.2Z" fill="#ededed" />
+          </svg>
+          <strong data-tauri-drag-region>Slate</strong>
+          <span data-tauri-drag-region>/</span>
+          <span id="tb-mode" class="mono" data-tauri-drag-region>Setup v0.3.0</span>
+        </div>
+
+        <div class="tb-right">
+          <div class="lang-pill">
+            <button type="button" class="lang-btn active" data-lang="ru">RU</button>
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+          </div>
+          <button type="button" id="btn-min" class="win-btn" aria-label="Minimize">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+          <button type="button" id="btn-close" class="win-btn close" aria-label="Close">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <line x1="6" y1="6" x2="18" y2="18" />
+              <line x1="18" y1="6" x2="6" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="body">
+        <!-- Left graphite brand rail -->
+        <aside class="rail">
+          <div class="brand-block">
+            <div class="diorama-wrap">
+              <svg width="152" height="106" viewBox="0 0 208 148" fill="none" aria-hidden="true">
+                <g stroke="rgba(237,237,237,0.08)" stroke-width="0.9" stroke-linejoin="round">
+                  <polygon points="104,40 123,51 104,62 85,51" fill="#3a3d40" />
+                  <polygon points="85,51 104,62 104,84 85,73" fill="#26282b" />
+                  <polygon points="123,51 104,62 104,84 123,73" fill="#1c1d20" />
+                  <polygon points="123,51 142,62 123,73 104,62" fill="#3a3d40" />
+                  <polygon points="104,62 123,73 123,95 104,84" fill="#26282b" />
+                  <polygon points="142,62 123,73 123,95 142,84" fill="#1c1d20" />
+                  <polygon points="85,51 104,62 85,73 66,62" fill="#3a3d40" />
+                  <polygon points="66,62 85,73 85,95 66,84" fill="#26282b" />
+                  <polygon points="104,62 85,73 85,95 104,84" fill="#1c1d20" />
+                  <polygon points="104,62 123,73 104,84 85,73" fill="#3a3d40" />
+                  <polygon points="85,73 104,84 104,106 85,95" fill="#26282b" />
+                  <polygon points="123,73 104,84 104,106 123,95" fill="#1c1d20" />
+                  <polygon points="123,29 142,40 123,51 104,40" fill="#52b788" />
+                  <polygon points="104,40 123,51 123,73 104,62" fill="#378a64" />
+                  <polygon points="142,40 123,51 123,73 142,62" fill="#266146" />
+                  <polygon points="104,40 123,51 104,62 85,51" fill="#52b788" />
+                  <polygon points="85,51 104,62 104,84 85,73" fill="#378a64" />
+                  <polygon points="123,51 104,62 104,84 123,73" fill="#266146" />
+                  <polygon points="123,7 142,18 123,29 104,18" fill="#52b788" />
+                  <polygon points="104,18 123,29 123,51 104,40" fill="#378a64" />
+                  <polygon points="142,18 123,29 123,51 142,40" fill="#266146" />
+                </g>
+              </svg>
+            </div>
+
+            <div>
+              <div class="brand-title">Slate</div>
+              <p class="brand-desc" data-i18n="railDesc">
+                Быстрый лаунчер Minecraft на Rust
+              </p>
+            </div>
+
+            <div class="steps">
+              <div class="step-row active" id="step-1">
+                <span class="step-dot"></span>
+                <span data-i18n="step1">Параметры</span>
+              </div>
+              <div class="step-row" id="step-2">
+                <span class="step-dot"></span>
+                <span data-i18n="step2">Установка файлов</span>
+              </div>
+              <div class="step-row" id="step-3">
+                <span class="step-dot"></span>
+                <span data-i18n="step3">Готово</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="rail-foot mono" id="rail-meta">
+            v0.3.0 · Windows x64
+          </div>
+        </aside>
+
+        <!-- Right interactive area -->
+        <main class="main">
+          <!-- VIEW 1: Configure Install -->
+          <section class="view active" id="view-config">
+            <div class="heading">
+              <h1 data-i18n="installTitle">Установка Slate</h1>
+              <p data-i18n="installSub">
+                Выберите папку и ярлыки. Права администратора не требуются.
+              </p>
+            </div>
+
+            <div class="field">
+              <label class="field-label" data-i18n="dirLabel">Папка установки</label>
+              <div class="path-row">
+                <input type="text" id="input-dir" class="input mono" />
+                <button type="button" id="btn-browse" class="btn btn-secondary" data-i18n="browse">
+                  Обзор
+                </button>
+              </div>
+            </div>
+
+            <div class="checks">
+              <div class="check-item" id="chk-desktop" data-checked="true" role="checkbox" aria-checked="true" tabindex="0">
+                <span class="check-box">
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                    <path d="M2.2 6.2L4.8 8.8L9.8 3.2" stroke="#0c1712" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <span data-i18n="chkDesktop">Создать ярлык на рабочем столе</span>
+              </div>
+              <div class="check-item" id="chk-start" data-checked="true" role="checkbox" aria-checked="true" tabindex="0">
+                <span class="check-box">
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                    <path d="M2.2 6.2L4.8 8.8L9.8 3.2" stroke="#0c1712" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <span data-i18n="chkStart">Добавить в меню «Пуск»</span>
+              </div>
+              <div class="check-item" id="chk-launch" data-checked="true" role="checkbox" aria-checked="true" tabindex="0">
+                <span class="check-box">
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                    <path d="M2.2 6.2L4.8 8.8L9.8 3.2" stroke="#0c1712" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <span data-i18n="chkLaunch">Запустить Slate после установки</span>
+              </div>
+            </div>
+
+            <div class="error-box" id="error-box"></div>
+
+            <div class="footer-bar">
+              <span class="source-note mono" id="source-note">github.com/mozrg/Slate</span>
+              <div class="actions-right">
+                <button type="button" id="btn-install" class="btn btn-primary" data-i18n="installBtn">
+                  Установить Slate
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- VIEW 2: Progress -->
+          <section class="view" id="view-progress">
+            <div class="heading">
+              <h1 id="prog-title" data-i18n="installingTitle">Установка Slate</h1>
+              <p id="prog-sub" data-i18n="installingSub">
+                Подготовка файлов и регистрация приложения в Windows
+              </p>
+            </div>
+
+            <div class="progress-card">
+              <div class="progress-top">
+                <span class="progress-stage" id="prog-stage">Подготовка</span>
+                <span class="progress-pct mono" id="prog-pct">0%</span>
+              </div>
+              <div class="track">
+                <div class="fill" id="prog-fill"></div>
+              </div>
+              <div class="progress-meta mono">
+                <span id="prog-bytes">—</span>
+                <span id="prog-speed">—</span>
+              </div>
+            </div>
+
+            <div class="footer-bar">
+              <span class="source-note mono" id="prog-target-path"></span>
+            </div>
+          </section>
+
+          <!-- VIEW 3: Completed -->
+          <section class="view" id="view-done">
+            <div class="done-badge">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </div>
+
+            <div class="heading">
+              <h1 id="done-title" data-i18n="doneTitle">Slate установлен</h1>
+              <p id="done-sub" data-i18n="doneSub">
+                Ярлыки и запись в «Приложения и возможности» созданы.
+              </p>
+            </div>
+
+            <div class="path-pill mono" id="done-path"></div>
+
+            <div class="footer-bar">
+              <span></span>
+              <div class="actions-right">
+                <button type="button" id="btn-done-close" class="btn btn-ghost" data-i18n="closeBtn">
+                  Закрыть
+                </button>
+                <button type="button" id="btn-done-launch" class="btn btn-primary" data-i18n="launchBtn">
+                  Запустить Slate
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- VIEW 4: Uninstall Mode -->
+          <section class="view" id="view-uninstall">
+            <div class="heading">
+              <h1 data-i18n="uninstallTitle">Удаление Slate</h1>
+              <p data-i18n="uninstallSub">
+                Программа и ярлыки будут удалены с компьютера.
+              </p>
+            </div>
+
+            <div class="path-pill mono" id="uninstall-path"></div>
+
+            <div class="checks">
+              <div class="check-item" id="chk-rmdata" data-checked="false" role="checkbox" aria-checked="false" tabindex="0">
+                <span class="check-box">
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                    <path d="M2.2 6.2L4.8 8.8L9.8 3.2" stroke="#0c1712" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+                <span data-i18n="chkRemoveData">Также удалить сборки, моды и скины (SlateLauncher)</span>
+              </div>
+            </div>
+
+            <div class="error-box" id="uninstall-error"></div>
+
+            <div class="footer-bar">
+              <span></span>
+              <div class="actions-right">
+                <button type="button" id="btn-uninst-cancel" class="btn btn-ghost" data-i18n="cancelBtn">
+                  Отмена
+                </button>
+                <button type="button" id="btn-uninstall" class="btn btn-danger" data-i18n="uninstallBtn">
+                  Удалить Slate
+                </button>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <script>
+      const I18N = {
+        ru: {
+          railDesc: "Быстрый лаунчер Minecraft на Rust",
+          step1: "Параметры",
+          step2: "Установка файлов",
+          step3: "Готово",
+          installTitle: "Установка Slate",
+          installSub: "Выберите папку и ярлыки. Права администратора не требуются.",
+          updateSub: "Найдена установленная версия — Slate будет обновлён с сохранением сборок.",
+          dirLabel: "Папка установки",
+          browse: "Обзор",
+          chkDesktop: "Создать ярлык на рабочем столе",
+          chkStart: "Добавить в меню «Пуск»",
+          chkLaunch: "Запустить Slate после установки",
+          installBtn: "Установить Slate",
+          updateBtn: "Обновить Slate",
+          installingTitle: "Установка Slate",
+          installingSub: "Копирование файлов, ярлыков и регистрация в Windows",
+          uninstallingTitle: "Удаление Slate",
+          uninstallingSub: "Удаление исполняемого файла и ярлыков",
+          doneTitle: "Slate установлен",
+          doneSub: "Ярлыки и запись в «Приложения и возможности» созданы.",
+          doneUninstallTitle: "Slate удалён",
+          doneUninstallSub: "Файлы приложения и ярлыки удалены.",
+          closeBtn: "Закрыть",
+          launchBtn: "Запустить Slate",
+          uninstallTitle: "Удаление Slate",
+          uninstallSub: "Программа и ярлыки будут удалены с компьютера.",
+          chkRemoveData: "Также удалить сборки, моды и скины (SlateLauncher)",
+          cancelBtn: "Отмена",
+          uninstallBtn: "Удалить Slate",
+          stages: {
+            prepare: "Подготовка папки",
+            copy: "Установка файлов Slate",
+            download: "Загрузка Slate с GitHub",
+            shortcuts: "Создание ярлыков",
+            register: "Регистрация в Windows",
+            remove: "Удаление файлов",
+            done: "Завершено",
+          },
+          localSource: "Локальный пакет · офлайн",
+        },
+        en: {
+          railDesc: "Fast Minecraft launcher built in Rust",
+          step1: "Options",
+          step2: "Install files",
+          step3: "Finish",
+          installTitle: "Install Slate",
+          installSub: "Choose a destination folder and shortcuts. No admin rights required.",
+          updateSub: "Existing installation detected — Slate will update while keeping your instances.",
+          dirLabel: "Install folder",
+          browse: "Browse",
+          chkDesktop: "Create Desktop shortcut",
+          chkStart: "Add to Start Menu",
+          chkLaunch: "Launch Slate after installation",
+          installBtn: "Install Slate",
+          updateBtn: "Update Slate",
+          installingTitle: "Installing Slate",
+          installingSub: "Writing application files, shortcuts and Windows registration",
+          uninstallingTitle: "Uninstalling Slate",
+          uninstallingSub: "Removing executable files and shortcuts",
+          doneTitle: "Slate installed",
+          doneSub: "Shortcuts and Windows Apps registration are ready.",
+          doneUninstallTitle: "Slate removed",
+          doneUninstallSub: "Application files and shortcuts have been removed.",
+          closeBtn: "Close",
+          launchBtn: "Launch Slate",
+          uninstallTitle: "Uninstall Slate",
+          uninstallSub: "Remove Slate and its shortcuts from this PC.",
+          chkRemoveData: "Also delete instances, mods and skins (SlateLauncher)",
+          cancelBtn: "Cancel",
+          uninstallBtn: "Uninstall Slate",
+          stages: {
+            prepare: "Preparing folder",
+            copy: "Installing Slate files",
+            download: "Downloading Slate from GitHub",
+            shortcuts: "Creating shortcuts",
+            register: "Registering in Windows",
+            remove: "Removing files",
+            done: "Finished",
+          },
+          localSource: "Local package · offline",
+        },
+      };
+
+      const tauriApi = window.__TAURI__;
+      const isTauri = Boolean(tauriApi && tauriApi.core);
+
+      let lang = (navigator.language || "ru").toLowerCase().startsWith("en") ? "en" : "ru";
+      let ctx = {
+        mode: "install",
+        version: "0.3.0",
+        defaultDir: "C:\\Users\\User\\AppData\\Local\\Slate",
+        dataDir: "C:\\Users\\User\\AppData\\Roaming\\SlateLauncher",
+        existingInstall: false,
+        hasLocalPayload: false,
+      };
+      let installedDir = ctx.defaultDir;
+
+      function fmtBytes(n) {
+        if (!n) return "—";
+        const mb = n / (1024 * 1024);
+        return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
+      }
+
+      function setStep(activeStep) {
+        [1, 2, 3].forEach((n) => {
+          const el = document.getElementById(`step-${n}`);
+          el.classList.remove("active", "done");
+          if (n < activeStep) el.classList.add("done");
+          else if (n === activeStep) el.classList.add("active");
+        });
+      }
+
+      function showView(id) {
+        document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+        document.getElementById(id).classList.add("active");
+      }
+
+      function isChecked(id) {
+        return document.getElementById(id).getAttribute("data-checked") === "true";
+      }
+
+      function applyLang(next) {
+        lang = next;
+        document.documentElement.lang = lang;
+        const d = I18N[lang];
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const k = el.getAttribute("data-i18n");
+          if (d[k]) el.textContent = d[k];
+        });
+        document.querySelectorAll(".lang-btn").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-lang") === lang);
+        });
+        if (ctx.existingInstall && ctx.mode === "install") {
+          document.querySelector("#view-config .heading p").textContent = d.updateSub;
+          document.getElementById("btn-install").textContent = d.updateBtn;
+        }
+        document.getElementById("source-note").textContent = ctx.hasLocalPayload
+          ? d.localSource
+          : "github.com/mozrg/Slate";
+      }
+
+      // Wire custom checkboxes
+      document.querySelectorAll(".check-item").forEach((item) => {
+        const toggle = () => {
+          const next = item.getAttribute("data-checked") !== "true";
+          item.setAttribute("data-checked", String(next));
+          item.setAttribute("aria-checked", String(next));
+        };
+        item.addEventListener("click", toggle);
+        item.addEventListener("keydown", (e) => {
+          if (e.key === " " || e.key === "Enter") {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
+
+      document.querySelectorAll(".lang-btn").forEach((btn) => {
+        btn.addEventListener("click", () => applyLang(btn.getAttribute("data-lang")));
+      });
+
+      // Window controls
+      document.getElementById("btn-min").addEventListener("click", () => {
+        if (isTauri) tauriApi.window.getCurrentWindow().minimize();
+      });
+      const closeWin = () => {
+        if (isTauri) tauriApi.window.getCurrentWindow().close();
+      };
+      document.getElementById("btn-close").addEventListener("click", closeWin);
+      document.getElementById("btn-done-close").addEventListener("click", closeWin);
+      document.getElementById("btn-uninst-cancel").addEventListener("click", closeWin);
+
+      // Browse folder
+      document.getElementById("btn-browse").addEventListener("click", async () => {
+        if (!isTauri) return;
+        const cur = document.getElementById("input-dir").value;
+        const picked = await tauriApi.core.invoke("pick_install_dir", { current: cur });
+        if (picked) document.getElementById("input-dir").value = picked;
+      });
+
+      // Install action
+      document.getElementById("btn-install").addEventListener("click", async () => {
+        const dir = document.getElementById("input-dir").value.trim();
+        const errEl = document.getElementById("error-box");
+        errEl.classList.remove("show");
+        installedDir = dir;
+
+        setStep(2);
+        showView("view-progress");
+        document.getElementById("prog-target-path").textContent = dir;
+        document.getElementById("prog-title").textContent = I18N[lang].installingTitle;
+        document.getElementById("prog-sub").textContent = I18N[lang].installingSub;
+
+        if (!isTauri) {
+          // Browser preview simulation
+          document.getElementById("prog-pct").textContent = "68%";
+          document.getElementById("prog-fill").style.width = "68%";
+          document.getElementById("prog-stage").textContent = I18N[lang].stages.download;
+          document.getElementById("prog-bytes").textContent = "10.4 MB / 15.2 MB";
+          document.getElementById("prog-speed").textContent = "18.6 MB/s";
+          return;
+        }
+
+        try {
+          const res = await tauriApi.core.invoke("start_install", {
+            req: {
+              installDir: dir,
+              desktopShortcut: isChecked("chk-desktop"),
+              startMenuShortcut: isChecked("chk-start"),
+              launchAfter: isChecked("chk-launch"),
+            },
+          });
+          installedDir = res.installDir;
+          setStep(3);
+          document.getElementById("done-title").textContent = I18N[lang].doneTitle;
+          document.getElementById("done-sub").textContent = I18N[lang].doneSub;
+          document.getElementById("done-path").textContent = res.installedExe;
+          document.getElementById("btn-done-launch").style.display = "inline-flex";
+          showView("view-done");
+        } catch (err) {
+          setStep(1);
+          showView("view-config");
+          errEl.textContent = String(err);
+          errEl.classList.add("show");
+        }
+      });
+
+      // Launch button on completion screen
+      document.getElementById("btn-done-launch").addEventListener("click", async () => {
+        if (!isTauri) return;
+        await tauriApi.core.invoke("launch_installed", { installDir: installedDir });
+      });
+
+      // Uninstall action
+      document.getElementById("btn-uninstall").addEventListener("click", async () => {
+        if (!isTauri) return;
+        const errEl = document.getElementById("uninstall-error");
+        errEl.classList.remove("show");
+        setStep(2);
+        showView("view-progress");
+        document.getElementById("prog-title").textContent = I18N[lang].uninstallingTitle;
+        document.getElementById("prog-sub").textContent = I18N[lang].uninstallingSub;
+        document.getElementById("prog-target-path").textContent = ctx.defaultDir;
+
+        try {
+          await tauriApi.core.invoke("start_uninstall", {
+            installDir: ctx.defaultDir,
+            removeUserData: isChecked("chk-rmdata"),
+          });
+          setStep(3);
+          document.getElementById("done-title").textContent = I18N[lang].doneUninstallTitle;
+          document.getElementById("done-sub").textContent = I18N[lang].doneUninstallSub;
+          document.getElementById("done-path").textContent = ctx.defaultDir;
+          document.getElementById("btn-done-launch").style.display = "none";
+          showView("view-done");
+        } catch (err) {
+          setStep(1);
+          showView("view-uninstall");
+          errEl.textContent = String(err);
+          errEl.classList.add("show");
+        }
+      });
+
+      // Bootstrap context + live progress listener
+      (async () => {
+        if (isTauri) {
+          try {
+            ctx = await tauriApi.core.invoke("get_setup_context");
+          } catch {}
+          await tauriApi.event.listen("install-progress", (e) => {
+            const p = e.payload;
+            const stageLabel = I18N[lang].stages[p.stage] || p.stage;
+            document.getElementById("prog-stage").textContent = stageLabel;
+            document.getElementById("prog-pct").textContent = `${p.percent}%`;
+            document.getElementById("prog-fill").style.width = `${Math.max(4, p.percent)}%`;
+            if (p.totalBytes > 0) {
+              document.getElementById("prog-bytes").textContent =
+                `${fmtBytes(p.downloadedBytes)} / ${fmtBytes(p.totalBytes)}`;
+            } else if (p.downloadedBytes > 0) {
+              document.getElementById("prog-bytes").textContent = fmtBytes(p.downloadedBytes);
+            }
+            document.getElementById("prog-speed").textContent =
+              p.speedBps > 0 ? `${(p.speedBps / (1024 * 1024)).toFixed(1)} MB/s` : "—";
+          });
+        }
+
+        document.getElementById("tb-mode").textContent =
+          ctx.mode === "uninstall" ? `Uninstall v${ctx.version}` : `Setup v${ctx.version}`;
+        document.getElementById("rail-meta").textContent = `v${ctx.version} · Windows x64`;
+        document.getElementById("input-dir").value = ctx.defaultDir;
+        document.getElementById("uninstall-path").textContent = ctx.defaultDir;
+        applyLang(lang);
+
+        if (ctx.mode === "uninstall") {
+          showView("view-uninstall");
+        }
+      })();
+    </script>
+  </body>
+</html>

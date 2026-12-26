@@ -1,4 +1,4 @@
-use crate::models::{Account, AppConfig, Instance, ModsMetadataStore};
+use crate::models::{file_to_png_data_url, Account, AppConfig, Instance, ModsMetadataStore};
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -133,6 +133,7 @@ impl Storage {
                     if let Ok(raw) = fs::read_to_string(&meta) {
                         if let Ok(mut inst) = serde_json::from_str::<Instance>(&raw) {
                             inst.mod_count = count_mods_in_dir(&entry.path().join("mods"));
+                            inst.icon_data_url = inst.icon_path.as_deref().and_then(file_to_png_data_url);
                             list.push(inst);
                         }
                     }
@@ -154,6 +155,7 @@ impl Storage {
             .with_context(|| format!("Instance {} not found", id))?;
         let mut inst: Instance = serde_json::from_str(&raw)?;
         inst.mod_count = count_mods_in_dir(&self.instance_dir(id).join("mods"));
+        inst.icon_data_url = inst.icon_path.as_deref().and_then(file_to_png_data_url);
         Ok(inst)
     }
 

@@ -422,63 +422,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </div>
         </section>
-
-        {/* Services & API Keys */}
-        <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-4">
-          <h2 className="text-[15px] font-medium text-[#ededed]">
-            {t.settings.servicesSection}
-          </h2>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[13px] text-[#ededed]">
-                {t.settings.curseforgeKeyLabel}
-              </label>
-              <button
-                type="button"
-                onClick={() =>
-                  api.openExternal("https://console.curseforge.com/")
-                }
-                className="text-[12px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1 t-fast cursor-pointer"
-              >
-                <span>{t.settings.curseforgeGetKey}</span>
-                <ExternalLink size={12} strokeWidth={1.5} />
-              </button>
-            </div>
-            <p className="text-[12px] text-[#85858b]">
-              {t.settings.curseforgeKeyHint}
-            </p>
-            <input
-              type="password"
-              value={draft.curseforgeApiKey}
-              onChange={(e) =>
-                setDraft({ ...draft, curseforgeApiKey: e.target.value })
-              }
-              onBlur={() => commit(draft)}
-              placeholder="$2a$10$..."
-              className="h-9 px-3 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] focus:border-[rgba(237,237,237,0.22)] font-mono-num text-[13px] text-[#ededed] placeholder:text-[#58585e] t-fast"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5 pt-2 border-t border-[rgba(237,237,237,0.06)]">
-            <label className="text-[13px] text-[#ededed]">
-              {t.settings.microsoftClientIdLabel}
-            </label>
-            <p className="text-[12px] text-[#85858b]">
-              {t.settings.microsoftClientIdHint}
-            </p>
-            <input
-              type="text"
-              value={draft.microsoftClientId}
-              onChange={(e) =>
-                setDraft({ ...draft, microsoftClientId: e.target.value })
-              }
-              onBlur={() => commit(draft)}
-              placeholder="Optional custom Azure App Client ID"
-              className="h-9 px-3 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] focus:border-[rgba(237,237,237,0.22)] font-mono-num text-[13px] text-[#ededed] placeholder:text-[#58585e] t-fast"
-            />
-          </div>
-        </section>
       </div>
     </div>
   );

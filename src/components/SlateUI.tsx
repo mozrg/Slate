@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, Minus, Plus, Search } from "lucide-react";
 
 /* ── Custom Geometric Spinner ──────────────────────────────────────────────── */
@@ -125,7 +126,7 @@ export const SlateSwitch: React.FC<SlateSwitchProps> = ({
   </button>
 );
 
-/* ── Custom Dropdown Select (zero native <select>, searchable & animated) ──── */
+/* ── Custom Dropdown Select (rendered in document.body Portal — zero clipping/bleed) ── */
 export interface SlateSelectOption {
   value: string;
   label: string;
@@ -164,7 +165,14 @@ export const SlateSelect: React.FC<SlateSelectProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{
+    top: number;
+    left: number;
+    minWidth: number;
+    openUp: boolean;
+  } | null>(null);
 
   const selected = useMemo(
     () => options.find((o) => o.value === value) ?? null,
@@ -181,38 +189,76 @@ export const SlateSelect: React.FC<SlateSelectProps> = ({
     );
   }, [options, search]);
 
+  const updatePosition = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const estimatedHeight = Math.min(280, Math.max(80, options.length * 36 + (searchable ? 46 : 12)));
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const openUp = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
+    const top = openUp ? Math.max(12, rect.top - 6) : rect.bottom + 6;
+    const left = align === "right" ? rect.right : rect.left;
+    setMenuPos({
+      top,
+      left,
+      minWidth: rect.width,
+      openUp,
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open, options.length, align]);
+
   useEffect(() => {
     if (!open) {
       setSearch("");
       return;
     }
     const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
         setOpen(false);
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
     window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
 
-  const heightCls = size === "sm" ? "h-8 text-[12px] px-2.5" : "h-9 text-[13px] px-3";
+  const heightCls =
+    size === "sm" ? "h-8 text-[12px] px-2.5" : "h-9 text-[13px] px-3";
 
   return (
-    <div ref={rootRef} className={`relative ${className}`}>
+    <div className={`relative ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         onClick={() => !disabled && setOpen((o) => !o)}
         className={`w-full ${heightCls} rounded-[8px] bg-[#141415] border flex items-center justify-between gap-2 t-fast active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
           open
-            ? "border-[rgba(237,237,237,0.22)] bg-[#19191b]"
+            ? "border-[rgba(237,237,237,0.24)] bg-[#19191b]"
             : "border-[rgba(237,237,237,0.1)] hover:border-[rgba(237,237,237,0.18)]"
         }`}
       >
@@ -227,7 +273,9 @@ export const SlateSelect: React.FC<SlateSelectProps> = ({
               style={{ backgroundColor: selected.dotColor }}
             />
           )}
-          <span className="truncate">{selected ? selected.label : placeholder}</span>
+          <span className="truncate">
+            {selected ? selected.label : placeholder}
+          </span>
         </span>
         <ChevronDown
           size={14}
@@ -237,91 +285,110 @@ export const SlateSelect: React.FC<SlateSelectProps> = ({
         />
       </button>
 
-      {open && (
-        <div
-          className={`absolute z-50 mt-1.5 min-w-full w-max max-w-[360px] rounded-[10px] bg-[#19191b] border border-[rgba(237,237,237,0.14)] shadow-[0_12px_32px_rgba(0,0,0,0.55)] overflow-hidden animate-popover-in ${
-            align === "right" ? "right-0" : "left-0"
-          } ${menuClassName}`}
-        >
-          {searchable && (
-            <div className="p-2 border-b border-[rgba(237,237,237,0.08)]">
-              <div className="relative">
-                <Search
-                  size={13}
-                  strokeWidth={1.5}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#85858b]"
-                />
-                <input
-                  type="text"
-                  autoFocus
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={searchPlaceholder}
-                  className="w-full h-7 pl-7 pr-2 rounded-[6px] bg-[#141415] border border-[rgba(237,237,237,0.08)] text-[12px] text-[#ededed] placeholder:text-[#85858b] outline-none"
-                />
+      {open &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: "fixed",
+              top: menuPos.top,
+              left: align === "right" ? undefined : menuPos.left,
+              right:
+                align === "right"
+                  ? Math.max(12, window.innerWidth - menuPos.left)
+                  : undefined,
+              minWidth: menuPos.minWidth,
+              transform: menuPos.openUp ? "translateY(-100%)" : undefined,
+              zIndex: 9999,
+            }}
+            className={`max-w-[380px] rounded-[10px] bg-[#19191b] border border-[rgba(237,237,237,0.16)] shadow-[0_16px_44px_rgba(0,0,0,0.7)] overflow-hidden ${
+              menuPos.openUp ? "animate-popover-up" : "animate-popover-in"
+            } ${menuClassName}`}
+          >
+            {searchable && (
+              <div className="p-2 border-b border-[rgba(237,237,237,0.08)]">
+                <div className="relative">
+                  <Search
+                    size={13}
+                    strokeWidth={1.5}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#85858b]"
+                  />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={searchPlaceholder}
+                    className="w-full h-7 pl-7 pr-2 rounded-[6px] bg-[#141415] border border-[rgba(237,237,237,0.08)] text-[12px] text-[#ededed] placeholder:text-[#85858b] outline-none"
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="max-h-[240px] overflow-y-auto p-1 flex flex-col gap-0.5">
-            {filtered.length === 0 ? (
-              <div className="py-4 text-center text-[12px] text-[#85858b]">—</div>
-            ) : (
-              filtered.map((opt) => {
-                const isSelected = opt.value === value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      onChange(opt.value);
-                      setOpen(false);
-                    }}
-                    className={`w-full min-h-8 px-2.5 py-1.5 rounded-[6px] flex items-center justify-between gap-3 text-left text-[13px] t-fast cursor-pointer ${
-                      isSelected
-                        ? "bg-[#232325] text-[#ededed]"
-                        : "text-[#a1a1a6] hover:bg-[#232325]/65 hover:text-[#ededed]"
-                    }`}
-                  >
-                    <span
-                      className={`flex items-center gap-2 min-w-0 truncate ${
-                        mono ? "font-mono-num text-[12px]" : ""
+            <div className="max-h-[240px] overflow-y-auto p-1 flex flex-col gap-0.5">
+              {filtered.length === 0 ? (
+                <div className="py-4 text-center text-[12px] text-[#85858b]">
+                  —
+                </div>
+              ) : (
+                filtered.map((opt) => {
+                  const isSelected = opt.value === value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        onChange(opt.value);
+                        setOpen(false);
+                      }}
+                      className={`w-full min-h-8 px-2.5 py-1.5 rounded-[6px] flex items-center justify-between gap-3 text-left text-[13px] t-fast cursor-pointer ${
+                        isSelected
+                          ? "bg-[#232325] text-[#ededed]"
+                          : "text-[#a1a1a6] hover:bg-[#232325]/65 hover:text-[#ededed]"
                       }`}
                     >
-                      {opt.dotColor && (
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: opt.dotColor }}
-                        />
-                      )}
-                      <span className="truncate">{opt.label}</span>
-                    </span>
-                    <span className="flex items-center gap-2 shrink-0">
-                      {opt.meta && (
-                        <span className="font-mono-num text-[11px] text-[#85858b]">
-                          {opt.meta}
-                        </span>
-                      )}
-                      {isSelected && (
-                        <Check
-                          size={13}
-                          strokeWidth={1.75}
-                          className="text-[#4cc38a]"
-                        />
-                      )}
-                    </span>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+                      <span
+                        className={`flex items-center gap-2 min-w-0 truncate ${
+                          mono ? "font-mono-num text-[12px]" : ""
+                        }`}
+                      >
+                        {opt.dotColor && (
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: opt.dotColor }}
+                          />
+                        )}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        {opt.meta && (
+                          <span className="font-mono-num text-[11px] text-[#85858b]">
+                            {opt.meta}
+                          </span>
+                        )}
+                        {isSelected && (
+                          <Check
+                            size={13}
+                            strokeWidth={1.75}
+                            className="text-[#4cc38a]"
+                          />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
 
-/* ── Custom Pointer Slider (zero native <input type="range">) ──────────────── */
+/* ── Custom Pointer Slider (centered accurately, zero double-translate bug) ── */
 interface SlateSliderProps {
   value: number;
   min: number;
@@ -359,6 +426,7 @@ export const SlateSlider: React.FC<SlateSliderProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disabled) return;
+    e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
     const next = valueFromClientX(e.clientX);
@@ -382,8 +450,10 @@ export const SlateSlider: React.FC<SlateSliderProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return;
     let next = value;
-    if (e.key === "ArrowRight" || e.key === "ArrowUp") next = Math.min(max, value + step);
-    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = Math.max(min, value - step);
+    if (e.key === "ArrowRight" || e.key === "ArrowUp")
+      next = Math.min(max, value + step);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown")
+      next = Math.max(min, value - step);
     else return;
     e.preventDefault();
     onChange(next);
@@ -403,32 +473,36 @@ export const SlateSlider: React.FC<SlateSliderProps> = ({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onKeyDown={handleKeyDown}
-      className={`relative h-6 flex items-center select-none touch-none ${
+      className={`relative h-7 flex items-center select-none touch-none px-1.5 ${
         disabled ? "opacity-45 cursor-not-allowed" : "cursor-pointer"
       }`}
     >
-      {/* Track background */}
-      <div className="w-full h-1.5 rounded-full bg-[#232325] border border-[rgba(237,237,237,0.06)] overflow-hidden">
+      {/* Inner coordinate wrapper so handle stays strictly inside the bounds */}
+      <div className="relative w-full h-1.5 rounded-full bg-[#232325] border border-[rgba(237,237,237,0.08)]">
+        {/* Filled active track */}
         <div
-          className="h-full bg-[#4cc38a] rounded-full"
+          className="absolute inset-y-0 left-0 bg-[#4cc38a] rounded-full pointer-events-none"
           style={{
             width: `${pct}%`,
-            transition: dragging ? "none" : "width 120ms cubic-bezier(0.22, 1, 0.36, 1)",
+            transition: dragging
+              ? "none"
+              : "width 110ms cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+        />
+
+        {/* Tactile centered handle — ONLY transform, no Tailwind translate utility conflict */}
+        <div
+          className="absolute w-3.5 h-3.5 rounded-[4px] bg-[#ededed] border border-[#141415] shadow-[0_1px_5px_rgba(0,0,0,0.55)] pointer-events-none"
+          style={{
+            top: "50%",
+            left: `${pct}%`,
+            transform: `translate(-50%, -50%) scale(${dragging ? 1.15 : 1})`,
+            transition: dragging
+              ? "transform 90ms cubic-bezier(0.22, 1, 0.36, 1)"
+              : "left 110ms cubic-bezier(0.22, 1, 0.36, 1), transform 130ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
         />
       </div>
-
-      {/* Tactile handle */}
-      <div
-        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-[4px] bg-[#ededed] border border-[#141415] shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
-        style={{
-          left: `${pct}%`,
-          transform: `translate(-50%, -50%) scale(${dragging ? 1.15 : 1})`,
-          transition: dragging
-            ? "transform 100ms cubic-bezier(0.22, 1, 0.36, 1)"
-            : "left 120ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1)",
-        }}
-      />
     </div>
   );
 };
@@ -513,7 +587,6 @@ export function SlateSegmented<T extends string>({
         gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
       }}
     >
-      {/* Sliding active pill */}
       <div
         aria-hidden="true"
         className="absolute top-1 bottom-1 left-1 rounded-[6px] surface-active border pointer-events-none"

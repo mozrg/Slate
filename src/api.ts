@@ -5,14 +5,16 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AppConfig,
   ContentKind,
-  DeviceCodePrompt,
+  CoopStatus,
   DownloadProgressEvent,
   GameLogEvent,
   GameStatusEvent,
   ImportResult,
+  InspectedFile,
   InstalledMod,
   Instance,
   JavaRuntime,
+  LanPortEvent,
   LoaderVersionOption,
   MinecraftVersionSummary,
   ModInstallResult,
@@ -29,7 +31,6 @@ import type {
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-// Browser-only preview state so visual UI inspection works cleanly outside Tauri
 const previewState = {
   config: {
     language: "ru",
@@ -51,6 +52,9 @@ const previewState = {
       uuid: "8f3c2a10-4b91-3e27-9a44-1f0d8c6e2b15",
       kind: "offline",
       skinUrl: null,
+      skinModel: "classic",
+      skinDataUrl: null,
+      capeDataUrl: null,
       createdAt: 1735200000,
     },
   ] as PublicAccount[],
@@ -69,15 +73,19 @@ const previewState = {
       createdAt: 1735100000,
       lastPlayed: 1735230000,
       playTimeSecs: 51840,
+      accentColor: "#4cc38a",
+      iconPath: null,
+      iconDataUrl: null,
+      notes: "Survival & performance shaders",
       modCount: 6,
       isRunning: false,
     },
     {
       id: "inst-2",
-      name: "Create NeoForge",
-      mcVersion: "1.21.1",
-      loader: "neoforge",
-      loaderVersion: "21.1.119",
+      name: "ARACHNID Forge 1.20.1",
+      mcVersion: "1.20.1",
+      loader: "forge",
+      loaderVersion: "47.3.12",
       memoryMb: 6144,
       javaPath: null,
       jvmArgs: "-XX:+UseG1GC",
@@ -86,24 +94,11 @@ const previewState = {
       createdAt: 1734900000,
       lastPlayed: 1735140000,
       playTimeSecs: 19440,
-      modCount: 14,
-      isRunning: false,
-    },
-    {
-      id: "inst-3",
-      name: "Vanilla 1.21.4",
-      mcVersion: "1.21.4",
-      loader: "vanilla",
-      loaderVersion: null,
-      memoryMb: 2048,
-      javaPath: null,
-      jvmArgs: "",
-      windowWidth: 1280,
-      windowHeight: 720,
-      createdAt: 1734700000,
-      lastPlayed: null,
-      playTimeSecs: 0,
-      modCount: 0,
+      accentColor: "#d98a5b",
+      iconPath: null,
+      iconDataUrl: null,
+      notes: "Horror co-op pack",
+      modCount: 20,
       isRunning: false,
     },
   ] as Instance[],
@@ -121,18 +116,6 @@ const previewState = {
       contentKind: "mod",
     },
     {
-      fileName: "lithium-fabric-0.14.7+mc1.21.4.jar",
-      name: "Lithium",
-      version: "0.14.7",
-      author: "jellysquid3",
-      iconUrl: null,
-      source: "modrinth",
-      projectId: "gvQqBUqZ",
-      enabled: true,
-      sizeBytes: 712490,
-      contentKind: "mod",
-    },
-    {
       fileName: "iris-fabric-1.8.5+mc1.21.4.jar",
       name: "Iris Shaders",
       version: "1.8.5",
@@ -144,43 +127,20 @@ const previewState = {
       sizeBytes: 2498210,
       contentKind: "mod",
     },
-    {
-      fileName: "fabric-api-0.115.0+1.21.4.jar",
-      name: "Fabric API",
-      version: "0.115.0",
-      author: "modmuss50",
-      iconUrl: null,
-      source: "modrinth",
-      projectId: "P7dR8mSH",
-      enabled: true,
-      sizeBytes: 2150400,
-      contentKind: "mod",
-    },
-    {
-      fileName: "modmenu-13.0.1.jar",
-      name: "Mod Menu",
-      version: "13.0.1",
-      author: "Prospector",
-      iconUrl: null,
-      source: "modrinth",
-      projectId: "mOgUt4GM",
-      enabled: true,
-      sizeBytes: 245120,
-      contentKind: "mod",
-    },
-    {
-      fileName: "ferritecore-7.1.1-fabric.jar.disabled",
-      name: "FerriteCore",
-      version: "7.1.1",
-      author: "malte0811",
-      iconUrl: null,
-      source: "modrinth",
-      projectId: "uXXizFIs",
-      enabled: false,
-      sizeBytes: 128400,
-      contentKind: "mod",
-    },
   ] as InstalledMod[],
+  coop: {
+    mode: "idle",
+    roomName: "",
+    inviteCode: null,
+    localPort: null,
+    targetPort: null,
+    connectedPeers: 0,
+    activeStreams: 0,
+    bytesSent: 0,
+    bytesReceived: 0,
+    relayUrl: null,
+    lanBroadcasting: false,
+  } as CoopStatus,
 };
 
 export const api = {
@@ -212,6 +172,21 @@ export const api = {
     return invoke("save_config", { config });
   },
 
+  async pickImportFiles(): Promise<string[]> {
+    if (!isTauri()) return [];
+    return invoke("pick_import_files");
+  },
+
+  async pickPngFile(): Promise<string | null> {
+    if (!isTauri()) return null;
+    return invoke("pick_png_file");
+  },
+
+  async pickImageFile(): Promise<string | null> {
+    if (!isTauri()) return null;
+    return invoke("pick_image_file");
+  },
+
   async listAccounts(): Promise<PublicAccount[]> {
     if (!isTauri()) return [...previewState.accounts];
     return invoke("list_accounts");
@@ -225,6 +200,9 @@ export const api = {
         uuid: "a1b2c3d4-0000-3000-8000-000000000001",
         kind: "offline",
         skinUrl: null,
+        skinModel: "classic",
+        skinDataUrl: null,
+        capeDataUrl: null,
         createdAt: Math.floor(Date.now() / 1000),
       };
       previewState.accounts.push(acc);
@@ -251,18 +229,49 @@ export const api = {
   },
 
   async loginMicrosoftWebview(): Promise<PublicAccount> {
-    if (!isTauri()) {
-      throw new Error("Microsoft WebView login requires desktop app");
-    }
     return invoke("login_microsoft_webview");
   },
 
-  async startMicrosoftLogin(): Promise<DeviceCodePrompt> {
-    return invoke("start_microsoft_login");
+  async setAccountSkinFile(
+    accountId: string,
+    filePath: string,
+    model: string
+  ): Promise<PublicAccount> {
+    return invoke("set_account_skin_file", { accountId, filePath, model });
   },
 
-  async pollMicrosoftLogin(deviceCode: string): Promise<PublicAccount | null> {
-    return invoke("poll_microsoft_login", { deviceCode });
+  async setAccountSkinUsername(
+    accountId: string,
+    targetUsername: string
+  ): Promise<PublicAccount> {
+    return invoke("set_account_skin_username", { accountId, targetUsername });
+  },
+
+  async setAccountSkinModel(accountId: string, model: string): Promise<PublicAccount> {
+    if (!isTauri()) {
+      const acc = previewState.accounts.find((a) => a.id === accountId);
+      if (acc) acc.skinModel = model;
+      return acc!;
+    }
+    return invoke("set_account_skin_model", { accountId, model });
+  },
+
+  async setAccountCapeFile(accountId: string, filePath: string): Promise<PublicAccount> {
+    return invoke("set_account_cape_file", { accountId, filePath });
+  },
+
+  async clearAccountCosmetics(
+    accountId: string,
+    clearSkin: boolean,
+    clearCape: boolean
+  ): Promise<PublicAccount> {
+    if (!isTauri()) {
+      const acc = previewState.accounts.find((a) => a.id === accountId)!;
+      if (clearSkin) acc.skinDataUrl = null;
+      if (clearCape) acc.capeDataUrl = null;
+      return acc;
+    }
+    return invoke("clear_account_cosmetics", { accountId, clearSkin, clearCape });
   },
 
   async listInstances(): Promise<Instance[]> {
@@ -276,6 +285,8 @@ export const api = {
     loader: ModLoader;
     loaderVersion: string | null;
     memoryMb?: number;
+    accentColor?: string | null;
+    notes?: string;
   }): Promise<Instance> {
     if (!isTauri()) {
       const inst: Instance = {
@@ -292,6 +303,10 @@ export const api = {
         createdAt: Math.floor(Date.now() / 1000),
         lastPlayed: null,
         playTimeSecs: 0,
+        accentColor: req.accentColor ?? null,
+        iconPath: null,
+        iconDataUrl: null,
+        notes: req.notes ?? "",
         modCount: 0,
         isRunning: false,
       };
@@ -309,6 +324,8 @@ export const api = {
     jvmArgs: string;
     windowWidth: number;
     windowHeight: number;
+    accentColor: string | null;
+    notes: string;
   }): Promise<Instance> {
     if (!isTauri()) {
       const idx = previewState.instances.findIndex((i) => i.id === req.id);
@@ -321,6 +338,10 @@ export const api = {
     return invoke("update_instance", { req });
   },
 
+  async setInstanceIcon(instanceId: string, filePath: string | null): Promise<Instance> {
+    return invoke("set_instance_icon", { instanceId, filePath });
+  },
+
   async deleteInstance(instanceId: string): Promise<void> {
     if (!isTauri()) {
       previewState.instances = previewState.instances.filter((i) => i.id !== instanceId);
@@ -331,8 +352,7 @@ export const api = {
 
   async duplicateInstance(instanceId: string, newName: string): Promise<Instance> {
     if (!isTauri()) {
-      const orig = previewState.instances.find((i) => i.id === instanceId);
-      if (!orig) throw new Error("Not found");
+      const orig = previewState.instances.find((i) => i.id === instanceId)!;
       const copy = { ...orig, id: `inst-${Date.now()}`, name: newName };
       previewState.instances.unshift(copy);
       return copy;
@@ -354,7 +374,6 @@ export const api = {
         { id: "1.20.1", versionType: "release", releaseTime: "2023-06-12", url: "" },
         { id: "1.19.4", versionType: "release", releaseTime: "2023-03-14", url: "" },
         { id: "1.16.5", versionType: "release", releaseTime: "2021-01-15", url: "" },
-        { id: "1.12.2", versionType: "release", releaseTime: "2017-09-18", url: "" },
       ];
     }
     return invoke("list_minecraft_versions", { includeSnapshots });
@@ -364,8 +383,8 @@ export const api = {
     if (!isTauri()) {
       if (loader === "vanilla") return [];
       return [
-        { version: "0.16.10", stable: true },
-        { version: "0.16.9", stable: true },
+        { version: "47.3.12", stable: true },
+        { version: "47.3.11", stable: false },
       ];
     }
     return invoke("list_loader_versions", { loader, mcVersion });
@@ -379,14 +398,6 @@ export const api = {
           version: "21.0.11",
           majorVersion: 21,
           vendor: "Eclipse Temurin",
-          arch: "x64",
-          isManaged: false,
-        },
-        {
-          path: "C:\\Program Files\\Java\\jre1.8.0_511\\bin\\javaw.exe",
-          version: "1.8.0_511",
-          majorVersion: 8,
-          vendor: "Oracle Java",
           arch: "x64",
           isManaged: false,
         },
@@ -420,10 +431,33 @@ export const api = {
     limit: number;
   }): Promise<ModSearchResponse> {
     if (!isTauri()) {
-      if (params.source === "curseforge" && !previewState.config.curseforgeApiKey) {
-        throw new Error("CURSEFORGE_KEY_REQUIRED");
+      if (params.source === "github") {
+        const q = `${params.query || ""} minecraft ${params.contentKind}`.trim();
+        const res = await fetch(
+          `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&per_page=15`
+        );
+        const data = await res.json();
+        return {
+          items: (data.items || []).map((r: Record<string, unknown>) => ({
+            id: String(r.full_name),
+            slug: String(r.name),
+            title: String(r.name),
+            description: String(r.description || ""),
+            author: String((r.owner as { login?: string })?.login || ""),
+            iconUrl: ((r.owner as { avatar_url?: string })?.avatar_url) || null,
+            downloads: Number(r.stargazers_count || 0),
+            updatedAt: String(r.pushed_at || ""),
+            categories: ((r.topics as string[]) || []).slice(0, 4),
+            source: "github",
+            contentKind: params.contentKind,
+            websiteUrl: String(r.html_url || ""),
+            gallery: [],
+          })),
+          totalHits: Number(data.total_count || 0),
+          offset: 0,
+          limit: 15,
+        };
       }
-      // Browser preview: query live Modrinth API directly!
       const facets: string[][] = [[`project_type:${params.contentKind}`]];
       if (params.mcVersion) facets.push([`versions:${params.mcVersion}`]);
       if (params.loader && params.loader !== "vanilla" && params.contentKind === "mod") {
@@ -547,56 +581,62 @@ export const api = {
     return invoke("delete_installed_content", { instanceId, contentKind, fileName });
   },
 
-  async importLocalFiles(params: {
-    instanceId?: string | null;
+  async inspectLocalFiles(paths: string[]): Promise<InspectedFile[]> {
+    if (!isTauri()) {
+      return paths.map((p) => ({
+        path: p,
+        fileName: p.split(/[\\/]/).pop() || p,
+        sizeBytes: 120_000_000,
+        detectedKind: "folder_modpack",
+        isModpack: true,
+        suggestedName: "ARACHNID Forge 1.20.1 Full",
+        suggestedMcVersion: "1.20.1",
+        suggestedLoader: "forge",
+        suggestedLoaderVersion: null,
+        modCount: 20,
+        configCount: 4,
+        resourcepackCount: 0,
+        shaderCount: 0,
+        hasOptions: true,
+        totalEntries: 27,
+        sampleEntries: [
+          "ARACHNID-2.0.0.jar",
+          "oculus-mc1.20.1-1.8.0.jar",
+          "embeddium-0.3.31+mc1.20.1.jar",
+        ],
+      }));
+    }
+    return invoke("inspect_local_files", { paths });
+  },
+
+  async executeImportPlan(req: {
     paths: string[];
-    preferredKind?: ContentKind | null;
+    mode: "new_instance" | "into_instance";
+    targetInstanceId?: string | null;
+    contentKind?: ContentKind | null;
+    newInstanceName?: string | null;
+    mcVersion?: string | null;
+    loader?: ModLoader | null;
+    loaderVersion?: string | null;
   }): Promise<ImportResult> {
     if (!isTauri()) {
-      return {
-        imported: params.paths.map((p) => ({
-          fileName: p.split(/[\\/]/).pop() || p,
-          detectedKind: p.endsWith(".mrpack") ? "modpack" : p.endsWith(".jar") ? "mod" : "resourcepack",
-          targetInstanceId: params.instanceId ?? null,
-          message: p,
-        })),
-        createdInstance: null,
-      };
+      return { imported: [], createdInstance: null };
     }
-    return invoke("import_local_files", {
-      instanceId: params.instanceId ?? null,
-      paths: params.paths,
-      preferredKind: params.preferredKind ?? null,
+    return invoke("execute_import_plan", {
+      req: {
+        paths: req.paths,
+        mode: req.mode,
+        targetInstanceId: req.targetInstanceId ?? null,
+        contentKind: req.contentKind ?? null,
+        newInstanceName: req.newInstanceName ?? null,
+        mcVersion: req.mcVersion ?? null,
+        loader: req.loader ?? null,
+        loaderVersion: req.loaderVersion ?? null,
+      },
     });
   },
 
   async inspectUrlSource(url: string): Promise<UrlInspectResult> {
-    if (!isTauri()) {
-      const ghMatch = url.match(/github\.com\/([^/]+)\/([^/?#]+)/);
-      if (ghMatch) {
-        const res = await fetch(`https://api.github.com/repos/${ghMatch[1]}/${ghMatch[2]}/releases/latest`);
-        const rel = await res.json();
-        const assets = (rel.assets || [])
-          .filter((a: { name: string }) => /\.(jar|mrpack|zip)$/i.test(a.name))
-          .map((a: { name: string; browser_download_url: string; size: number }) => ({
-            name: a.name,
-            downloadUrl: a.browser_download_url,
-            size: a.size,
-            recommended: !/sources|javadoc|dev/i.test(a.name),
-            detectedKind: a.name.endsWith(".mrpack") ? "modpack" : a.name.endsWith(".jar") ? "mod" : "resourcepack",
-          }));
-        return {
-          provider: "github",
-          title: rel.name || `${ghMatch[1]}/${ghMatch[2]}`,
-          subtitle: `${ghMatch[1]}/${ghMatch[2]} · ${rel.tag_name}`,
-          version: rel.tag_name,
-          projectId: null,
-          contentKind: assets[0]?.detectedKind || "mod",
-          assets,
-        };
-      }
-      throw new Error("Paste a GitHub release, Modrinth or direct file URL");
-    }
     return invoke("inspect_url_source", { url });
   },
 
@@ -604,41 +644,102 @@ export const api = {
     instanceId?: string | null;
     url: string;
     assetUrl?: string | null;
-    preferredKind?: ContentKind | null;
+    mode?: "new_instance" | "into_instance";
+    newInstanceName?: string | null;
+    mcVersion?: string | null;
+    loader?: ModLoader | null;
+    loaderVersion?: string | null;
   }): Promise<ImportResult> {
-    if (!isTauri()) {
-      return {
-        imported: [
-          {
-            fileName: "imported.jar",
-            detectedKind: "mod",
-            targetInstanceId: params.instanceId ?? null,
-            message: "Imported from URL",
-          },
-        ],
-        createdInstance: null,
-      };
-    }
     return invoke("install_from_url", {
       instanceId: params.instanceId ?? null,
       url: params.url,
       assetUrl: params.assetUrl ?? null,
-      preferredKind: params.preferredKind ?? null,
+      mode: params.mode ?? null,
+      newInstanceName: params.newInstanceName ?? null,
+      mcVersion: params.mcVersion ?? null,
+      loader: params.loader ?? null,
+      loaderVersion: params.loaderVersion ?? null,
     });
   },
 
+  // ── P2P Multiplayer (iroh) ──
+  async coopGetStatus(): Promise<CoopStatus> {
+    if (!isTauri()) return { ...previewState.coop };
+    return invoke("coop_get_status");
+  },
+
+  async coopStartHost(targetPort: number, roomName: string): Promise<CoopStatus> {
+    if (!isTauri()) {
+      previewState.coop = {
+        mode: "host",
+        roomName: roomName || "Slate World",
+        inviteCode: "SLATE-eyJhZGRyIjoicHJldmlldyIsInJvb21fbmFtZSI6IlNsYXRlIFdvcmxkIn0",
+        localPort: null,
+        targetPort,
+        connectedPeers: 1,
+        activeStreams: 1,
+        bytesSent: 184200,
+        bytesReceived: 92400,
+        relayUrl: "https://euc1-1.relay.n0.iroh-canary.iroh.link.",
+        lanBroadcasting: false,
+      };
+      return { ...previewState.coop };
+    }
+    return invoke("coop_start_host", { targetPort, roomName });
+  },
+
+  async coopJoinRoom(inviteCode: string): Promise<CoopStatus> {
+    if (!isTauri()) {
+      previewState.coop = {
+        mode: "guest",
+        roomName: "Friend World",
+        inviteCode,
+        localPort: 54321,
+        targetPort: null,
+        connectedPeers: 1,
+        activeStreams: 0,
+        bytesSent: 0,
+        bytesReceived: 0,
+        relayUrl: "https://euc1-1.relay.n0.iroh-canary.iroh.link.",
+        lanBroadcasting: true,
+      };
+      return { ...previewState.coop };
+    }
+    return invoke("coop_join_room", { inviteCode });
+  },
+
+  async coopStop(): Promise<CoopStatus> {
+    if (!isTauri()) {
+      previewState.coop = {
+        mode: "idle",
+        roomName: "",
+        inviteCode: null,
+        localPort: null,
+        targetPort: null,
+        connectedPeers: 0,
+        activeStreams: 0,
+        bytesSent: 0,
+        bytesReceived: 0,
+        relayUrl: null,
+        lanBroadcasting: false,
+      };
+      return { ...previewState.coop };
+    }
+    return invoke("coop_stop");
+  },
+
   async getAppVersion(): Promise<string> {
-    if (!isTauri()) return "0.2.0";
+    if (!isTauri()) return "0.3.0";
     return invoke("get_app_version");
   },
 
   async checkForUpdates(): Promise<UpdateInfo> {
     if (!isTauri()) {
       return {
-        currentVersion: "0.2.0",
-        latestVersion: "0.2.0",
+        currentVersion: "0.3.0",
+        latestVersion: "0.3.0",
         hasUpdate: false,
-        releaseName: "Slate 0.2.0",
+        releaseName: "Slate 0.3.0",
         releaseNotes: "",
         releaseUrl: "https://github.com/mozrg/Slate/releases",
         publishedAt: "",
@@ -658,7 +759,42 @@ export const api = {
     return invoke("download_and_install_update", params);
   },
 
-  async onDragDrop(cb: (event: { type: "enter" | "over" | "drop" | "leave"; paths?: string[] }) => void): Promise<UnlistenFn> {
+  async openExternal(url: string): Promise<void> {
+    if (!isTauri()) {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    await openUrl(url);
+  },
+
+  async onDownloadProgress(cb: (event: DownloadProgressEvent) => void): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<DownloadProgressEvent>("download-progress", (e) => cb(e.payload));
+  },
+
+  async onGameLog(cb: (event: GameLogEvent) => void): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<GameLogEvent>("game-log", (e) => cb(e.payload));
+  },
+
+  async onGameStatus(cb: (event: GameStatusEvent) => void): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<GameStatusEvent>("game-status", (e) => cb(e.payload));
+  },
+
+  async onLanPortDetected(cb: (event: LanPortEvent) => void): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<LanPortEvent>("lan-port-detected", (e) => cb(e.payload));
+  },
+
+  async onCoopStatus(cb: (event: CoopStatus) => void): Promise<UnlistenFn> {
+    if (!isTauri()) return () => {};
+    return listen<CoopStatus>("coop-status", (e) => cb(e.payload));
+  },
+
+  async onDragDrop(
+    cb: (event: { type: "enter" | "over" | "drop" | "leave"; paths?: string[] }) => void
+  ): Promise<UnlistenFn> {
     if (!isTauri()) return () => {};
     return getCurrentWindow().onDragDropEvent((e) => {
       const payload = e.payload;
@@ -672,31 +808,6 @@ export const api = {
         cb({ type: "leave" });
       }
     });
-  },
-
-  async openExternal(url: string): Promise<void> {
-    if (!isTauri()) {
-      window.open(url, "_blank", "noopener,noreferrer");
-      return;
-    }
-    await openUrl(url);
-  },
-
-  async onDownloadProgress(
-    cb: (event: DownloadProgressEvent) => void
-  ): Promise<UnlistenFn> {
-    if (!isTauri()) return () => {};
-    return listen<DownloadProgressEvent>("download-progress", (e) => cb(e.payload));
-  },
-
-  async onGameLog(cb: (event: GameLogEvent) => void): Promise<UnlistenFn> {
-    if (!isTauri()) return () => {};
-    return listen<GameLogEvent>("game-log", (e) => cb(e.payload));
-  },
-
-  async onGameStatus(cb: (event: GameStatusEvent) => void): Promise<UnlistenFn> {
-    if (!isTauri()) return () => {};
-    return listen<GameStatusEvent>("game-status", (e) => cb(e.payload));
   },
 
   window: {

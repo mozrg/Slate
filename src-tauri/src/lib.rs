@@ -8,12 +8,16 @@ mod loaders;
 mod models;
 mod mods;
 mod mojang;
+mod multiplayer;
+mod skins;
 mod storage;
 mod updater;
 
 use commands::AppState;
+use multiplayer::CoopManager;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tauri::Manager;
 use tokio::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -21,30 +25,54 @@ pub fn run() {
     let storage = Arc::new(storage::Storage::new().expect("Failed to initialize Slate storage"));
     let client = downloader::build_http_client().expect("Failed to initialize HTTP client");
     let running = Arc::new(Mutex::new(HashMap::new()));
+    let coop = Arc::new(CoopManager::new());
 
     let state = AppState {
         storage,
         client,
         running,
+        coop,
     };
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .setup(|app| {
+            // Safety fallback: reveal window even if WebView2 fires rAF slowly
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                if let Some(win) = handle.get_webview_window("main") {
+                    if !win.is_visible().unwrap_or(true) {
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    }
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            commands::show_main_window,
             commands::get_system_info,
             commands::get_config,
             commands::save_config,
+            commands::pick_import_files,
+            commands::pick_png_file,
+            commands::pick_image_file,
             commands::list_accounts,
             commands::add_offline_account,
             commands::remove_account,
             commands::set_active_account,
             commands::login_microsoft_webview,
-            commands::start_microsoft_login,
-            commands::poll_microsoft_login,
+            commands::set_account_skin_file,
+            commands::set_account_skin_username,
+            commands::set_account_skin_model,
+            commands::set_account_cape_file,
+            commands::clear_account_cosmetics,
             commands::list_instances,
             commands::create_instance,
             commands::update_instance,
+            commands::set_instance_icon,
             commands::delete_instance,
             commands::duplicate_instance,
             commands::open_folder,
@@ -61,9 +89,14 @@ pub fn run() {
             commands::list_installed_content,
             commands::toggle_installed_content,
             commands::delete_installed_content,
-            commands::import_local_files,
+            commands::inspect_local_files,
+            commands::execute_import_plan,
             commands::inspect_url_source,
             commands::install_from_url,
+            commands::coop_get_status,
+            commands::coop_start_host,
+            commands::coop_join_room,
+            commands::coop_stop,
             commands::get_app_version,
             commands::check_for_updates,
             commands::download_and_install_update,

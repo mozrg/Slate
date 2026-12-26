@@ -6,7 +6,7 @@
     <title>Slate — Быстрый лаунчер Minecraft на Rust</title>
     <meta
       name="description"
-      content="Быстрый десктопный лаунчер Minecraft на Rust и Tauri: офлайн- и Microsoft-аккаунты, Modrinth, CurseForge, импорт с GitHub и автообновления."
+      content="Быстрый десктопный лаунчер Minecraft на Rust и Tauri: офлайн- и Microsoft-аккаунты, скины, встроенный P2P-мультиплеер, Modrinth, GitHub и автообновления."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -61,7 +61,7 @@
           <div class="hero-copy">
             <div class="hero-meta mono" id="hero-version-meta">
               <span class="status-dot"></span>
-              <span id="version-badge-text">v0.2.0 · Windows x64 · Rust + Tauri v2</span>
+              <span id="version-badge-text">v0.3.0 · Windows x64 · Rust + Tauri v2</span>
             </div>
 
             <h1 class="hero-title" data-i18n="heroTitle">
@@ -69,7 +69,7 @@
             </h1>
 
             <p class="hero-sub" data-i18n="heroSub">
-              Офлайн-профили и прямой вход Microsoft, изолированные сборки на Fabric, NeoForge, Forge и Quilt, установка модов с Modrinth, CurseForge и GitHub.
+              Офлайн-профили со скинами и прямой вход Microsoft, встроенный P2P-мультиплеер без Radmin VPN, умный импорт сборок и каталог Modrinth + GitHub без API-ключей.
             </p>
 
             <div class="hero-actions">
@@ -138,7 +138,7 @@
                     <path d="M12 4.2L21 8L12 11.8L3 8L12 4.2Z" fill="#ededed" />
                   </svg>
                   <span>Slate</span>
-                  <span class="mono muted ml-auto" id="preview-ver">0.2</span>
+                  <span class="mono muted ml-auto" id="preview-ver">0.3</span>
                 </div>
 
                 <div class="preview-nav" role="tablist">
@@ -316,26 +316,26 @@
             </article>
 
             <article class="feature-card">
-              <div class="feature-kicker mono">02 · Auth</div>
-              <h3 data-i18n="f2Title">Офлайн сразу, Microsoft по желанию</h3>
+              <div class="feature-kicker mono">02 · Skins &amp; Auth</div>
+              <h3 data-i18n="f2Title">Скины в игре, офлайн и Microsoft</h3>
               <p data-i18n="f2Body">
-                Мгновенные локальные профили со стандартным UUIDv3 или прямой вход Microsoft во встроенном окне — без сторонних лаунчеров.
+                Мгновенные локальные профили с собственным скином и плащом (PNG или по нику) или прямой вход Microsoft во встроенном окне — без чужих лаунчеров.
               </p>
             </article>
 
             <article class="feature-card">
-              <div class="feature-kicker mono">03 · Content</div>
-              <h3 data-i18n="f3Title">Modrinth, CurseForge, GitHub и drag-and-drop</h3>
+              <div class="feature-kicker mono">03 · Co-op P2P</div>
+              <h3 data-i18n="f3Title">Встроенная совместная игра без VPN</h3>
               <p data-i18n="f3Body">
-                Ищите моды, шейдеры и модпаки внутри лаунчера, вставляйте ссылки на релизы GitHub или перетаскивайте .jar, .zip и .mrpack прямо в окно.
+                Откройте мир для сети и отправьте другу код приглашения на базе iroh P2P — мир сам появится в списке LAN без Hamachi и Radmin VPN.
               </p>
             </article>
 
             <article class="feature-card feature-wide">
-              <div class="feature-kicker mono">04 · Runtime</div>
-              <h3 data-i18n="f4Title">Все загрузчики, умная Java и автообновления</h3>
+              <div class="feature-kicker mono">04 · Packs &amp; Runtime</div>
+              <h3 data-i18n="f4Title">Умный импорт сборок, Modrinth + GitHub и автообновления</h3>
               <p data-i18n="f4Body">
-                Vanilla, Fabric, Quilt, NeoForge и Forge в изолированных папках, автоопределение Java с загрузкой Eclipse Temurin и проверка обновлений через GitHub Releases.
+                Перетаскивайте ZIP-сборки, .mrpack и .jar с предпросмотром содержимого, скачивайте моды с Modrinth и GitHub без API-ключей и обновляйтесь в один клик.
               </p>
             </article>
           </div>
@@ -380,7 +380,7 @@
         <div class="footer-right mono">
           <a href="https://github.com/mozrg/Slate" target="_blank" rel="noopener noreferrer">mozrg/Slate</a>
           <span class="muted">·</span>
-          <span class="muted">Design principles: unslop by @heydamir</span>
+          <a href="https://github.com/mozrg/Slate/releases" target="_blank" rel="noopener noreferrer">Releases</a>
         </div>
       </div>
     </footer>

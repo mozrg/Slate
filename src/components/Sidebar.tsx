@@ -1,14 +1,15 @@
 import React, { useState } from "react";
 import {
+  Check,
+  ChevronDown,
   Compass,
   Layers,
+  Plus,
+  Radio,
   Search,
   SlidersHorizontal,
   Terminal,
   User,
-  ChevronDown,
-  Plus,
-  Check,
 } from "lucide-react";
 import type { Instance, NavPage, PublicAccount } from "../types";
 import type { LocaleStrings } from "../i18n";
@@ -28,6 +29,8 @@ interface SidebarProps {
   onSelectAccount: (id: string) => void;
   onOpenPalette: () => void;
   hasRunningInstance: boolean;
+  coopActive: boolean;
+  coopPeers: number;
   unreadErrors: number;
 }
 
@@ -44,6 +47,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectAccount,
   onOpenPalette,
   hasRunningInstance,
+  coopActive,
+  coopPeers,
   unreadErrors,
 }) => {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -69,6 +74,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: "browse",
       label: t.nav.browse,
       icon: Compass,
+    },
+    {
+      id: "coop",
+      label: t.nav.coop,
+      icon: Radio,
+      meta: coopActive ? (
+        <span className="flex items-center gap-1.5 font-mono-num text-[11px] text-[#4cc38a]">
+          <span className="w-2 h-2 rounded-full bg-[#4cc38a]" />
+          {coopPeers > 0 ? coopPeers : ""}
+        </span>
+      ) : undefined,
     },
     {
       id: "accounts",
@@ -204,7 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           style={{
                             backgroundColor: inst.isRunning
                               ? "#4cc38a"
-                              : loaderDotColor(inst.loader),
+                              : inst.accentColor || loaderDotColor(inst.loader),
                           }}
                         />
                       </span>
@@ -241,6 +257,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <PlayerHead
                       username={acc.username}
                       skinUrl={acc.skinUrl}
+                      skinDataUrl={acc.skinDataUrl}
                       size={22}
                     />
                     <span className="text-[13px] text-[#ededed] truncate">
@@ -254,7 +271,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         : t.common.offline}
                     </span>
                     {isCurrent && (
-                      <Check size={14} strokeWidth={1.5} className="text-[#4cc38a]" />
+                      <Check
+                        size={14}
+                        strokeWidth={1.5}
+                        className="text-[#4cc38a]"
+                      />
                     )}
                   </span>
                 </button>
@@ -291,6 +312,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <PlayerHead
                 username={activeAccount.username}
                 skinUrl={activeAccount.skinUrl}
+                skinDataUrl={activeAccount.skinDataUrl}
                 size={30}
               />
             ) : (
@@ -300,7 +322,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
             <div className="min-w-0 text-left">
               <div className="text-[13px] leading-4 font-medium text-[#ededed] truncate">
-                {activeAccount ? activeAccount.username : t.accounts.noAccountTitle}
+                {activeAccount
+                  ? activeAccount.username
+                  : t.accounts.noAccountTitle}
               </div>
               <div className="font-mono-num text-[11px] leading-4 text-[#85858b] truncate">
                 {activeAccount

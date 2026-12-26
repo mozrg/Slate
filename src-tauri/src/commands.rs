@@ -6,10 +6,12 @@ use crate::loaders;
 use crate::models::*;
 use crate::mods;
 use crate::mojang;
+use crate::multiplayer::CoopManager;
+use crate::skins;
 use crate::storage::Storage;
 use crate::updater;
 use reqwest::Client;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use sysinfo::System;
 use tauri::{AppHandle, State};
@@ -18,6 +20,7 @@ pub struct AppState {
     pub storage: Arc<Storage>,
     pub client: Client,
     pub running: RunningMap,
+    pub coop: Arc<CoopManager>,
 }
 
 fn map_err(e: anyhow::Error) -> String {
@@ -57,7 +60,50 @@ pub fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppC
     Ok(state.storage.load_config())
 }
 
-// ── Accounts ─────────────────────────────────────────────────────────────────
+// ── File / Image Pickers ─────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn pick_import_files() -> Vec<String> {
+    tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("Minecraft Content", &["zip", "mrpack", "jar"])
+            .pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn pick_png_file() -> Option<String> {
+    tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("PNG Image", &["png"])
+            .pick_file()
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+pub async fn pick_image_file() -> Option<String> {
+    tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "webp"])
+            .pick_file()
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+// ── Accounts & Skins ─────────────────────────────────────────────────────────
 
 #[tauri::command]
 pub fn list_accounts(state: State<'_, AppState>) -> Vec<PublicAccount> {
@@ -76,7 +122,6 @@ pub fn add_offline_account(
 ) -> Result<PublicAccount, String> {
     let account = auth::create_offline_account(&username).map_err(map_err)?;
     let mut accounts = state.storage.load_accounts();
-    // Avoid exact duplicate offline username
     if let Some(existing) = accounts
         .iter()
         .find(|a| a.kind == AccountKind::Offline && a.username.eq_ignore_ascii_case(&account.username))
@@ -139,41 +184,105 @@ pub async fn login_microsoft_webview(
 }
 
 #[tauri::command]
-pub async fn start_microsoft_login(
+pub async fn set_account_skin_file(
     state: State<'_, AppState>,
-) -> Result<DeviceCodePrompt, String> {
-    let cfg = state.storage.load_config();
-    auth::start_microsoft_device_auth(&state.client, &cfg.microsoft_client_id)
+    account_id: String,
+    file_path: String,
+    model: String,
+) -> Result<PublicAccount, String> {
+    let mut accounts = state.storage.load_accounts();
+    let acc = accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| "Account not found".to_string())?;
+    skins::set_skin_from_file(&state.client, &state.storage, acc, Path::new(&file_path), &model)
         .await
-        .map_err(map_err)
+        .map_err(map_err)?;
+    let out = PublicAccount::from(&*acc);
+    state.storage.save_accounts(&accounts).map_err(map_err)?;
+    Ok(out)
 }
 
 #[tauri::command]
-pub async fn poll_microsoft_login(
+pub async fn set_account_skin_username(
     state: State<'_, AppState>,
-    device_code: String,
-) -> Result<Option<PublicAccount>, String> {
-    let cfg = state.storage.load_config();
-    let res = auth::poll_microsoft_device_auth(&state.client, &cfg.microsoft_client_id, &device_code)
+    account_id: String,
+    target_username: String,
+) -> Result<PublicAccount, String> {
+    let mut accounts = state.storage.load_accounts();
+    let acc = accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| "Account not found".to_string())?;
+    skins::set_skin_from_username(&state.client, &state.storage, acc, &target_username)
         .await
         .map_err(map_err)?;
+    let out = PublicAccount::from(&*acc);
+    state.storage.save_accounts(&accounts).map_err(map_err)?;
+    Ok(out)
+}
 
-    if let Some(account) = res {
-        let mut accounts = state.storage.load_accounts();
-        accounts.retain(|a| !(a.kind == AccountKind::Microsoft && a.uuid == account.uuid));
-        let pub_acc = PublicAccount::from(&account);
-        let id = account.id.clone();
-        accounts.push(account);
-        state.storage.save_accounts(&accounts).map_err(map_err)?;
+#[tauri::command]
+pub fn set_account_skin_model(
+    state: State<'_, AppState>,
+    account_id: String,
+    model: String,
+) -> Result<PublicAccount, String> {
+    let mut accounts = state.storage.load_accounts();
+    let acc = accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| "Account not found".to_string())?;
+    acc.skin_model = if model == "slim" { "slim" } else { "classic" }.to_string();
+    let out = PublicAccount::from(&*acc);
+    state.storage.save_accounts(&accounts).map_err(map_err)?;
+    Ok(out)
+}
 
-        let mut cfg = state.storage.load_config();
-        cfg.active_account_id = Some(id);
-        let _ = state.storage.save_config(&cfg);
+#[tauri::command]
+pub fn set_account_cape_file(
+    state: State<'_, AppState>,
+    account_id: String,
+    file_path: String,
+) -> Result<PublicAccount, String> {
+    let mut accounts = state.storage.load_accounts();
+    let acc = accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| "Account not found".to_string())?;
+    skins::set_cape_from_file(&state.storage, acc, Path::new(&file_path)).map_err(map_err)?;
+    let out = PublicAccount::from(&*acc);
+    state.storage.save_accounts(&accounts).map_err(map_err)?;
+    Ok(out)
+}
 
-        return Ok(Some(pub_acc));
+#[tauri::command]
+pub fn clear_account_cosmetics(
+    state: State<'_, AppState>,
+    account_id: String,
+    clear_skin: bool,
+    clear_cape: bool,
+) -> Result<PublicAccount, String> {
+    let mut accounts = state.storage.load_accounts();
+    let acc = accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| "Account not found".to_string())?;
+    if clear_skin {
+        if let Some(ref p) = acc.skin_path {
+            let _ = std::fs::remove_file(p);
+        }
+        acc.skin_path = None;
     }
-
-    Ok(None)
+    if clear_cape {
+        if let Some(ref p) = acc.cape_path {
+            let _ = std::fs::remove_file(p);
+        }
+        acc.cape_path = None;
+    }
+    let out = PublicAccount::from(&*acc);
+    state.storage.save_accounts(&accounts).map_err(map_err)?;
+    Ok(out)
 }
 
 // ── Instances ────────────────────────────────────────────────────────────────
@@ -212,6 +321,10 @@ pub fn create_instance(
         created_at: chrono::Utc::now().timestamp(),
         last_played: None,
         play_time_secs: 0,
+        accent_color: req.accent_color,
+        icon_path: None,
+        icon_data_url: None,
+        notes: req.notes.unwrap_or_default(),
         mod_count: 0,
         is_running: false,
     };
@@ -236,8 +349,38 @@ pub fn update_instance(
     inst.jvm_args = req.jvm_args;
     inst.window_width = req.window_width;
     inst.window_height = req.window_height;
+    inst.accent_color = req.accent_color.filter(|s| !s.trim().is_empty());
+    inst.notes = req.notes;
     state.storage.save_instance(&inst).map_err(map_err)?;
-    Ok(inst)
+    state.storage.load_instance(&req.id).map_err(map_err)
+}
+
+#[tauri::command]
+pub fn set_instance_icon(
+    state: State<'_, AppState>,
+    instance_id: String,
+    file_path: Option<String>,
+) -> Result<Instance, String> {
+    let mut inst = state.storage.load_instance(&instance_id).map_err(map_err)?;
+    if let Some(src) = file_path {
+        let ext = Path::new(&src)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("png");
+        let dest = state
+            .storage
+            .instance_dir(&instance_id)
+            .join(format!("icon.{}", ext));
+        std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
+        inst.icon_path = Some(dest.to_string_lossy().to_string());
+    } else {
+        if let Some(ref p) = inst.icon_path {
+            let _ = std::fs::remove_file(p);
+        }
+        inst.icon_path = None;
+    }
+    state.storage.save_instance(&inst).map_err(map_err)?;
+    state.storage.load_instance(&instance_id).map_err(map_err)
 }
 
 #[tauri::command]
@@ -280,6 +423,8 @@ pub fn duplicate_instance(
     orig.created_at = chrono::Utc::now().timestamp();
     orig.last_played = None;
     orig.play_time_secs = 0;
+    orig.icon_path = None;
+    orig.icon_data_url = None;
     state.storage.save_instance(&orig).map_err(map_err)?;
 
     let dst_dir = state.storage.instance_dir(&orig.id);
@@ -296,7 +441,7 @@ pub fn duplicate_instance(
     state.storage.load_instance(&orig.id).map_err(map_err)
 }
 
-fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)?.flatten() {
         let path = entry.path();
@@ -337,20 +482,6 @@ pub fn open_folder(state: State<'_, AppState>, target: String) -> Result<(), Str
             .spawn()
             .map_err(|e| e.to_string())?;
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
     Ok(())
 }
 
@@ -372,7 +503,7 @@ pub async fn list_loader_versions(
     loader: ModLoader,
     mc_version: String,
 ) -> Result<Vec<LoaderVersionOption>, String> {
-    loaders::fetch_loader_versions(&state.client, &loader, &mc_version)
+    loaders::fetch_loader_versions(&state.client, &state.storage, &loader, &mc_version)
         .await
         .map_err(map_err)
 }
@@ -448,7 +579,7 @@ pub async fn stop_instance(
         .map_err(map_err)
 }
 
-// ── Mods & Content Hub ───────────────────────────────────────────────────────
+// ── Mods & Content Hub (Modrinth + GitHub — zero API keys!) ──────────────────
 
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
@@ -476,23 +607,18 @@ pub async fn search_mods(
         )
         .await
         .map_err(map_err),
-        ModSource::CurseForge => {
-            let cfg = state.storage.load_config();
-            mods::search_curseforge(
-                &state.client,
-                &cfg.curseforge_api_key,
-                &query,
-                &content_kind,
-                mc_version.as_deref(),
-                loader.as_ref(),
-                &sort,
-                offset,
-                limit,
-            )
-            .await
-            .map_err(map_err)
-        }
-        ModSource::Local => Err("Local search not supported".into()),
+        ModSource::Github => mods::search_github_mods(
+            &state.client,
+            &query,
+            &content_kind,
+            loader.as_ref(),
+            &sort,
+            offset,
+            limit,
+        )
+        .await
+        .map_err(map_err),
+        _ => Err("Source not supported".into()),
     }
 }
 
@@ -513,19 +639,10 @@ pub async fn get_mod_versions(
         )
         .await
         .map_err(map_err),
-        ModSource::CurseForge => {
-            let cfg = state.storage.load_config();
-            mods::get_curseforge_versions(
-                &state.client,
-                &cfg.curseforge_api_key,
-                &project_id,
-                mc_version.as_deref(),
-                loader.as_ref(),
-            )
+        ModSource::Github => mods::get_github_versions(&state.client, &project_id)
             .await
-            .map_err(map_err)
-        }
-        ModSource::Local => Ok(Vec::new()),
+            .map_err(map_err),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -556,24 +673,20 @@ pub async fn install_mod(
         )
         .await
         .map_err(map_err),
-        ModSource::CurseForge => {
-            let cfg = state.storage.load_config();
-            mods::install_curseforge_mod(
-                &state.client,
-                &cfg.curseforge_api_key,
-                &state.storage,
-                &instance_id,
-                &project_id,
-                version_id.as_deref(),
-                content_kind,
-                title_hint,
-                author_hint,
-                icon_hint,
-            )
-            .await
-            .map_err(map_err)
-        }
-        ModSource::Local => Err("Cannot install local source".into()),
+        ModSource::Github => mods::install_github_mod(
+            &state.client,
+            &state.storage,
+            &instance_id,
+            &project_id,
+            version_id.as_deref(),
+            content_kind,
+            title_hint,
+            author_hint,
+            icon_hint,
+        )
+        .await
+        .map_err(map_err),
+        _ => Err("Source not supported".into()),
     }
 }
 
@@ -630,28 +743,26 @@ pub fn delete_installed_content(
         .map_err(map_err)
 }
 
-// ── Drag-and-Drop & Add-by-URL Import ────────────────────────────────────────
+// ── Smart Drag-and-Drop Inspector & Add-by-URL Import ────────────────────────
 
 #[tauri::command]
-pub async fn import_local_files(
+pub async fn inspect_local_files(paths: Vec<String>) -> Result<Vec<InspectedFile>, String> {
+    tokio::task::spawn_blocking(move || import::inspect_local_files(paths))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn execute_import_plan(
     app: AppHandle,
     state: State<'_, AppState>,
-    instance_id: Option<String>,
-    paths: Vec<String>,
-    preferred_kind: Option<ContentKind>,
+    req: ImportExecuteRequest,
 ) -> Result<ImportResult, String> {
     let cfg = state.storage.load_config();
-    import::import_local_files(
-        &app,
-        &state.client,
-        &state.storage,
-        &cfg,
-        instance_id.as_deref(),
-        paths,
-        preferred_kind,
-    )
-    .await
-    .map_err(map_err)
+    import::execute_import_plan(&app, &state.client, &state.storage, &cfg, req)
+        .await
+        .map_err(map_err)
 }
 
 #[tauri::command]
@@ -664,6 +775,7 @@ pub async fn inspect_url_source(
         .map_err(map_err)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn install_from_url(
     app: AppHandle,
@@ -671,7 +783,11 @@ pub async fn install_from_url(
     instance_id: Option<String>,
     url: String,
     asset_url: Option<String>,
-    preferred_kind: Option<ContentKind>,
+    mode: Option<String>,
+    new_instance_name: Option<String>,
+    mc_version: Option<String>,
+    loader: Option<ModLoader>,
+    loader_version: Option<String>,
 ) -> Result<ImportResult, String> {
     let cfg = state.storage.load_config();
     import::install_from_url(
@@ -682,13 +798,62 @@ pub async fn install_from_url(
         instance_id.as_deref(),
         &url,
         asset_url.as_deref(),
-        preferred_kind,
+        mode.as_deref(),
+        new_instance_name,
+        mc_version,
+        loader,
+        loader_version,
     )
     .await
     .map_err(map_err)
 }
 
+// ── Built-in P2P Multiplayer (iroh) ──────────────────────────────────────────
+
+#[tauri::command]
+pub async fn coop_get_status(state: State<'_, AppState>) -> Result<CoopStatus, String> {
+    Ok(state.coop.status().await)
+}
+
+#[tauri::command]
+pub async fn coop_start_host(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    target_port: u16,
+    room_name: String,
+) -> Result<CoopStatus, String> {
+    state
+        .coop
+        .start_host(app, target_port, room_name)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn coop_join_room(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    invite_code: String,
+) -> Result<CoopStatus, String> {
+    state
+        .coop
+        .join_room(app, invite_code)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn coop_stop(app: AppHandle, state: State<'_, AppState>) -> Result<CoopStatus, String> {
+    Ok(state.coop.stop(&app).await)
+}
+
 // ── GitHub Releases Auto-Updater ─────────────────────────────────────────────
+
+#[tauri::command]
+pub fn show_main_window(window: tauri::WebviewWindow) {
+    let _ = window.show();
+    let _ = window.set_focus();
+}
 
 #[tauri::command]
 pub fn get_app_version() -> String {

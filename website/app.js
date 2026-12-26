@@ -7,7 +7,7 @@ const STRINGS = {
     navDownload: "Скачать",
     heroTitle: "Быстрый лаунчер Minecraft на Rust",
     heroSub:
-      "Офлайн-профили и прямой вход Microsoft, изолированные сборки на Fabric, NeoForge, Forge и Quilt, установка модов с Modrinth, CurseForge и GitHub.",
+      "Офлайн-профили со скинами и прямой вход Microsoft, встроенный P2P-мультиплеер без Radmin VPN, умный импорт сборок и каталог Modrinth + GitHub без API-ключей.",
     heroDownload: "Скачать установщик (.exe)",
     heroPortable: "Портативный .exe",
     heroSource: "Исходный код",
@@ -26,15 +26,15 @@ const STRINGS = {
     f1Title: "Многопоточная загрузка с проверкой SHA-1",
     f1Body:
       "Клиент, библиотеки и тысячи игровых ассетов загружаются параллельно до 48 потоков с общим кешем между всеми сборками и атомарной записью файлов.",
-    f2Title: "Офлайн сразу, Microsoft по желанию",
+    f2Title: "Скины в игре, офлайн и Microsoft",
     f2Body:
-      "Мгновенные локальные профили со стандартным UUIDv3 или прямой вход Microsoft во встроенном окне — без сторонних лаунчеров.",
-    f3Title: "Modrinth, CurseForge, GitHub и drag-and-drop",
+      "Мгновенные локальные профили с собственным скином и плащом (PNG или по нику) или прямой вход Microsoft во встроенном окне — без чужих лаунчеров.",
+    f3Title: "Встроенная совместная игра без VPN",
     f3Body:
-      "Ищите моды, шейдеры и модпаки внутри лаунчера, вставляйте ссылки на релизы GitHub или перетаскивайте .jar, .zip и .mrpack прямо в окно.",
-    f4Title: "Все загрузчики, умная Java и автообновления",
+      "Откройте мир для сети и отправьте другу код приглашения на базе iroh P2P — мир сам появится в списке LAN без Hamachi и Radmin VPN.",
+    f4Title: "Умный импорт сборок, Modrinth + GitHub и автообновления",
     f4Body:
-      "Vanilla, Fabric, Quilt, NeoForge и Forge в изолированных папках, автоопределение Java с загрузкой Eclipse Temurin и проверка обновлений через GitHub Releases.",
+      "Перетаскивайте ZIP-сборки, .mrpack и .jar с предпросмотром содержимого, скачивайте моды с Modrinth и GitHub без API-ключей и обновляйтесь в один клик.",
     releasesTitle: "Релизы",
     releasesSub:
       "Сборки публикуются напрямую из репозитория GitHub с автоматической проверкой обновлений внутри лаунчера.",
@@ -51,7 +51,7 @@ const STRINGS = {
     navDownload: "Download",
     heroTitle: "Fast Minecraft launcher built in Rust",
     heroSub:
-      "Offline profiles and direct Microsoft sign-in, isolated Fabric, NeoForge, Forge and Quilt instances, plus Modrinth, CurseForge and GitHub imports.",
+      "Offline profiles with custom skins and direct Microsoft sign-in, built-in P2P co-op without Hamachi or Radmin VPN, smart modpack import, and key-free Modrinth + GitHub browsing.",
     heroDownload: "Download installer (.exe)",
     heroPortable: "Portable .exe",
     heroSource: "Source code",
@@ -70,15 +70,15 @@ const STRINGS = {
     f1Title: "Multi-threaded downloads with SHA-1 verification",
     f1Body:
       "Game client, Maven libraries and assets download concurrently up to 48 streams with a shared cache across all instances.",
-    f2Title: "Offline immediately, Microsoft when needed",
+    f2Title: "In-game skins, offline & Microsoft",
     f2Body:
-      "Create offline profiles with standard UUIDv3 in a second, or sign in through a native Microsoft window with no third-party launcher IDs.",
-    f3Title: "Modrinth, CurseForge, GitHub and drag-and-drop",
+      "Create offline profiles with custom PNG skins and capes (applied automatically in-game) or sign in directly through Microsoft without third-party launcher IDs.",
+    f3Title: "Built-in P2P multiplayer without VPN",
     f3Body:
-      "Browse mods, shaders and modpacks in-app, paste GitHub release links, or drop .jar, .zip and .mrpack files straight into Slate.",
-    f4Title: "All loaders, smart Java and auto-updates",
+      "Open a world to LAN and share a one-time iroh P2P invite code — friends see the world automatically in Multiplayer without Hamachi or Radmin VPN.",
+    f4Title: "Smart modpack import, key-free catalog & auto-updates",
     f4Body:
-      "Vanilla, Fabric, Quilt, NeoForge and Forge in isolated directories, automatic Java detection with Temurin downloads, and GitHub release updates.",
+      "Drop ZIP modpacks, .mrpack or .jar files with full archive inspection, browse Modrinth and GitHub without API keys, and update in one click.",
     releasesTitle: "Releases",
     releasesSub:
       "Installers are built directly from GitHub and checked automatically inside the launcher.",

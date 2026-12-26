@@ -5,9 +5,11 @@ import {
   Link2,
   Play,
   Plus,
+  Radio,
   Search,
   SlidersHorizontal,
   Terminal,
+  Upload,
   User,
 } from "lucide-react";
 import type { Instance, NavPage } from "../types";
@@ -23,6 +25,7 @@ interface CommandPaletteProps {
   onLaunchInstance: (inst: Instance) => void;
   onCreateInstance: () => void;
   onOpenUrlImport: () => void;
+  onImportFile: () => void;
 }
 
 interface PaletteEntry {
@@ -44,6 +47,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onLaunchInstance,
   onCreateInstance,
   onOpenUrlImport,
+  onImportFile,
 }) => {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -61,6 +65,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
+        id: "act-import-file",
+        group: t.palette.groupActions,
+        label: t.instances.importFile,
+        icon: Upload,
+        run: () => {
+          onClose();
+          onImportFile();
+        },
+      },
+      {
         id: "act-url",
         group: t.palette.groupActions,
         label: t.import.urlTitle,
@@ -75,7 +89,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t.palette.groupInstances,
         label: inst.name,
         meta: `${inst.mcVersion} · ${loaderDisplayName(inst.loader)}`,
-        dotColor: loaderDotColor(inst.loader),
+        dotColor: inst.accentColor || loaderDotColor(inst.loader),
         run: () => {
           onSelectInstance(inst.id);
           onNavigate("instances");
@@ -111,6 +125,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: Compass,
         run: () => {
           onNavigate("browse");
+          onClose();
+        },
+      },
+      {
+        id: "nav-coop",
+        group: t.palette.groupNavigation,
+        label: t.nav.coop,
+        icon: Radio,
+        run: () => {
+          onNavigate("coop");
           onClose();
         },
       },
@@ -184,6 +208,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
         className="w-full max-w-[520px] rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.14)] overflow-hidden shadow-[0_16px_48px_rgba(0,0,0,0.55)] animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >

@@ -560,6 +560,10 @@ pub async fn install_modrinth_modpack(
         created_at: chrono::Utc::now().timestamp(),
         last_played: None,
         play_time_secs: 0,
+        accent_color: None,
+        icon_path: None,
+        icon_data_url: None,
+        notes: String::new(),
         mod_count: 0,
         is_running: false,
     };
@@ -639,471 +643,237 @@ pub async fn install_modrinth_modpack(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CurseForge API v1
+// GitHub Public Minecraft Mod / Modpack Search (zero API key required!)
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[derive(Deserialize)]
-struct CfSearchResp {
-    data: Vec<CfMod>,
-    pagination: CfPagination,
-}
-
-#[derive(Deserialize)]
-struct CfPagination {
-    #[serde(rename = "totalCount")]
+struct GhRepoSearchResp {
     total_count: u64,
-    index: u32,
-    #[serde(rename = "pageSize")]
-    page_size: u32,
+    items: Vec<GhRepoItem>,
 }
 
 #[derive(Deserialize)]
-struct CfMod {
-    id: u64,
-    slug: String,
+struct GhRepoItem {
+    full_name: String,
     name: String,
-    summary: String,
-    #[serde(rename = "downloadCount")]
+    description: Option<String>,
+    html_url: String,
+    stargazers_count: u64,
+    pushed_at: Option<String>,
+    owner: GhOwner,
+    #[serde(default)]
+    topics: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct GhOwner {
+    login: String,
+    avatar_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GhReleaseListItem {
+    tag_name: String,
+    published_at: Option<String>,
+    #[serde(default)]
+    assets: Vec<GhReleaseAssetItem>,
+}
+
+#[derive(Deserialize)]
+struct GhReleaseAssetItem {
+    name: String,
+    browser_download_url: String,
+    size: u64,
+    #[serde(default)]
     download_count: u64,
-    #[serde(rename = "dateModified")]
-    date_modified: String,
-    #[serde(default)]
-    authors: Vec<CfAuthor>,
-    logo: Option<CfLogo>,
-    #[serde(default)]
-    categories: Vec<CfCategory>,
-    links: Option<CfLinks>,
-    #[serde(default)]
-    screenshots: Vec<CfScreenshot>,
-}
-
-#[derive(Deserialize)]
-struct CfAuthor {
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct CfLogo {
-    url: Option<String>,
-    #[serde(rename = "thumbnailUrl")]
-    thumbnail_url: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct CfCategory {
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct CfLinks {
-    #[serde(rename = "websiteUrl")]
-    website_url: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct CfScreenshot {
-    url: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct CfFilesResp {
-    data: Vec<CfFile>,
-}
-
-#[derive(Deserialize)]
-struct CfSingleFileResp {
-    data: CfFile,
-}
-
-#[derive(Deserialize)]
-struct CfFile {
-    id: u64,
-    #[serde(rename = "displayName")]
-    display_name: String,
-    #[serde(rename = "fileName")]
-    file_name: String,
-    #[serde(rename = "fileLength")]
-    file_length: u64,
-    #[serde(rename = "downloadUrl")]
-    download_url: Option<String>,
-    #[serde(rename = "fileDate")]
-    file_date: String,
-    #[serde(rename = "downloadCount")]
-    download_count: u64,
-    #[serde(rename = "releaseType")]
-    release_type: u32,
-    #[serde(default, rename = "gameVersions")]
-    game_versions: Vec<String>,
-    #[serde(default)]
-    hashes: Vec<CfHash>,
-    #[serde(default)]
-    dependencies: Vec<CfDep>,
-}
-
-#[derive(Deserialize)]
-struct CfHash {
-    value: String,
-    algo: u32, // 1 = sha1, 2 = md5
-}
-
-#[derive(Deserialize)]
-struct CfDep {
-    #[serde(rename = "modId")]
-    mod_id: u64,
-    #[serde(rename = "relationType")]
-    relation_type: u32, // 3 = RequiredDependency
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn search_curseforge(
+pub async fn search_github_mods(
     client: &Client,
-    api_key: &str,
     query: &str,
     content_kind: &ContentKind,
-    mc_version: Option<&str>,
     loader: Option<&ModLoader>,
     sort: &str,
     offset: u32,
     limit: u32,
 ) -> Result<ModSearchResponse> {
-    let key = api_key.trim();
-    if key.is_empty() {
-        return Err(anyhow!("CURSEFORGE_KEY_REQUIRED"));
-    }
-
-    let sort_field = match sort {
-        "downloads" => 6,
-        "updated" => 3,
-        "newest" => 11,
-        _ => 2, // Popularity
+    let kind_kw = match content_kind {
+        ContentKind::Modpack => "minecraft modpack",
+        ContentKind::Shader => "minecraft shader",
+        ContentKind::Resourcepack => "minecraft resourcepack",
+        ContentKind::Mod => "minecraft mod",
     };
-
-    let mut url = format!(
-        "https://api.curseforge.com/v1/mods/search?gameId=432&classId={}&sortField={}&sortOrder=desc&index={}&pageSize={}",
-        content_kind.curseforge_class_id(),
-        sort_field,
-        offset,
-        limit.clamp(1, 50)
+    let loader_kw = match loader {
+        Some(l) if *l != ModLoader::Vanilla && *content_kind == ContentKind::Mod => {
+            format!(" {}", l.as_str())
+        }
+        _ => String::new(),
+    };
+    let q = if query.trim().is_empty() {
+        format!("{}{}", kind_kw, loader_kw)
+    } else {
+        format!("{} {}{}", query.trim(), kind_kw, loader_kw)
+    };
+    let gh_sort = match sort {
+        "updated" => "updated",
+        "newest" => "updated",
+        _ => "stars",
+    };
+    let page = (offset / limit.max(1)) + 1;
+    let url = format!(
+        "https://api.github.com/search/repositories?q={}&sort={}&order=desc&per_page={}&page={}",
+        urlencoding::encode(&q),
+        gh_sort,
+        limit.clamp(1, 30),
+        page
     );
 
-    if !query.trim().is_empty() {
-        url.push_str(&format!("&searchFilter={}", urlencoding::encode(query)));
-    }
-    if let Some(ver) = mc_version {
-        if !ver.trim().is_empty() {
-            url.push_str(&format!("&gameVersion={}", urlencoding::encode(ver)));
-        }
-    }
-    if *content_kind == ContentKind::Mod {
-        if let Some(ldr) = loader {
-            if let Some(lid) = ldr.curseforge_loader_id() {
-                url.push_str(&format!("&modLoaderType={}", lid));
-            }
-        }
-    }
-
-    let resp = client
+    let resp: GhRepoSearchResp = client
         .get(&url)
-        .header("x-api-key", key)
-        .header("Accept", "application/json")
-        .send()
-        .await?;
-
-    if resp.status().as_u16() == 403 {
-        return Err(anyhow!("Invalid CurseForge API key (HTTP 403)"));
-    }
-
-    let parsed: CfSearchResp = resp.error_for_status()?.json().await?;
-    let items = parsed
-        .data
-        .into_iter()
-        .map(|m| ModSearchItem {
-            id: m.id.to_string(),
-            slug: m.slug.clone(),
-            title: m.name,
-            description: m.summary,
-            author: m
-                .authors
-                .first()
-                .map(|a| a.name.clone())
-                .unwrap_or_else(|| "Unknown".into()),
-            icon_url: m
-                .logo
-                .and_then(|l| l.thumbnail_url.or(l.url)),
-            downloads: m.download_count,
-            updated_at: m.date_modified,
-            categories: m.categories.into_iter().map(|c| c.name).take(4).collect(),
-            source: ModSource::CurseForge,
-            content_kind: content_kind.clone(),
-            website_url: m
-                .links
-                .and_then(|l| l.website_url)
-                .unwrap_or_else(|| format!("https://www.curseforge.com/minecraft/mc-mods/{}", m.slug)),
-            gallery: m.screenshots.into_iter().filter_map(|s| s.url).take(6).collect(),
-        })
-        .collect();
-
-    Ok(ModSearchResponse {
-        items,
-        total_hits: parsed.pagination.total_count,
-        offset: parsed.pagination.index,
-        limit: parsed.pagination.page_size,
-    })
-}
-
-pub async fn get_curseforge_versions(
-    client: &Client,
-    api_key: &str,
-    mod_id: &str,
-    mc_version: Option<&str>,
-    loader: Option<&ModLoader>,
-) -> Result<Vec<ModVersionFile>> {
-    let key = api_key.trim();
-    if key.is_empty() {
-        return Err(anyhow!("CURSEFORGE_KEY_REQUIRED"));
-    }
-
-    let mut url = format!(
-        "https://api.curseforge.com/v1/mods/{}/files?pageSize=25",
-        urlencoding::encode(mod_id)
-    );
-    if let Some(ver) = mc_version {
-        if !ver.trim().is_empty() {
-            url.push_str(&format!("&gameVersion={}", urlencoding::encode(ver)));
-        }
-    }
-    if let Some(ldr) = loader {
-        if let Some(lid) = ldr.curseforge_loader_id() {
-            url.push_str(&format!("&modLoaderType={}", lid));
-        }
-    }
-
-    let parsed: CfFilesResp = client
-        .get(&url)
-        .header("x-api-key", key)
-        .header("Accept", "application/json")
+        .header("Accept", "application/vnd.github+json")
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
 
-    Ok(parsed
-        .data
+    let items = resp
+        .items
         .into_iter()
-        .map(|f| {
-            let dl_url = f.download_url.or_else(|| {
-                Some(format!(
-                    "https://edge.forgecdn.net/files/{}/{}/{}",
-                    f.id / 1000,
-                    f.id % 1000,
-                    urlencoding::encode(&f.file_name)
-                ))
-            });
-            let sha1 = f.hashes.into_iter().find(|h| h.algo == 1).map(|h| h.value);
-            let deps = f
-                .dependencies
-                .into_iter()
-                .filter(|d| d.relation_type == 3)
-                .map(|d| d.mod_id.to_string())
-                .collect();
-            let vtype = match f.release_type {
-                1 => "release",
-                2 => "beta",
-                _ => "alpha",
-            };
-            ModVersionFile {
-                id: f.id.to_string(),
-                version_number: f.display_name.clone(),
-                name: f.display_name,
-                game_versions: f.game_versions,
-                loaders: Vec::new(),
-                file_name: f.file_name,
-                file_size: f.file_length,
-                download_url: dl_url,
-                sha1,
-                published_at: f.file_date,
-                downloads: f.download_count,
-                version_type: vtype.to_string(),
-                required_dependencies: deps,
-            }
+        .map(|r| ModSearchItem {
+            id: r.full_name.clone(),
+            slug: r.name.clone(),
+            title: r.name,
+            description: r.description.unwrap_or_default(),
+            author: r.owner.login,
+            icon_url: r.owner.avatar_url,
+            downloads: r.stargazers_count,
+            updated_at: r.pushed_at.unwrap_or_default(),
+            categories: r.topics.into_iter().take(4).collect(),
+            source: ModSource::Github,
+            content_kind: content_kind.clone(),
+            website_url: r.html_url,
+            gallery: Vec::new(),
         })
-        .collect())
+        .collect();
+
+    Ok(ModSearchResponse {
+        items,
+        total_hits: resp.total_count.min(1000),
+        offset,
+        limit,
+    })
+}
+
+pub async fn get_github_versions(
+    client: &Client,
+    repo_full_name: &str,
+) -> Result<Vec<ModVersionFile>> {
+    let url = format!(
+        "https://api.github.com/repos/{}/releases?per_page=15",
+        repo_full_name
+    );
+    let releases: Vec<GhReleaseListItem> = client
+        .get(&url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let mut out = Vec::new();
+    for rel in releases {
+        for asset in rel.assets {
+            let l = asset.name.to_lowercase();
+            if !(l.ends_with(".jar") || l.ends_with(".mrpack") || l.ends_with(".zip")) {
+                continue;
+            }
+            if l.contains("-sources") || l.contains("-javadoc") || l.contains("-dev.") {
+                continue;
+            }
+            out.push(ModVersionFile {
+                id: asset.browser_download_url.clone(),
+                version_number: rel.tag_name.clone(),
+                name: asset.name.clone(),
+                game_versions: Vec::new(),
+                loaders: Vec::new(),
+                file_name: asset.name,
+                file_size: asset.size,
+                download_url: Some(asset.browser_download_url),
+                sha1: None,
+                published_at: rel.published_at.clone().unwrap_or_default(),
+                downloads: asset.download_count,
+                version_type: "release".to_string(),
+                required_dependencies: Vec::new(),
+            });
+        }
+    }
+    Ok(out)
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn install_curseforge_mod(
+pub async fn install_github_mod(
     client: &Client,
-    api_key: &str,
     storage: &Storage,
     instance_id: &str,
-    mod_id: &str,
-    file_id: Option<&str>,
+    repo_full_name: &str,
+    asset_download_url: Option<&str>,
     content_kind: ContentKind,
     title_hint: Option<String>,
     author_hint: Option<String>,
     icon_hint: Option<String>,
 ) -> Result<ModInstallResult> {
-    let key = api_key.trim();
-    if key.is_empty() {
-        return Err(anyhow!("CURSEFORGE_KEY_REQUIRED"));
-    }
+    let chosen_url = if let Some(u) = asset_download_url {
+        u.to_string()
+    } else {
+        let versions = get_github_versions(client, repo_full_name).await?;
+        versions
+            .first()
+            .and_then(|v| v.download_url.clone())
+            .ok_or_else(|| anyhow!("No downloadable .jar/.zip release asset in {}", repo_full_name))?
+    };
 
-    let instance = storage.load_instance(instance_id)?;
+    let raw_name = chosen_url
+        .split('?')
+        .next()
+        .unwrap_or(&chosen_url)
+        .rsplit('/')
+        .next()
+        .unwrap_or("github-mod.jar");
+    let file_name = urlencoding::decode(raw_name)
+        .map(|s| s.into_owned())
+        .unwrap_or_else(|_| raw_name.to_string());
+
     let target_dir = storage
         .instance_dir(instance_id)
         .join(content_kind.folder_name());
     std::fs::create_dir_all(&target_dir)?;
+    let dest = target_dir.join(&file_name);
+    download_single_file(client, &chosen_url, &dest, None, None).await?;
 
     let mut meta_store = storage.load_mods_meta(instance_id);
-    let mut installed_files = Vec::new();
-    let mut visited: HashSet<String> = HashSet::new();
-
-    for item in meta_store.items.values() {
-        if item.source == ModSource::CurseForge {
-            if let Some(ref pid) = item.project_id {
-                visited.insert(pid.clone());
-            }
-        }
-    }
-
-    let root_file: CfFile = if let Some(fid) = file_id {
-        let resp: CfSingleFileResp = client
-            .get(format!(
-                "https://api.curseforge.com/v1/mods/{}/files/{}",
-                mod_id, fid
-            ))
-            .header("x-api-key", key)
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        resp.data
-    } else {
-        let versions = get_curseforge_versions(
-            client,
-            key,
-            mod_id,
-            Some(&instance.mc_version),
-            if content_kind == ContentKind::Mod {
-                Some(&instance.loader)
-            } else {
-                None
-            },
-        )
-        .await?;
-        let first = versions.first().ok_or_else(|| {
-            anyhow!(
-                "No compatible CurseForge file for {} ({})",
-                instance.mc_version,
-                instance.loader.as_str()
-            )
-        })?;
-        let resp: CfSingleFileResp = client
-            .get(format!(
-                "https://api.curseforge.com/v1/mods/{}/files/{}",
-                mod_id, first.id
-            ))
-            .header("x-api-key", key)
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        resp.data
-    };
-
-    let mut queue: Vec<(String, CfFile, Option<String>, Option<String>, Option<String>)> = vec![(
-        mod_id.to_string(),
-        root_file,
-        title_hint,
-        author_hint,
-        icon_hint,
-    )];
-    let mut deps_installed = 0usize;
-
-    while let Some((mid, f, t_hint, a_hint, i_hint)) = queue.pop() {
-        let is_root = installed_files.is_empty();
-        if !is_root && visited.contains(&mid) {
-            continue;
-        }
-        visited.insert(mid.clone());
-
-        let url = f.download_url.clone().unwrap_or_else(|| {
-            format!(
-                "https://edge.forgecdn.net/files/{}/{}/{}",
-                f.id / 1000,
-                f.id % 1000,
-                urlencoding::encode(&f.file_name)
-            )
-        });
-        let sha1 = f.hashes.iter().find(|h| h.algo == 1).map(|h| h.value.as_str());
-        let dest = target_dir.join(&f.file_name);
-        download_single_file(client, &url, &dest, sha1, None).await?;
-
-        meta_store.items.insert(
-            f.file_name.clone(),
-            InstalledModMeta {
-                file_name: f.file_name.clone(),
-                project_id: Some(mid),
-                version_id: Some(f.id.to_string()),
-                name: t_hint.unwrap_or_else(|| f.display_name.clone()),
-                version: f.display_name.clone(),
-                author: a_hint,
-                icon_url: i_hint,
-                source: ModSource::CurseForge,
-                content_kind: content_kind.clone(),
-                installed_at: chrono::Utc::now().timestamp(),
-            },
-        );
-        installed_files.push(f.file_name.clone());
-        if !is_root {
-            deps_installed += 1;
-        }
-
-        if content_kind == ContentKind::Mod {
-            for dep in f.dependencies {
-                if dep.relation_type != 3 {
-                    continue;
-                }
-                let dep_id = dep.mod_id.to_string();
-                if visited.contains(&dep_id) {
-                    continue;
-                }
-                if let Ok(vers) = get_curseforge_versions(
-                    client,
-                    key,
-                    &dep_id,
-                    Some(&instance.mc_version),
-                    Some(&instance.loader),
-                )
-                .await
-                {
-                    if let Some(first) = vers.first() {
-                        if let Ok(resp) = client
-                            .get(format!(
-                                "https://api.curseforge.com/v1/mods/{}/files/{}",
-                                dep_id, first.id
-                            ))
-                            .header("x-api-key", key)
-                            .send()
-                            .await
-                        {
-                            if let Ok(single) = resp.json::<CfSingleFileResp>().await {
-                                queue.push((dep_id, single.data, None, None, None));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
+    meta_store.items.insert(
+        file_name.clone(),
+        InstalledModMeta {
+            file_name: file_name.clone(),
+            project_id: Some(repo_full_name.to_string()),
+            version_id: Some(chosen_url),
+            name: title_hint.unwrap_or_else(|| file_name.clone()),
+            version: "github".to_string(),
+            author: author_hint,
+            icon_url: icon_hint,
+            source: ModSource::Github,
+            content_kind,
+            installed_at: chrono::Utc::now().timestamp(),
+        },
+    );
     storage.save_mods_meta(instance_id, &meta_store)?;
+
     Ok(ModInstallResult {
-        installed_files,
-        dependencies_installed: deps_installed,
+        installed_files: vec![file_name],
+        dependencies_installed: 0,
     })
 }
 

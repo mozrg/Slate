@@ -1,4 +1,4 @@
-use crate::models::{Account, AccountKind, DeviceCodePrompt};
+use crate::models::{Account, AccountKind};
 use anyhow::{anyhow, Result};
 use md5::{Digest, Md5};
 use reqwest::Client;
@@ -55,6 +55,9 @@ pub fn create_offline_account(username: &str) -> Result<Account> {
         refresh_token: None,
         expires_at: None,
         skin_url: None,
+        skin_path: None,
+        skin_model: "classic".to_string(),
+        cape_path: None,
         created_at: chrono::Utc::now().timestamp(),
     })
 }
@@ -164,54 +167,6 @@ pub async fn login_microsoft_webview(app: &AppHandle, client: &Client) -> Result
 }
 
 #[derive(Deserialize)]
-struct DeviceCodeResponse {
-    device_code: String,
-    user_code: String,
-    verification_uri: String,
-    expires_in: u64,
-    interval: Option<u64>,
-    message: Option<String>,
-}
-
-/// Optional custom Azure App Registration Device Code flow (only used if user configured
-/// their own Azure Client ID in Settings).
-pub async fn start_microsoft_device_auth(
-    client: &Client,
-    client_id: &str,
-) -> Result<DeviceCodePrompt> {
-    let cid = client_id.trim();
-    if cid.is_empty() {
-        return Err(anyhow!(
-            "Configure your own Microsoft Azure Client ID in Settings to use Device Code login"
-        ));
-    }
-
-    let resp = client
-        .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode")
-        .form(&[
-            ("client_id", cid),
-            ("scope", "XboxLive.signin offline_access"),
-        ])
-        .send()
-        .await?;
-
-    if !resp.status().is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        return Err(anyhow!("Microsoft device auth failed: {}", body));
-    }
-
-    let parsed: DeviceCodeResponse = resp.json().await?;
-    Ok(DeviceCodePrompt {
-        device_code: parsed.device_code,
-        user_code: parsed.user_code,
-        verification_uri: parsed.verification_uri,
-        expires_in: parsed.expires_in,
-        interval: parsed.interval.unwrap_or(5),
-        message: parsed.message.unwrap_or_default(),
-    })
-}
-
-#[derive(Deserialize)]
 struct MsaTokenResponse {
     access_token: Option<String>,
     refresh_token: Option<String>,
@@ -255,41 +210,6 @@ struct McProfileResponse {
 struct McSkin {
     url: String,
     state: Option<String>,
-}
-
-pub async fn poll_microsoft_device_auth(
-    client: &Client,
-    client_id: &str,
-    device_code: &str,
-) -> Result<Option<Account>> {
-    let resp = client
-        .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
-        .form(&[
-            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-            ("client_id", client_id.trim()),
-            ("device_code", device_code),
-        ])
-        .send()
-        .await?;
-
-    let token: MsaTokenResponse = resp.json().await?;
-    if let Some(ref err) = token.error {
-        if err == "authorization_pending" || err == "slow_down" {
-            return Ok(None);
-        }
-        return Err(anyhow!(
-            "{}: {}",
-            err,
-            token.error_description.unwrap_or_default()
-        ));
-    }
-
-    let msa_access = token
-        .access_token
-        .ok_or_else(|| anyhow!("Missing access_token in Microsoft response"))?;
-    let account =
-        exchange_msa_to_minecraft(client, &msa_access, token.refresh_token, false).await?;
-    Ok(Some(account))
 }
 
 pub async fn refresh_microsoft_account(
@@ -499,6 +419,9 @@ async fn exchange_msa_to_minecraft(
         refresh_token,
         expires_at: Some(chrono::Utc::now().timestamp() + mc_login.expires_in),
         skin_url,
+        skin_path: None,
+        skin_model: "classic".to_string(),
+        cape_path: None,
         created_at: chrono::Utc::now().timestamp(),
     })
 }

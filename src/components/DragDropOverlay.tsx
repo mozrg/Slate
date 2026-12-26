@@ -44,9 +44,9 @@ export const DragDropOverlay: React.FC<DragDropOverlayProps> = ({
             <span>mods</span>
           </div>
           <div className="p-2.5 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.06)] flex flex-col items-center gap-1.5">
-            <FileArchive size={15} strokeWidth={1.5} className="text-[#a1a1a6]" />
+            <FileArchive size={15} strokeWidth={1.5} className="text-[#4cc38a]" />
             <span className="text-[#ededed]">.zip</span>
-            <span>packs / shaders</span>
+            <span>modpacks / packs</span>
           </div>
           <div className="p-2.5 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.06)] flex flex-col items-center gap-1.5">
             <Layers size={15} strokeWidth={1.5} className="text-[#4cc38a]" />

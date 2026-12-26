@@ -6,6 +6,7 @@ export interface LocaleStrings {
     workspace: string;
     instances: string;
     browse: string;
+    coop: string;
     accounts: string;
     console: string;
     settings: string;
@@ -81,12 +82,20 @@ export interface LocaleStrings {
     contentPacks: string;
     contentShaders: string;
     modFilesDir: string;
+    accentColorLabel: string;
+    iconLabel: string;
+    chooseIcon: string;
+    resetIcon: string;
+    notesLabel: string;
+    notesPlaceholder: string;
+    importFile: string;
   };
   browse: {
     title: string;
     targetInstance: string;
     noTargetInstance: string;
     sourceModrinth: string;
+    sourceGithub: string;
     sourceCurseForge: string;
     kindMod: string;
     kindResourcepack: string;
@@ -125,6 +134,50 @@ export interface LocaleStrings {
     waitingApproval: string;
     savedAccounts: string;
     uuidLabel: string;
+    skinSection: string;
+    skinAppliedHint: string;
+    uploadSkinPng: string;
+    fetchByNick: string;
+    nickSkinPlaceholder: string;
+    applyNickSkin: string;
+    modelLabel: string;
+    modelClassic: string;
+    modelSlim: string;
+    capeLabel: string;
+    uploadCapePng: string;
+    resetSkin: string;
+    frontView: string;
+    backView: string;
+  };
+  coop: {
+    title: string;
+    subtitle: string;
+    hostTitle: string;
+    hostHint: string;
+    joinTitle: string;
+    joinHint: string;
+    portLabel: string;
+    roomNameLabel: string;
+    roomNamePlaceholder: string;
+    startHost: string;
+    stopSession: string;
+    inviteCodeLabel: string;
+    invitePlaceholder: string;
+    connect: string;
+    connecting: string;
+    detectedLan: string;
+    usePort: string;
+    activeHost: string;
+    activeGuest: string;
+    directAddress: string;
+    lanBroadcastActive: string;
+    peersLabel: string;
+    streamsLabel: string;
+    trafficLabel: string;
+    offlineTip: string;
+    howItWorks1: string;
+    howItWorks2: string;
+    howItWorks3: string;
   };
   console: {
     title: string;
@@ -183,6 +236,17 @@ export interface LocaleStrings {
     dropModpackOnly: string;
     importedNotice: string;
     dropHintInline: string;
+    reviewTitle: string;
+    modeNewInstance: string;
+    modeIntoInstance: string;
+    detectedModpack: string;
+    detectedMods: string;
+    detectedShader: string;
+    detectedResourcepack: string;
+    contentsPreview: string;
+    configsShort: string;
+    confirmImport: string;
+    chooseFiles: string;
   };
   updater: {
     sectionTitle: string;
@@ -204,6 +268,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       workspace: "Разделы",
       instances: "Сборки",
       browse: "Каталог модов",
+      coop: "Совместная игра",
       accounts: "Аккаунты",
       console: "Консоль",
       settings: "Настройки",
@@ -279,12 +344,20 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       contentPacks: "Ресурспаки",
       contentShaders: "Шейдеры",
       modFilesDir: "Папка модов",
+      accentColorLabel: "Цвет акцента",
+      iconLabel: "Иконка сборки",
+      chooseIcon: "Выбрать изображение",
+      resetIcon: "Сбросить",
+      notesLabel: "Заметка",
+      notesPlaceholder: "Короткое описание сборки",
+      importFile: "Импорт файла",
     },
     browse: {
       title: "Каталог модов",
       targetInstance: "Сборка",
       noTargetInstance: "Создайте сборку для установки",
       sourceModrinth: "Modrinth",
+      sourceGithub: "GitHub",
       sourceCurseForge: "CurseForge",
       kindMod: "Моды",
       kindResourcepack: "Ресурспаки",
@@ -323,6 +396,50 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       waitingApproval: "Ожидание подтверждения в браузере",
       savedAccounts: "Сохранённые профили",
       uuidLabel: "UUID",
+      skinSection: "Скин и плащ",
+      skinAppliedHint: "Применяется в игре автоматически через встроенный локальный сервер скинов или профиль Microsoft.",
+      uploadSkinPng: "Загрузить PNG скина",
+      fetchByNick: "Взять скин по нику Minecraft",
+      nickSkinPlaceholder: "Например: Notch",
+      applyNickSkin: "Применить",
+      modelLabel: "Модель рук",
+      modelClassic: "Classic (Steve)",
+      modelSlim: "Slim (Alex)",
+      capeLabel: "Плащ",
+      uploadCapePng: "Загрузить плащ PNG",
+      resetSkin: "Сбросить",
+      frontView: "Спереди",
+      backView: "Сзади",
+    },
+    coop: {
+      title: "Совместная игра",
+      subtitle: "Прямое шифрованное P2P-подключение через iroh без Hamachi, Radmin VPN и проброса портов",
+      hostTitle: "Создать комнату",
+      hostHint: "Откройте мир для сети в Minecraft или укажите порт локального сервера — Slate сгенерирует код приглашения.",
+      joinTitle: "Подключиться к другу",
+      joinHint: "Вставьте код приглашения от хоста — мир автоматически появится в списке сетевых LAN-миров Minecraft.",
+      portLabel: "Локальный порт Minecraft",
+      roomNameLabel: "Название комнаты",
+      roomNamePlaceholder: "Наш мир 1.20.1",
+      startHost: "Открыть доступ друзьям",
+      stopSession: "Остановить сессию",
+      inviteCodeLabel: "Код приглашения",
+      invitePlaceholder: "Вставьте код SLATE-...",
+      connect: "Подключиться",
+      connecting: "Подключение",
+      detectedLan: "Обнаружен открытый LAN-мир на порту",
+      usePort: "Подставить",
+      activeHost: "Комната открыта",
+      activeGuest: "Подключено к комнате",
+      directAddress: "Адрес прямого подключения",
+      lanBroadcastActive: "LAN-объявление активно — мир виден в разделе «Сетевая игра»",
+      peersLabel: "Участники",
+      streamsLabel: "Потоки",
+      trafficLabel: "Трафик",
+      offlineTip: "Для совместной игры с офлайн-аккаунтами установите хосту мод LAN Server Properties (online-mode=false).",
+      howItWorks1: "1. Войдите в одиночный мир и нажмите «Открыть для сети»",
+      howItWorks2: "2. Порт определится сам — нажмите «Открыть доступ друзьям»",
+      howItWorks3: "3. Отправьте код другу — ему не нужен VPN или Hamachi",
     },
     console: {
       title: "Консоль",
@@ -381,6 +498,17 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       dropModpackOnly: "Перетащите .mrpack для создания новой сборки",
       importedNotice: "Добавлено файлов",
       dropHintInline: "Перетащите .jar, .zip или .mrpack в окно",
+      reviewTitle: "Импорт файлов и сборок",
+      modeNewInstance: "Создать сборку",
+      modeIntoInstance: "В существующую сборку",
+      detectedModpack: "Сборка",
+      detectedMods: "Моды",
+      detectedShader: "Шейдерпак",
+      detectedResourcepack: "Ресурспак",
+      contentsPreview: "Содержимое архива",
+      configsShort: "конфигов",
+      confirmImport: "Импортировать",
+      chooseFiles: "Выбрать файлы",
     },
     updater: {
       sectionTitle: "Обновления Slate",
@@ -401,6 +529,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       workspace: "Workspace",
       instances: "Instances",
       browse: "Browse mods",
+      coop: "Multiplayer",
       accounts: "Accounts",
       console: "Console",
       settings: "Settings",
@@ -476,12 +605,20 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       contentPacks: "Resource packs",
       contentShaders: "Shaders",
       modFilesDir: "Mods folder",
+      accentColorLabel: "Accent color",
+      iconLabel: "Instance icon",
+      chooseIcon: "Choose image",
+      resetIcon: "Reset",
+      notesLabel: "Notes",
+      notesPlaceholder: "Short description for this profile",
+      importFile: "Import file",
     },
     browse: {
       title: "Browse mods",
       targetInstance: "Instance",
       noTargetInstance: "Create an instance first",
       sourceModrinth: "Modrinth",
+      sourceGithub: "GitHub",
       sourceCurseForge: "CurseForge",
       kindMod: "Mods",
       kindResourcepack: "Resource packs",
@@ -520,6 +657,50 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       waitingApproval: "Waiting for browser approval",
       savedAccounts: "Saved profiles",
       uuidLabel: "UUID",
+      skinSection: "Skin & cape",
+      skinAppliedHint: "Applied in-game automatically via Slate's local skin server or your Microsoft profile.",
+      uploadSkinPng: "Upload skin PNG",
+      fetchByNick: "Fetch skin by Minecraft username",
+      nickSkinPlaceholder: "e.g. Notch",
+      applyNickSkin: "Apply",
+      modelLabel: "Arm model",
+      modelClassic: "Classic (Steve)",
+      modelSlim: "Slim (Alex)",
+      capeLabel: "Cape",
+      uploadCapePng: "Upload cape PNG",
+      resetSkin: "Reset",
+      frontView: "Front",
+      backView: "Back",
+    },
+    coop: {
+      title: "Multiplayer",
+      subtitle: "Encrypted peer-to-peer tunneling via iroh — no Hamachi, Radmin VPN, or port forwarding",
+      hostTitle: "Host a room",
+      hostHint: "Open your world to LAN in Minecraft or enter a local server port to generate an invite code.",
+      joinTitle: "Join a friend",
+      joinHint: "Paste a friend's invite code and their world automatically appears in your Minecraft LAN list.",
+      portLabel: "Local Minecraft port",
+      roomNameLabel: "Room name",
+      roomNamePlaceholder: "Our World 1.20.1",
+      startHost: "Open room to friends",
+      stopSession: "Stop session",
+      inviteCodeLabel: "Invite code",
+      invitePlaceholder: "Paste SLATE-... code",
+      connect: "Connect",
+      connecting: "Connecting",
+      detectedLan: "Detected open LAN world on port",
+      usePort: "Use port",
+      activeHost: "Hosting room",
+      activeGuest: "Connected to room",
+      directAddress: "Direct connect address",
+      lanBroadcastActive: "LAN broadcast active — world appears automatically in Multiplayer",
+      peersLabel: "Peers",
+      streamsLabel: "Streams",
+      trafficLabel: "Traffic",
+      offlineTip: "For offline accounts playing together, install LAN Server Properties (online-mode=false) on the host.",
+      howItWorks1: "1. Load your world and click Open to LAN in Minecraft",
+      howItWorks2: "2. Slate detects the port — click Open room to friends",
+      howItWorks3: "3. Share the invite code — no VPN or Hamachi needed",
     },
     console: {
       title: "Console",
@@ -578,6 +759,17 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       dropModpackOnly: "Drop a .mrpack to create a new instance",
       importedNotice: "Imported files",
       dropHintInline: "Drop .jar, .zip or .mrpack files anywhere",
+      reviewTitle: "Import files & modpacks",
+      modeNewInstance: "Create instance",
+      modeIntoInstance: "Add to instance",
+      detectedModpack: "Modpack",
+      detectedMods: "Mods",
+      detectedShader: "Shader pack",
+      detectedResourcepack: "Resource pack",
+      contentsPreview: "Archive contents",
+      configsShort: "configs",
+      confirmImport: "Import",
+      chooseFiles: "Choose files",
     },
     updater: {
       sectionTitle: "Slate updates",
@@ -598,6 +790,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       workspace: "Розділи",
       instances: "Збірки",
       browse: "Каталог модів",
+      coop: "Спільна гра",
       accounts: "Акаунти",
       console: "Консоль",
       settings: "Налаштування",
@@ -673,12 +866,20 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       contentPacks: "Ресурспаки",
       contentShaders: "Шейдери",
       modFilesDir: "Тека модів",
+      accentColorLabel: "Колір акценту",
+      iconLabel: "Іконка збірки",
+      chooseIcon: "Обрати зображення",
+      resetIcon: "Скинути",
+      notesLabel: "Нотатка",
+      notesPlaceholder: "Короткий опис збірки",
+      importFile: "Імпорт файлу",
     },
     browse: {
       title: "Каталог модів",
       targetInstance: "Збірка",
       noTargetInstance: "Створіть збірку для встановлення",
       sourceModrinth: "Modrinth",
+      sourceGithub: "GitHub",
       sourceCurseForge: "CurseForge",
       kindMod: "Моди",
       kindResourcepack: "Ресурспаки",
@@ -717,6 +918,50 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       waitingApproval: "Очікування підтвердження у браузері",
       savedAccounts: "Збережені профілі",
       uuidLabel: "UUID",
+      skinSection: "Скін і плащ",
+      skinAppliedHint: "Застосовується у грі автоматично через локальний сервер скінів Slate або профіль Microsoft.",
+      uploadSkinPng: "Завантажити PNG скіна",
+      fetchByNick: "Взяти скін за ніком Minecraft",
+      nickSkinPlaceholder: "Наприклад: Notch",
+      applyNickSkin: "Застосувати",
+      modelLabel: "Модель рук",
+      modelClassic: "Classic (Steve)",
+      modelSlim: "Slim (Alex)",
+      capeLabel: "Плащ",
+      uploadCapePng: "Завантажити плащ PNG",
+      resetSkin: "Скинути",
+      frontView: "Спереду",
+      backView: "Ззаду",
+    },
+    coop: {
+      title: "Спільна гра",
+      subtitle: "Пряме P2P-з'єднання через iroh без Hamachi, Radmin VPN та прокидання портів",
+      hostTitle: "Створити кімнату",
+      hostHint: "Відкрийте світ для мережі в Minecraft або вкажіть порт сервера — Slate створить код запрошення.",
+      joinTitle: "Приєднатися до друга",
+      joinHint: "Вставте код запрошення від хоста — світ автоматично з'явиться у списку LAN-світів Minecraft.",
+      portLabel: "Локальний порт Minecraft",
+      roomNameLabel: "Назва кімнати",
+      roomNamePlaceholder: "Наш світ 1.20.1",
+      startHost: "Відкрити доступ друзям",
+      stopSession: "Зупинити сесію",
+      inviteCodeLabel: "Код запрошення",
+      invitePlaceholder: "Вставте код SLATE-...",
+      connect: "Приєднатися",
+      connecting: "З'єднання",
+      detectedLan: "Виявлено відкритий LAN-світ на порту",
+      usePort: "Підставити",
+      activeHost: "Кімната відкрита",
+      activeGuest: "Підключено до кімнати",
+      directAddress: "Адреса прямого підключення",
+      lanBroadcastActive: "LAN-оголошення активне — світ видно в розділі «Мережева гра»",
+      peersLabel: "Учасники",
+      streamsLabel: "Потоки",
+      trafficLabel: "Трафік",
+      offlineTip: "Для гри з офлайн-акаунтами встановіть хосту мод LAN Server Properties (online-mode=false).",
+      howItWorks1: "1. Зайдіть у світ і натисніть «Відкрити для мережі»",
+      howItWorks2: "2. Порт визначиться сам — натисніть «Відкрити доступ друзям»",
+      howItWorks3: "3. Надішліть код другу — VPN або Hamachi не потрібні",
     },
     console: {
       title: "Консоль",
@@ -775,6 +1020,17 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       dropModpackOnly: "Перетягніть .mrpack для створення нової збірки",
       importedNotice: "Додано файлів",
       dropHintInline: "Перетягніть .jar, .zip або .mrpack у вікно",
+      reviewTitle: "Імпорт файлів та збірок",
+      modeNewInstance: "Створити збірку",
+      modeIntoInstance: "До існуючої збірки",
+      detectedModpack: "Збірка",
+      detectedMods: "Моди",
+      detectedShader: "Шейдерпак",
+      detectedResourcepack: "Ресурспак",
+      contentsPreview: "Вміст архіву",
+      configsShort: "конфігів",
+      confirmImport: "Імпортувати",
+      chooseFiles: "Обрати файли",
     },
     updater: {
       sectionTitle: "Оновлення Slate",
@@ -795,6 +1051,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       workspace: "Bereich",
       instances: "Instanzen",
       browse: "Mod-Katalog",
+      coop: "Mehrspieler",
       accounts: "Konten",
       console: "Konsole",
       settings: "Einstellungen",
@@ -870,12 +1127,20 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       contentPacks: "Ressourcenpakete",
       contentShaders: "Shader",
       modFilesDir: "Mods-Ordner",
+      accentColorLabel: "Akzentfarbe",
+      iconLabel: "Instanz-Symbol",
+      chooseIcon: "Bild wählen",
+      resetIcon: "Zurücksetzen",
+      notesLabel: "Notiz",
+      notesPlaceholder: "Kurze Beschreibung",
+      importFile: "Datei importieren",
     },
     browse: {
       title: "Mod-Katalog",
       targetInstance: "Instanz",
       noTargetInstance: "Zuerst eine Instanz erstellen",
       sourceModrinth: "Modrinth",
+      sourceGithub: "GitHub",
       sourceCurseForge: "CurseForge",
       kindMod: "Mods",
       kindResourcepack: "Ressourcenpakete",
@@ -914,6 +1179,50 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       waitingApproval: "Warte auf Bestätigung im Browser",
       savedAccounts: "Gespeicherte Profile",
       uuidLabel: "UUID",
+      skinSection: "Skin & Umhang",
+      skinAppliedHint: "Wird automatisch im Spiel über den lokalen Skin-Server oder Microsoft angewendet.",
+      uploadSkinPng: "Skin-PNG wählen",
+      fetchByNick: "Skin per Minecraft-Name laden",
+      nickSkinPlaceholder: "z. B. Notch",
+      applyNickSkin: "Übernehmen",
+      modelLabel: "Armmodell",
+      modelClassic: "Classic (Steve)",
+      modelSlim: "Slim (Alex)",
+      capeLabel: "Umhang",
+      uploadCapePng: "Umhang-PNG wählen",
+      resetSkin: "Zurücksetzen",
+      frontView: "Vorne",
+      backView: "Hinten",
+    },
+    coop: {
+      title: "Mehrspieler",
+      subtitle: "Direktes verschlüsseltes P2P über iroh — ohne Hamachi, Radmin VPN oder Portweiterleitung",
+      hostTitle: "Raum erstellen",
+      hostHint: "Öffne deine Welt für LAN in Minecraft oder gib einen lokalen Port an.",
+      joinTitle: "Freund beitreten",
+      joinHint: "Einladungscode einfügen — die Welt erscheint automatisch in den Minecraft-LAN-Welten.",
+      portLabel: "Lokaler Minecraft-Port",
+      roomNameLabel: "Raumname",
+      roomNamePlaceholder: "Unsere Welt 1.20.1",
+      startHost: "Raum öffnen",
+      stopSession: "Sitzung beenden",
+      inviteCodeLabel: "Einladungscode",
+      invitePlaceholder: "SLATE-... Code einfügen",
+      connect: "Verbinden",
+      connecting: "Verbinde",
+      detectedLan: "Offene LAN-Welt erkannt auf Port",
+      usePort: "Übernehmen",
+      activeHost: "Raum aktiv",
+      activeGuest: "Mit Raum verbunden",
+      directAddress: "Direktverbindungsadresse",
+      lanBroadcastActive: "LAN-Broadcast aktiv — Welt erscheint im Mehrspieler-Menü",
+      peersLabel: "Teilnehmer",
+      streamsLabel: "Streams",
+      trafficLabel: "Daten",
+      offlineTip: "Für Offline-Konten auf dem Host die Mod LAN Server Properties (online-mode=false) installieren.",
+      howItWorks1: "1. Welt starten und in Minecraft „Im LAN öffnen“ klicken",
+      howItWorks2: "2. Port wird erkannt — auf „Raum öffnen“ klicken",
+      howItWorks3: "3. Code an Freunde senden — kein VPN nötig",
     },
     console: {
       title: "Konsole",
@@ -972,6 +1281,17 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       dropModpackOnly: ".mrpack ablegen, um eine neue Instanz zu erstellen",
       importedNotice: "Importierte Dateien",
       dropHintInline: ".jar, .zip oder .mrpack ins Fenster ziehen",
+      reviewTitle: "Dateien & Modpacks importieren",
+      modeNewInstance: "Neue Instanz",
+      modeIntoInstance: "In Instanz einfügen",
+      detectedModpack: "Modpack",
+      detectedMods: "Mods",
+      detectedShader: "Shader",
+      detectedResourcepack: "Ressourcenpaket",
+      contentsPreview: "Archivinhalt",
+      configsShort: "Konfigs",
+      confirmImport: "Importieren",
+      chooseFiles: "Dateien wählen",
     },
     updater: {
       sectionTitle: "Slate-Updates",

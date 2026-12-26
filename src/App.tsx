@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { LOCALES } from "./i18n";
 import type {
   AppConfig,
+  CoopStatus,
   DownloadProgressEvent,
   GameLogEvent,
   GameStatusEvent,
   ImportResult,
+  InspectedFile,
   Instance,
   JavaRuntime,
   LanguageCode,
@@ -19,6 +21,7 @@ import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
 import { InstancesView } from "./components/InstancesView";
 import { BrowseView } from "./components/BrowseView";
+import { CoopView } from "./components/CoopView";
 import { AccountsView } from "./components/AccountsView";
 import { ConsoleView } from "./components/ConsoleView";
 import { SettingsView } from "./components/SettingsView";
@@ -30,6 +33,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { SplashScreen } from "./components/SplashScreen";
 import { DragDropOverlay } from "./components/DragDropOverlay";
 import { UrlImportModal } from "./components/UrlImportModal";
+import { ImportReviewModal } from "./components/ImportReviewModal";
 
 interface ToastNotice {
   id: number;
@@ -37,16 +41,30 @@ interface ToastNotice {
   tone: "neutral" | "error";
 }
 
+const IDLE_COOP: CoopStatus = {
+  mode: "idle",
+  roomName: "",
+  inviteCode: null,
+  localPort: null,
+  targetPort: null,
+  connectedPeers: 0,
+  activeStreams: 0,
+  bytesSent: 0,
+  bytesReceived: 0,
+  relayUrl: null,
+  lanBroadcasting: false,
+};
+
 export const App: React.FC = () => {
   const [activePage, setActivePage] = useState<NavPage>("instances");
-  const [appVersion, setAppVersion] = useState("0.2.0");
+  const [appVersion, setAppVersion] = useState("0.3.0");
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [instances, setInstances] = useState<Instance[]>([]);
   const [accounts, setAccounts] = useState<PublicAccount[]>([]);
   const [javaRuntimes, setJavaRuntimes] = useState<JavaRuntime[]>([]);
 
-  // Startup splash state (eliminates black screen flash)
+  // Startup splash state
   const [splashVisible, setSplashVisible] = useState(true);
   const [splashMounted, setSplashMounted] = useState(true);
   const [splashProgress, setSplashProgress] = useState(18);
@@ -56,9 +74,16 @@ export const App: React.FC = () => {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
 
-  // Drag-and-drop state
+  // Built-in P2P Multiplayer (iroh) state
+  const [coopStatus, setCoopStatus] = useState<CoopStatus>(IDLE_COOP);
+  const [detectedLanPort, setDetectedLanPort] = useState<number | null>(null);
+
+  // Drag-and-drop & smart file import review state
   const [dragActive, setDragActive] = useState(false);
   const [dragCount, setDragCount] = useState(0);
+  const [pendingImportFiles, setPendingImportFiles] = useState<
+    InspectedFile[] | null
+  >(null);
 
   const [activeInstanceId, setActiveInstanceId] = useState<string | null>(null);
   const [preparingId, setPreparingId] = useState<string | null>(null);
@@ -74,9 +99,6 @@ export const App: React.FC = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
-  const activeInstanceIdRef = useRef<string | null>(null);
-  activeInstanceIdRef.current = activeInstanceId;
-
   const lang: LanguageCode =
     config && config.language in LOCALES
       ? (config.language as LanguageCode)
@@ -89,7 +111,7 @@ export const App: React.FC = () => {
       setToast({ id, text, tone });
       setTimeout(() => {
         setToast((cur) => (cur?.id === id ? null : cur));
-      }, 3800);
+      }, 4200);
     },
     []
   );
@@ -132,34 +154,33 @@ export const App: React.FC = () => {
     [notify, t.updater.upToDate]
   );
 
-  // Staged initial bootstrap with smooth splash transition
+  // Staged initial bootstrap with instant frame-1 boot splash handoff
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const started = performance.now();
-      const [ver, cfg, sys] = await Promise.all([
-        api.getAppVersion().catch(() => "0.2.0"),
+      const bootStart =
+        (window as unknown as { __SLATE_BOOT_TS__?: number }).__SLATE_BOOT_TS__ ??
+        performance.now();
+
+      const [ver, cfg, sys, insts, accs, coop] = await Promise.all([
+        api.getAppVersion().catch(() => "0.3.0"),
         api.getConfig(),
         api.getSystemInfo(),
+        api.listInstances(),
+        api.listAccounts(),
+        api.coopGetStatus().catch(() => IDLE_COOP),
       ]);
       if (cancelled) return;
       const loc =
-        cfg.language in LOCALES ? LOCALES[cfg.language as LanguageCode] : LOCALES.ru;
+        cfg.language in LOCALES
+          ? LOCALES[cfg.language as LanguageCode]
+          : LOCALES.ru;
       setAppVersion(ver);
       setConfig(cfg);
       setSystemInfo(sys);
-      setSplashStage(loc.splash.loadingJava);
-      setSplashProgress(52);
-
-      const [insts, accs, javas] = await Promise.all([
-        api.listInstances(),
-        api.listAccounts(),
-        api.detectJavaRuntimes(),
-      ]);
-      if (cancelled) return;
       setInstances(insts);
       setAccounts(accs);
-      setJavaRuntimes(javas);
+      setCoopStatus(coop);
 
       const initialId =
         cfg.activeInstanceId && insts.some((i) => i.id === cfg.activeInstanceId)
@@ -170,18 +191,25 @@ export const App: React.FC = () => {
       setSplashStage(loc.splash.ready);
       setSplashProgress(100);
 
-      // Keep splash visible briefly so transition feels deliberate rather than a flicker
-      const elapsed = performance.now() - started;
-      const waitMs = Math.max(0, 420 - elapsed);
+      // Measure from frame-1 HTML paint so the 1.1s slab impact lands smoothly without extra delay
+      const elapsed = performance.now() - bootStart;
+      const waitMs = Math.max(0, 1180 - elapsed);
       setTimeout(() => {
         if (cancelled) return;
         setSplashVisible(false);
         setTimeout(() => {
           if (!cancelled) setSplashMounted(false);
-        }, 360);
+        }, 340);
       }, waitMs);
 
-      // Quiet background update check against github.com/mozrg/Slate
+      // Detect Java runtimes & check GitHub updates quietly without blocking startup
+      api
+        .detectJavaRuntimes()
+        .then((javas) => {
+          if (!cancelled) setJavaRuntimes(javas);
+        })
+        .catch(() => {});
+
       api
         .checkForUpdates()
         .then((info) => {
@@ -203,16 +231,50 @@ export const App: React.FC = () => {
         setActivePage("instances");
         notify(`${t.browse.modpackInstalledNotice}: ${res.createdInstance.name}`);
       } else if (res.imported.length > 0) {
-        const names = res.imported.map((e) => e.message).slice(0, 2).join(", ");
+        const names = res.imported
+          .map((e) => e.message)
+          .slice(0, 2)
+          .join(", ");
         const extra =
           res.imported.length > 2 ? ` +${res.imported.length - 2}` : "";
         notify(`${t.import.importedNotice}: ${names}${extra}`);
       }
     },
-    [notify, refreshInstances, t.browse.modpackInstalledNotice, t.import.importedNotice]
+    [
+      notify,
+      refreshInstances,
+      t.browse.modpackInstalledNotice,
+      t.import.importedNotice,
+    ]
   );
 
-  // Native Tauri drag-and-drop listener + browser fallback
+  const inspectAndOpenImportReview = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      try {
+        const inspected = await api.inspectLocalFiles(paths);
+        if (inspected.length > 0) {
+          setPendingImportFiles(inspected);
+        }
+      } catch (err) {
+        notify(String(err), "error");
+      }
+    },
+    [notify]
+  );
+
+  const handlePickImportFiles = useCallback(async () => {
+    try {
+      const paths = await api.pickImportFiles();
+      if (paths.length > 0) {
+        await inspectAndOpenImportReview(paths);
+      }
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  }, [inspectAndOpenImportReview, notify]);
+
+  // Native Tauri drag-and-drop listener -> opens ImportReviewModal with full archive inspection
   useEffect(() => {
     let unsubDrop: (() => void) | undefined;
     api
@@ -229,15 +291,7 @@ export const App: React.FC = () => {
           setDragActive(false);
           setDragCount(0);
           if (ev.paths && ev.paths.length > 0) {
-            try {
-              const res = await api.importLocalFiles({
-                instanceId: activeInstanceIdRef.current,
-                paths: ev.paths,
-              });
-              await handleImportCompleted(res);
-            } catch (err) {
-              notify(String(err), "error");
-            }
+            await inspectAndOpenImportReview(ev.paths);
           }
         }
       })
@@ -245,7 +299,6 @@ export const App: React.FC = () => {
         unsubDrop = u;
       });
 
-    // HTML5 fallback for browser preview
     const onDragOver = (e: DragEvent) => {
       if (e.dataTransfer?.types.includes("Files")) {
         e.preventDefault();
@@ -274,13 +327,15 @@ export const App: React.FC = () => {
       window.removeEventListener("dragleave", onDragLeave);
       window.removeEventListener("drop", onDrop);
     };
-  }, [handleImportCompleted, notify]);
+  }, [inspectAndOpenImportReview]);
 
-  // Subscribe to native Rust telemetry events
+  // Subscribe to native Rust telemetry & P2P events
   useEffect(() => {
     let unsubDownload: (() => void) | undefined;
     let unsubLog: (() => void) | undefined;
     let unsubStatus: (() => void) | undefined;
+    let unsubLan: (() => void) | undefined;
+    let unsubCoop: (() => void) | undefined;
 
     api
       .onDownloadProgress((ev) => {
@@ -316,6 +371,7 @@ export const App: React.FC = () => {
           );
         } else if (ev.status === "stopped" || ev.status === "crashed") {
           setPreparingId(null);
+          setDetectedLanPort(null);
           refreshInstances();
           if (ev.status === "crashed") {
             notify(`Minecraft exited (${ev.exitCode ?? -1})`, "error");
@@ -326,15 +382,35 @@ export const App: React.FC = () => {
         unsubStatus = u;
       });
 
+    api
+      .onLanPortDetected((ev) => {
+        setDetectedLanPort(ev.port);
+        notify(`LAN · 127.0.0.1:${ev.port}`);
+      })
+      .then((u) => {
+        unsubLan = u;
+      });
+
+    api
+      .onCoopStatus((st) => {
+        setCoopStatus(st);
+      })
+      .then((u) => {
+        unsubCoop = u;
+      });
+
     return () => {
       unsubDownload?.();
       unsubLog?.();
       unsubStatus?.();
+      unsubLan?.();
+      unsubCoop?.();
     };
   }, [notify, refreshInstances]);
 
   const activeInstance = useMemo(
-    () => instances.find((i) => i.id === activeInstanceId) ?? instances[0] ?? null,
+    () =>
+      instances.find((i) => i.id === activeInstanceId) ?? instances[0] ?? null,
     [instances, activeInstanceId]
   );
 
@@ -392,6 +468,7 @@ export const App: React.FC = () => {
         activePage === "instances" &&
         !createModalOpen &&
         !urlImportOpen &&
+        !pendingImportFiles &&
         !editingInstance &&
         !paletteOpen &&
         activeInstance &&
@@ -399,7 +476,12 @@ export const App: React.FC = () => {
         preparingId === null
       ) {
         const tag = (e.target as HTMLElement)?.tagName;
-        if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && tag !== "BUTTON") {
+        if (
+          tag !== "INPUT" &&
+          tag !== "TEXTAREA" &&
+          tag !== "SELECT" &&
+          tag !== "BUTTON"
+        ) {
           e.preventDefault();
           handleLaunch(activeInstance);
         }
@@ -411,6 +493,7 @@ export const App: React.FC = () => {
     activePage,
     createModalOpen,
     urlImportOpen,
+    pendingImportFiles,
     editingInstance,
     paletteOpen,
     activeInstance,
@@ -476,9 +559,11 @@ export const App: React.FC = () => {
         t={t}
         activePage={activePage}
         runningInstance={runningInstance}
+        coopStatus={coopStatus}
         activeDownload={activeDownload}
         updateInfo={updateInfo}
         onOpenConsole={() => handleNavigate("console")}
+        onOpenCoop={() => handleNavigate("coop")}
         onOpenUrlImport={() => setUrlImportOpen(true)}
         onOpenUpdates={() => handleNavigate("settings")}
       />
@@ -497,6 +582,8 @@ export const App: React.FC = () => {
           onSelectAccount={handleSelectAccount}
           onOpenPalette={() => setPaletteOpen(true)}
           hasRunningInstance={Boolean(runningInstance)}
+          coopActive={coopStatus.mode !== "idle"}
+          coopPeers={coopStatus.connectedPeers}
           unreadErrors={unreadErrors}
         />
 
@@ -517,6 +604,7 @@ export const App: React.FC = () => {
               onStop={handleStop}
               onOpenCreate={() => setCreateModalOpen(true)}
               onOpenUrlImport={() => setUrlImportOpen(true)}
+              onImportFile={handlePickImportFiles}
               onOpenEdit={(inst) => setEditingInstance(inst)}
               onDuplicate={handleDuplicate}
               onDelete={handleDelete}
@@ -533,7 +621,6 @@ export const App: React.FC = () => {
               instances={instances}
               activeInstance={activeInstance}
               onSelectInstance={handleSelectInstance}
-              onOpenSettings={() => handleNavigate("settings")}
               onOpenUrlImport={() => setUrlImportOpen(true)}
               onInstalledMod={(name) => {
                 refreshInstances();
@@ -548,13 +635,23 @@ export const App: React.FC = () => {
             />
           )}
 
+          {activePage === "coop" && (
+            <CoopView
+              key="coop"
+              t={t}
+              status={coopStatus}
+              detectedLanPort={detectedLanPort}
+              activeInstance={activeInstance}
+              onStatusChanged={setCoopStatus}
+            />
+          )}
+
           {activePage === "accounts" && (
             <AccountsView
               key="accounts"
               t={t}
               accounts={accounts}
               activeAccount={activeAccount}
-              hasCustomAzureClientId={Boolean(config?.microsoftClientId?.trim())}
               onRefresh={refreshAccounts}
               onSelectAccount={handleSelectAccount}
             />
@@ -591,7 +688,7 @@ export const App: React.FC = () => {
           {toast && (
             <div
               key={toast.id}
-              className={`fixed bottom-5 right-6 z-40 max-w-[420px] px-4 py-2.5 rounded-[10px] border text-[13px] animate-toast-in shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
+              className={`fixed bottom-5 right-6 z-40 max-w-[440px] px-4 py-2.5 rounded-[10px] border text-[13px] animate-toast-in shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
                 toast.tone === "error"
                   ? "bg-[#23191a] border-[#e5484d]/35 text-[#f0a8ab]"
                   : "bg-[#19191b] border-[rgba(237,237,237,0.14)] text-[#ededed]"
@@ -639,6 +736,20 @@ export const App: React.FC = () => {
         />
       )}
 
+      {pendingImportFiles && (
+        <ImportReviewModal
+          t={t}
+          files={pendingImportFiles}
+          instances={instances}
+          activeInstance={activeInstance}
+          onClose={() => setPendingImportFiles(null)}
+          onCompleted={async (res) => {
+            setPendingImportFiles(null);
+            await handleImportCompleted(res);
+          }}
+        />
+      )}
+
       {editingInstance && (
         <EditInstanceModal
           t={t}
@@ -648,6 +759,9 @@ export const App: React.FC = () => {
           onClose={() => setEditingInstance(null)}
           onSaved={() => {
             setEditingInstance(null);
+            refreshInstances();
+          }}
+          onIconChanged={() => {
             refreshInstances();
           }}
           onDeleted={() => {
@@ -667,6 +781,7 @@ export const App: React.FC = () => {
           onLaunchInstance={handleLaunch}
           onCreateInstance={() => setCreateModalOpen(true)}
           onOpenUrlImport={() => setUrlImportOpen(true)}
+          onImportFile={handlePickImportFiles}
         />
       )}
     </div>

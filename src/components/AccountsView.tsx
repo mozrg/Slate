@@ -1,24 +1,24 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
-  Check,
-  Copy,
-  ExternalLink,
+  Download,
+  Image as ImageIcon,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Trash2,
+  Upload,
   User,
 } from "lucide-react";
 import { api } from "../api";
-import type { DeviceCodePrompt, PublicAccount } from "../types";
+import type { PublicAccount } from "../types";
 import type { LocaleStrings } from "../i18n";
-import { PlayerHead } from "./SlateVisuals";
-import { SlateSpinner } from "./SlateUI";
+import { PlayerHead, SkinCharacterPreview } from "./SlateVisuals";
+import { SlateSegmented, SlateSpinner } from "./SlateUI";
 
 interface AccountsViewProps {
   t: LocaleStrings;
   accounts: PublicAccount[];
   activeAccount: PublicAccount | null;
-  hasCustomAzureClientId: boolean;
   onRefresh: () => Promise<void>;
   onSelectAccount: (id: string) => void;
 }
@@ -27,7 +27,6 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   t,
   accounts,
   activeAccount,
-  hasCustomAzureClientId,
   onRefresh,
   onSelectAccount,
 }) => {
@@ -35,38 +34,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [offlineError, setOfflineError] = useState<string | null>(null);
   const [addingOffline, setAddingOffline] = useState(false);
 
-  const [devicePrompt, setDevicePrompt] = useState<DeviceCodePrompt | null>(null);
   const [msError, setMsError] = useState<string | null>(null);
   const [msLoading, setMsLoading] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
 
-  // Poll custom Azure device code flow if active
-  useEffect(() => {
-    if (!devicePrompt) return;
-    let cancelled = false;
-    const intervalMs = Math.max(3000, devicePrompt.interval * 1000);
-
-    const timer = setInterval(async () => {
-      if (cancelled) return;
-      try {
-        const account = await api.pollMicrosoftLogin(devicePrompt.deviceCode);
-        if (account && !cancelled) {
-          setDevicePrompt(null);
-          await onRefresh();
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setMsError(String(err));
-          setDevicePrompt(null);
-        }
-      }
-    }, intervalMs);
-
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [devicePrompt?.deviceCode]);
+  const [previewSide, setPreviewSide] = useState<"front" | "back">("front");
+  const [nickSkin, setNickSkin] = useState("");
+  const [skinBusy, setSkinBusy] = useState<string | null>(null);
+  const [skinError, setSkinError] = useState<string | null>(null);
 
   const handleAddOffline = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,18 +58,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     }
   };
 
-  // Direct official Microsoft WebView sign-in inside Slate (zero Prism/third-party branding)
   const handleMicrosoftSignIn = async () => {
     setMsLoading(true);
     setMsError(null);
     try {
-      if (hasCustomAzureClientId) {
-        const prompt = await api.startMicrosoftLogin();
-        setDevicePrompt(prompt);
-      } else {
-        await api.loginMicrosoftWebview();
-        await onRefresh();
-      }
+      await api.loginMicrosoftWebview();
+      await onRefresh();
     } catch (err) {
       setMsError(String(err));
     } finally {
@@ -103,11 +71,85 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     }
   };
 
-  const handleCopyCode = () => {
-    if (!devicePrompt) return;
-    navigator.clipboard.writeText(devicePrompt.userCode);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 1800);
+  const handleUploadSkin = async () => {
+    if (!activeAccount) return;
+    setSkinError(null);
+    try {
+      const path = await api.pickPngFile();
+      if (!path) return;
+      setSkinBusy("skin");
+      await api.setAccountSkinFile(
+        activeAccount.id,
+        path,
+        activeAccount.skinModel === "slim" ? "slim" : "classic"
+      );
+      await onRefresh();
+    } catch (err) {
+      setSkinError(String(err));
+    } finally {
+      setSkinBusy(null);
+    }
+  };
+
+  const handleFetchNickSkin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeAccount || !nickSkin.trim()) return;
+    setSkinError(null);
+    setSkinBusy("nick");
+    try {
+      await api.setAccountSkinUsername(activeAccount.id, nickSkin.trim());
+      setNickSkin("");
+      await onRefresh();
+    } catch (err) {
+      setSkinError(String(err));
+    } finally {
+      setSkinBusy(null);
+    }
+  };
+
+  const handleSkinModel = async (model: "classic" | "slim") => {
+    if (!activeAccount) return;
+    setSkinError(null);
+    setSkinBusy("model");
+    try {
+      await api.setAccountSkinModel(activeAccount.id, model);
+      await onRefresh();
+    } catch (err) {
+      setSkinError(String(err));
+    } finally {
+      setSkinBusy(null);
+    }
+  };
+
+  const handleUploadCape = async () => {
+    if (!activeAccount) return;
+    setSkinError(null);
+    try {
+      const path = await api.pickPngFile();
+      if (!path) return;
+      setSkinBusy("cape");
+      await api.setAccountCapeFile(activeAccount.id, path);
+      setPreviewSide("back");
+      await onRefresh();
+    } catch (err) {
+      setSkinError(String(err));
+    } finally {
+      setSkinBusy(null);
+    }
+  };
+
+  const handleResetCosmetics = async () => {
+    if (!activeAccount) return;
+    setSkinError(null);
+    setSkinBusy("reset");
+    try {
+      await api.clearAccountCosmetics(activeAccount.id, true, true);
+      await onRefresh();
+    } catch (err) {
+      setSkinError(String(err));
+    } finally {
+      setSkinBusy(null);
+    }
   };
 
   const handleRemove = async (id: string) => {
@@ -117,35 +159,161 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
   return (
     <div className="h-full overflow-y-auto px-8 py-6 animate-page-enter">
-      <div className="max-w-[1040px] mx-auto flex flex-col gap-6">
+      <div className="max-w-[1080px] mx-auto flex flex-col gap-6 pb-8">
         <h1 className="text-[28px] leading-[1.15] font-medium text-[#ededed] tracking-[-0.015em]">
           {t.accounts.title}
         </h1>
 
-        {/* Active Profile Spotlight */}
-        <section className="rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-6 flex items-center justify-between gap-6">
+        {/* Active Profile Spotlight + Skin & Cape Studio */}
+        <section className="rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-6">
           {activeAccount ? (
-            <div className="flex items-center gap-5 min-w-0">
-              <PlayerHead
-                username={activeAccount.username}
-                skinUrl={activeAccount.skinUrl}
-                size={60}
-              />
-              <div className="min-w-0 flex flex-col gap-1">
-                <div className="flex items-center gap-2 text-[12px] text-[#85858b]">
-                  <span>{t.accounts.activeAccount}</span>
-                  <span>·</span>
-                  <span className="font-mono-num text-[#4cc38a]">
-                    {activeAccount.kind === "microsoft"
-                      ? t.common.microsoft
-                      : t.common.offline}
-                  </span>
+            <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-6 items-start">
+              {/* Live Full-Body Skin Preview */}
+              <div className="flex flex-col items-center gap-3 p-4 rounded-[12px] bg-[#141415] border border-[rgba(237,237,237,0.08)]">
+                <div className="w-full h-[188px] flex items-center justify-center">
+                  <SkinCharacterPreview
+                    username={activeAccount.username}
+                    skinUrl={activeAccount.skinUrl}
+                    skinDataUrl={activeAccount.skinDataUrl}
+                    capeDataUrl={activeAccount.capeDataUrl}
+                    model={activeAccount.skinModel}
+                    view={previewSide}
+                  />
                 </div>
-                <div className="text-[22px] leading-7 font-medium text-[#ededed] truncate">
-                  {activeAccount.username}
+                <SlateSegmented<"front" | "back">
+                  fullWidth
+                  value={previewSide}
+                  onChange={setPreviewSide}
+                  options={[
+                    { value: "front", label: t.accounts.frontView },
+                    { value: "back", label: t.accounts.backView },
+                  ]}
+                />
+              </div>
+
+              {/* Account Header + Skin & Cape Controls */}
+              <div className="flex flex-col gap-5 min-w-0">
+                <div className="flex items-center gap-4 min-w-0">
+                  <PlayerHead
+                    username={activeAccount.username}
+                    skinUrl={activeAccount.skinUrl}
+                    skinDataUrl={activeAccount.skinDataUrl}
+                    size={52}
+                  />
+                  <div className="min-w-0 flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2 text-[12px] text-[#85858b]">
+                      <span>{t.accounts.activeAccount}</span>
+                      <span>·</span>
+                      <span className="font-mono-num text-[#4cc38a]">
+                        {activeAccount.kind === "microsoft"
+                          ? t.common.microsoft
+                          : t.common.offline}
+                      </span>
+                    </div>
+                    <div className="text-[22px] leading-7 font-medium text-[#ededed] truncate">
+                      {activeAccount.username}
+                    </div>
+                    <div className="font-mono-num text-[11.5px] text-[#85858b] truncate">
+                      {t.accounts.uuidLabel}: {activeAccount.uuid}
+                    </div>
+                  </div>
                 </div>
-                <div className="font-mono-num text-[12px] text-[#85858b] truncate">
-                  {t.accounts.uuidLabel}: {activeAccount.uuid}
+
+                {/* Skin Studio Controls */}
+                <div className="pt-4 border-t border-[rgba(237,237,237,0.08)] flex flex-col gap-4">
+                  <div className="flex items-start justify-between gap-4 flex-wrap">
+                    <div>
+                      <h2 className="text-[14px] font-medium text-[#ededed]">
+                        {t.accounts.skinSection}
+                      </h2>
+                      <p className="text-[12px] text-[#85858b] mt-0.5">
+                        {t.accounts.skinAppliedHint}
+                      </p>
+                    </div>
+                    <SlateSegmented<"classic" | "slim">
+                      value={
+                        activeAccount.skinModel === "slim" ? "slim" : "classic"
+                      }
+                      onChange={handleSkinModel}
+                      options={[
+                        { value: "classic", label: t.accounts.modelClassic },
+                        { value: "slim", label: t.accounts.modelSlim },
+                      ]}
+                    />
+                  </div>
+
+                  {/* Upload Skin / Upload Cape / Reset buttons */}
+                  <div className="flex items-center flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={skinBusy !== null}
+                      onClick={handleUploadSkin}
+                      className="h-9 px-3.5 rounded-[8px] bg-[#ededed] hover:bg-white disabled:opacity-50 text-[#141415] text-[13px] font-medium flex items-center gap-2 t-fast active:scale-[0.97] cursor-pointer"
+                    >
+                      {skinBusy === "skin" ? (
+                        <SlateSpinner size={13} className="text-[#141415]" />
+                      ) : (
+                        <Upload size={14} strokeWidth={1.75} />
+                      )}
+                      <span>{t.accounts.uploadSkinPng}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={skinBusy !== null}
+                      onClick={handleUploadCape}
+                      className="h-9 px-3.5 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] disabled:opacity-50 border border-[rgba(237,237,237,0.1)] btn-secondary-highlight text-[13px] text-[#ededed] flex items-center gap-2 t-fast active:scale-[0.97] cursor-pointer"
+                    >
+                      {skinBusy === "cape" ? (
+                        <SlateSpinner size={13} />
+                      ) : (
+                        <ImageIcon size={14} strokeWidth={1.5} className="text-[#a1a1a6]" />
+                      )}
+                      <span>{t.accounts.uploadCapePng}</span>
+                    </button>
+
+                    {(activeAccount.skinDataUrl || activeAccount.capeDataUrl) && (
+                      <button
+                        type="button"
+                        disabled={skinBusy !== null}
+                        onClick={handleResetCosmetics}
+                        className="h-9 px-3 rounded-[8px] hover:bg-[#232325] text-[12px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1.5 t-fast cursor-pointer"
+                      >
+                        <RotateCcw size={13} strokeWidth={1.5} />
+                        <span>{t.accounts.resetSkin}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Fetch skin by Minecraft nickname */}
+                  <form
+                    onSubmit={handleFetchNickSkin}
+                    className="flex items-center gap-2 max-w-[440px]"
+                  >
+                    <input
+                      type="text"
+                      value={nickSkin}
+                      onChange={(e) => setNickSkin(e.target.value)}
+                      placeholder={t.accounts.nickSkinPlaceholder}
+                      className="flex-1 h-9 px-3 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.1)] focus:border-[rgba(237,237,237,0.22)] text-[13px] text-[#ededed] placeholder:text-[#85858b] t-fast"
+                    />
+                    <button
+                      type="submit"
+                      disabled={skinBusy !== null || nickSkin.trim().length < 2}
+                      className="h-9 px-3.5 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] disabled:opacity-45 border border-[rgba(237,237,237,0.1)] text-[12px] font-medium text-[#ededed] flex items-center gap-1.5 t-fast active:scale-[0.97] cursor-pointer shrink-0"
+                    >
+                      {skinBusy === "nick" ? (
+                        <SlateSpinner size={13} />
+                      ) : (
+                        <Download size={13} strokeWidth={1.5} />
+                      )}
+                      <span>{t.accounts.applyNickSkin}</span>
+                    </button>
+                  </form>
+
+                  {skinError && (
+                    <div className="text-[12px] text-[#e5484d]">{skinError}</div>
+                  )}
                 </div>
               </div>
             </div>
@@ -179,7 +347,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </p>
             </div>
 
-            <form onSubmit={handleAddOffline} className="flex flex-col gap-3 mt-auto">
+            <form
+              onSubmit={handleAddOffline}
+              className="flex flex-col gap-3 mt-auto"
+            >
               <input
                 type="text"
                 value={username}
@@ -217,72 +388,30 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </p>
             </div>
 
-            {devicePrompt ? (
-              <div className="rounded-[10px] bg-[#141415] border border-[rgba(237,237,237,0.1)] p-4 flex flex-col gap-3 animate-slate-enter">
-                <span className="text-[12px] text-[#a1a1a6]">
-                  {t.accounts.deviceCodeStep}
-                </span>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-num text-[22px] tracking-[0.12em] font-medium text-[#ededed]">
-                    {devicePrompt.userCode}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyCode}
-                    className="h-8 px-2.5 rounded-[6px] bg-[#232325] hover:bg-[#2a2a2d] text-[12px] text-[#ededed] flex items-center gap-1.5 t-fast cursor-pointer"
-                  >
-                    {copiedCode ? (
-                      <Check size={13} strokeWidth={1.5} className="text-[#4cc38a]" />
-                    ) : (
-                      <Copy size={13} strokeWidth={1.5} />
-                    )}
-                    <span>{copiedCode ? t.common.copied : t.common.copy}</span>
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => api.openExternal(devicePrompt.verificationUri)}
-                    className="h-8 px-3 rounded-[8px] bg-[#ededed] hover:bg-white text-[#141415] text-[12px] font-medium flex items-center gap-1.5 t-fast cursor-pointer"
-                  >
-                    <ExternalLink size={13} strokeWidth={1.5} />
-                    <span>{t.accounts.openLink}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDevicePrompt(null)}
-                    className="text-[12px] text-[#85858b] hover:text-[#ededed] cursor-pointer"
-                  >
-                    {t.common.cancel}
-                  </button>
-                </div>
-                <div className="text-[11px] font-mono-num text-[#85858b] flex items-center gap-2">
-                  <SlateSpinner size={12} />
-                  <span>{t.accounts.waitingApproval}</span>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3 mt-auto">
-                {msError && (
-                  <div className="text-[12px] text-[#e5484d]">{msError}</div>
+            <div className="flex flex-col gap-3 mt-auto">
+              {msError && (
+                <div className="text-[12px] text-[#e5484d]">{msError}</div>
+              )}
+              <button
+                type="button"
+                disabled={msLoading}
+                onClick={handleMicrosoftSignIn}
+                className="h-9 px-4 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] disabled:opacity-55 border border-[rgba(237,237,237,0.1)] btn-secondary-highlight text-[13px] font-medium text-[#ededed] flex items-center justify-center gap-2 t-fast active:scale-[0.97] cursor-pointer"
+              >
+                {msLoading ? (
+                  <SlateSpinner size={14} className="text-[#ededed]" />
+                ) : (
+                  <ShieldCheck
+                    size={15}
+                    strokeWidth={1.5}
+                    className="text-[#a1a1a6]"
+                  />
                 )}
-                <button
-                  type="button"
-                  disabled={msLoading}
-                  onClick={handleMicrosoftSignIn}
-                  className="h-9 px-4 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] disabled:opacity-55 border border-[rgba(237,237,237,0.1)] btn-secondary-highlight text-[13px] font-medium text-[#ededed] flex items-center justify-center gap-2 t-fast active:scale-[0.97] cursor-pointer"
-                >
-                  {msLoading ? (
-                    <SlateSpinner size={14} className="text-[#ededed]" />
-                  ) : (
-                    <ShieldCheck size={15} strokeWidth={1.5} className="text-[#a1a1a6]" />
-                  )}
-                  <span>
-                    {msLoading ? t.common.loading : t.accounts.signInMicrosoft}
-                  </span>
-                </button>
-              </div>
-            )}
+                <span>
+                  {msLoading ? t.common.loading : t.accounts.signInMicrosoft}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -315,6 +444,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       <PlayerHead
                         username={acc.username}
                         skinUrl={acc.skinUrl}
+                        skinDataUrl={acc.skinDataUrl}
                         size={32}
                       />
                       <div className="min-w-0">

@@ -47,6 +47,7 @@ interface InstancesViewProps {
   onStop: (instanceId: string) => void;
   onOpenCreate: () => void;
   onOpenUrlImport: () => void;
+  onImportFile: () => void;
   onOpenEdit: (instance: Instance) => void;
   onDuplicate: (instance: Instance) => void;
   onDelete: (instance: Instance) => void;
@@ -68,6 +69,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   onStop,
   onOpenCreate,
   onOpenUrlImport,
+  onImportFile,
   onOpenEdit,
   onDuplicate,
   onDelete,
@@ -121,10 +123,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       return found ? `Java ${found.majorVersion}` : t.instances.customJavaLabel;
     }
     const parts = inst.mcVersion.split(".").map((n) => parseInt(n, 10));
+    const major = parts[0] ?? 1;
+    const minor = parts[1] ?? 0;
+    const patch = parts[2] ?? 0;
     const req =
-      parts[1] >= 21 || (parts[1] === 20 && (parts[2] ?? 0) >= 5)
+      major >= 26 || minor >= 21 || (minor === 20 && patch >= 5)
         ? 21
-        : parts[1] >= 17
+        : minor >= 17
           ? 17
           : 8;
     const found = javaRuntimes.find((j) => j.majorVersion === req);
@@ -146,7 +151,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       ? Math.min(
           100,
           Math.round(
-            (activeInstDownload.completedFiles / activeInstDownload.totalFiles) * 100
+            (activeInstDownload.completedFiles / activeInstDownload.totalFiles) *
+              100
           )
         )
       : 0;
@@ -155,11 +161,19 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     <div className="h-full overflow-y-auto px-8 py-6 animate-page-enter">
       <div className="max-w-[1360px] mx-auto flex flex-col gap-6">
         {/* Page header */}
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
           <h1 className="text-[28px] leading-[1.15] font-medium text-[#ededed] tracking-[-0.015em]">
             {t.instances.title}
           </h1>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onImportFile}
+              className="h-9 px-3 rounded-[8px] bg-[#19191b] hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[13px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-2 t-fast active:scale-[0.98] cursor-pointer"
+            >
+              <Upload size={14} strokeWidth={1.5} />
+              <span>{t.instances.importFile}</span>
+            </button>
             <button
               type="button"
               onClick={onOpenUrlImport}
@@ -182,7 +196,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         {/* Empty state when no instances exist */}
         {instances.length === 0 || !activeInstance ? (
           <div className="rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-10 flex items-center justify-between gap-8 animate-slate-enter">
-            <div className="max-w-[440px] flex flex-col gap-3">
+            <div className="max-w-[460px] flex flex-col gap-3">
               <h2 className="text-[20px] font-medium text-[#ededed]">
                 {t.instances.noInstancesTitle}
               </h2>
@@ -200,8 +214,16 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onOpenUrlImport}
+                  onClick={onImportFile}
                   className="h-10 px-4 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] border border-[rgba(237,237,237,0.1)] text-[#ededed] text-[14px] flex items-center gap-2 t-fast active:scale-[0.98] cursor-pointer"
+                >
+                  <Upload size={15} strokeWidth={1.5} />
+                  <span>{t.instances.importFile}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenUrlImport}
+                  className="h-10 px-4 rounded-[8px] bg-transparent hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[#a1a1a6] hover:text-[#ededed] text-[14px] flex items-center gap-2 t-fast cursor-pointer"
                 >
                   <Link2 size={15} strokeWidth={1.5} />
                   <span>{t.import.addByUrl}</span>
@@ -234,7 +256,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       style={{
                         backgroundColor: activeInstance.isRunning
                           ? "#4cc38a"
-                          : loaderDotColor(activeInstance.loader),
+                          : activeInstance.accentColor ||
+                            loaderDotColor(activeInstance.loader),
                       }}
                     />
                     <span className="text-[#ededed]">
@@ -265,10 +288,26 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                     </span>
                   </div>
 
-                  {/* Instance title */}
-                  <h2 className="text-[28px] leading-[1.1] font-medium text-[#ededed] tracking-[-0.015em] truncate">
-                    {activeInstance.name}
-                  </h2>
+                  {/* Instance title + optional custom icon & notes */}
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {activeInstance.iconDataUrl && (
+                      <img
+                        src={activeInstance.iconDataUrl}
+                        alt=""
+                        className="w-11 h-11 rounded-[10px] object-cover border border-[rgba(237,237,237,0.12)] bg-[#141415] shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <h2 className="text-[28px] leading-[1.1] font-medium text-[#ededed] tracking-[-0.015em] truncate">
+                        {activeInstance.name}
+                      </h2>
+                      {activeInstance.notes && (
+                        <p className="text-[13px] text-[#a1a1a6] truncate mt-1">
+                          {activeInstance.notes}
+                        </p>
+                      )}
+                    </div>
+                  </div>
 
                   {/* Quiet numeric stats strip */}
                   <div className="grid grid-cols-4 gap-4 max-w-[600px]">
@@ -349,7 +388,11 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       onClick={onOpenBrowse}
                       className="h-10 px-3.5 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] border border-[rgba(237,237,237,0.1)] btn-secondary-highlight text-[13px] text-[#ededed] flex items-center gap-2 t-fast active:scale-[0.98] cursor-pointer"
                     >
-                      <Compass size={15} strokeWidth={1.5} className="text-[#a1a1a6]" />
+                      <Compass
+                        size={15}
+                        strokeWidth={1.5}
+                        className="text-[#a1a1a6]"
+                      />
                       <span>{t.instances.browseModsForInstance}</span>
                     </button>
 
@@ -380,12 +423,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   <InstanceDiorama
                     loader={activeInstance.loader}
                     isRunning={activeInstance.isRunning}
+                    accentColor={activeInstance.accentColor}
                   />
                   {activeAccount && (
                     <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.08)]">
                       <PlayerHead
                         username={activeAccount.username}
                         skinUrl={activeAccount.skinUrl}
+                        skinDataUrl={activeAccount.skinDataUrl}
                         size={20}
                       />
                       <span className="text-[12px] text-[#ededed]">
@@ -405,14 +450,18 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               {activeInstDownload && (
                 <div className="border-t border-[rgba(237,237,237,0.08)] bg-[#141415]/70 px-6 py-3 flex flex-col gap-2 animate-slate-enter">
                   <div className="flex items-center justify-between text-[12px] font-mono-num">
-                    <span className="text-[#ededed]">{activeInstDownload.stage}</span>
+                    <span className="text-[#ededed]">
+                      {activeInstDownload.stage}
+                    </span>
                     <div className="flex items-center gap-3 text-[#a1a1a6]">
                       <span>
-                        {activeInstDownload.completedFiles} / {activeInstDownload.totalFiles}{" "}
-                        {t.common.files}
+                        {activeInstDownload.completedFiles} /{" "}
+                        {activeInstDownload.totalFiles} {t.common.files}
                       </span>
                       {activeInstDownload.speedBytesPerSec > 0 && (
-                        <span>{formatSpeed(activeInstDownload.speedBytesPerSec)}</span>
+                        <span>
+                          {formatSpeed(activeInstDownload.speedBytesPerSec)}
+                        </span>
                       )}
                       {activeInstDownload.activeThreads > 0 && (
                         <span className="text-[#85858b]">
@@ -451,6 +500,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 <div className="flex flex-col gap-1.5">
                   {instances.map((inst, idx) => {
                     const selected = inst.id === activeInstance.id;
+                    const dotColor = inst.isRunning
+                      ? "#4cc38a"
+                      : inst.accentColor || loaderDotColor(inst.loader);
                     return (
                       <div
                         key={inst.id}
@@ -471,14 +523,18 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{
-                              backgroundColor: inst.isRunning
-                                ? "#4cc38a"
-                                : loaderDotColor(inst.loader),
-                            }}
-                          />
+                          {inst.iconDataUrl ? (
+                            <img
+                              src={inst.iconDataUrl}
+                              alt=""
+                              className="w-7 h-7 rounded-[6px] object-cover border border-[rgba(237,237,237,0.1)] shrink-0"
+                            />
+                          ) : (
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: dotColor }}
+                            />
+                          )}
                           <div className="min-w-0">
                             <div className="text-[14px] font-medium text-[#ededed] truncate">
                               {inst.name}
@@ -568,11 +624,15 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   </div>
                 ) : contentItems.length === 0 ? (
                   <div className="py-9 flex flex-col items-center gap-3 text-center">
-                    <Package size={20} strokeWidth={1.5} className="text-[#85858b]" />
+                    <Package
+                      size={20}
+                      strokeWidth={1.5}
+                      className="text-[#85858b]"
+                    />
                     <p className="text-[13px] text-[#85858b]">
                       {t.instances.noModsHint}
                     </p>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap justify-center">
                       <button
                         type="button"
                         onClick={onOpenBrowse}
@@ -582,10 +642,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={onOpenUrlImport}
+                        onClick={onImportFile}
                         className="h-8 px-3 rounded-[8px] bg-transparent hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[12px] text-[#a1a1a6] hover:text-[#ededed] t-fast cursor-pointer"
                       >
-                        {t.import.addByUrl}
+                        {t.instances.importFile}
                       </button>
                     </div>
                   </div>
@@ -634,10 +694,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 )}
 
                 {/* Quiet inline drag-and-drop footer hint */}
-                <div className="pt-2.5 border-t border-[rgba(237,237,237,0.06)] flex items-center gap-2 text-[11px] text-[#85858b]">
+                <button
+                  type="button"
+                  onClick={onImportFile}
+                  className="pt-2.5 border-t border-[rgba(237,237,237,0.06)] flex items-center gap-2 text-[11px] text-[#85858b] hover:text-[#a1a1a6] t-fast cursor-pointer text-left"
+                >
                   <Upload size={12} strokeWidth={1.5} className="shrink-0" />
                   <span>{t.import.dropHintInline}</span>
-                </div>
+                </button>
               </div>
             </div>
           </>

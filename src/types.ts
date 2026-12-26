@@ -1,9 +1,15 @@
 export type ModLoader = "vanilla" | "fabric" | "quilt" | "forge" | "neoforge";
 export type AccountKind = "offline" | "microsoft";
-export type ModSource = "modrinth" | "curseforge" | "local";
+export type ModSource = "modrinth" | "github" | "curseforge" | "local";
 export type ContentKind = "mod" | "resourcepack" | "shader" | "modpack";
 export type LanguageCode = "ru" | "en" | "uk" | "de";
-export type NavPage = "instances" | "browse" | "accounts" | "console" | "settings";
+export type NavPage =
+  | "instances"
+  | "browse"
+  | "coop"
+  | "accounts"
+  | "console"
+  | "settings";
 
 export interface PublicAccount {
   id: string;
@@ -11,6 +17,9 @@ export interface PublicAccount {
   uuid: string;
   kind: AccountKind;
   skinUrl: string | null;
+  skinModel: "classic" | "slim" | string;
+  skinDataUrl: string | null;
+  capeDataUrl: string | null;
   createdAt: number;
 }
 
@@ -28,6 +37,10 @@ export interface Instance {
   createdAt: number;
   lastPlayed: number | null;
   playTimeSecs: number;
+  accentColor: string | null;
+  iconPath: string | null;
+  iconDataUrl: string | null;
+  notes: string;
   modCount: number;
   isRunning: boolean;
 }
@@ -158,13 +171,9 @@ export interface GameStatusEvent {
   message: string | null;
 }
 
-export interface DeviceCodePrompt {
-  deviceCode: string;
-  userCode: string;
-  verificationUri: string;
-  expiresIn: number;
-  interval: number;
-  message: string;
+export interface LanPortEvent {
+  instanceId: string;
+  port: number;
 }
 
 export interface ModInstallResult {
@@ -184,6 +193,25 @@ export interface ImportResult {
   createdInstance: Instance | null;
 }
 
+export interface InspectedFile {
+  path: string;
+  fileName: string;
+  sizeBytes: number;
+  detectedKind: string;
+  isModpack: boolean;
+  suggestedName: string;
+  suggestedMcVersion: string | null;
+  suggestedLoader: ModLoader | null;
+  suggestedLoaderVersion: string | null;
+  modCount: number;
+  configCount: number;
+  resourcepackCount: number;
+  shaderCount: number;
+  hasOptions: boolean;
+  totalEntries: number;
+  sampleEntries: string[];
+}
+
 export interface UrlReleaseAsset {
   name: string;
   downloadUrl: string;
@@ -199,6 +227,9 @@ export interface UrlInspectResult {
   version: string | null;
   projectId: string | null;
   contentKind: string;
+  isModpack: boolean;
+  suggestedMcVersion: string | null;
+  suggestedLoader: ModLoader | null;
   assets: UrlReleaseAsset[];
 }
 
@@ -213,4 +244,18 @@ export interface UpdateInfo {
   downloadUrl: string | null;
   assetName: string | null;
   assetSize: number;
+}
+
+export interface CoopStatus {
+  mode: "idle" | "host" | "guest" | string;
+  roomName: string;
+  inviteCode: string | null;
+  localPort: number | null;
+  targetPort: number | null;
+  connectedPeers: number;
+  activeStreams: number;
+  bytesSent: number;
+  bytesReceived: number;
+  relayUrl: string | null;
+  lanBroadcasting: boolean;
 }

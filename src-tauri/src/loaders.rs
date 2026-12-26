@@ -1,15 +1,19 @@
-use crate::downloader::download_single_file;
+use crate::downloader::{download_single_file, verify_sha1_sync};
 use crate::models::{DownloadProgressEvent, LoaderVersionOption, ModLoader};
-use crate::mojang::VersionProfile;
+use crate::mojang::{maven_coord_to_path, LibraryEntry, VersionProfile};
 use crate::storage::{atomic_write, Storage};
 use anyhow::{anyhow, Context, Result};
 use regex::Regex;
 use reqwest::Client;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter};
+use tokio::sync::Semaphore;
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -39,28 +43,90 @@ struct ForgePromotions {
     promos: HashMap<String, String>,
 }
 
+#[derive(Deserialize)]
+struct InstallProfile {
+    #[serde(default)]
+    libraries: Vec<LibraryEntry>,
+}
+
+fn read_fresh_cache(path: &Path, max_age_secs: u64) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    let elapsed = SystemTime::now().duration_since(modified).ok()?;
+    if elapsed.as_secs() <= max_age_secs {
+        std::fs::read_to_string(path).ok()
+    } else {
+        None
+    }
+}
+
+async fn fetch_cached_text(
+    client: &Client,
+    storage: &Storage,
+    cache_key: &str,
+    url: &str,
+    ttl_secs: u64,
+) -> Result<String> {
+    let cache_dir = storage.cache_dir().join("loaders");
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let path = cache_dir.join(cache_key);
+
+    if let Some(cached) = read_fresh_cache(&path, ttl_secs) {
+        return Ok(cached);
+    }
+
+    match client
+        .get(url)
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            let text = resp.text().await?;
+            let _ = atomic_write(&path, text.as_bytes());
+            Ok(text)
+        }
+        Ok(resp) => {
+            if let Ok(stale) = std::fs::read_to_string(&path) {
+                return Ok(stale);
+            }
+            Err(anyhow!("HTTP {} from {}", resp.status(), url))
+        }
+        Err(e) => {
+            if let Ok(stale) = std::fs::read_to_string(&path) {
+                return Ok(stale);
+            }
+            Err(e.into())
+        }
+    }
+}
+
 pub async fn fetch_loader_versions(
     client: &Client,
+    storage: &Storage,
     loader: &ModLoader,
     mc_version: &str,
 ) -> Result<Vec<LoaderVersionOption>> {
     match loader {
         ModLoader::Vanilla => Ok(Vec::new()),
         ModLoader::Fabric => {
+            let safe_mc = mc_version.replace(|c: char| !c.is_ascii_alphanumeric() && c != '.', "_");
             let url = format!(
                 "https://meta.fabricmc.net/v2/versions/loader/{}",
                 urlencoding::encode(mc_version)
             );
-            let entries: Vec<FabricLoaderEntry> = client
-                .get(&url)
-                .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
+            let text = fetch_cached_text(
+                client,
+                storage,
+                &format!("fabric-{}.json", safe_mc),
+                &url,
+                900,
+            )
+            .await?;
+            let entries: Vec<FabricLoaderEntry> = serde_json::from_str(&text)?;
             Ok(entries
                 .into_iter()
-                .take(40)
+                .take(35)
                 .map(|e| LoaderVersionOption {
                     version: e.loader.version,
                     stable: e.loader.stable,
@@ -68,20 +134,23 @@ pub async fn fetch_loader_versions(
                 .collect())
         }
         ModLoader::Quilt => {
+            let safe_mc = mc_version.replace(|c: char| !c.is_ascii_alphanumeric() && c != '.', "_");
             let url = format!(
                 "https://meta.quiltmc.org/v3/versions/loader/{}",
                 urlencoding::encode(mc_version)
             );
-            let entries: Vec<FabricLoaderEntry> = client
-                .get(&url)
-                .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
+            let text = fetch_cached_text(
+                client,
+                storage,
+                &format!("quilt-{}.json", safe_mc),
+                &url,
+                900,
+            )
+            .await?;
+            let entries: Vec<FabricLoaderEntry> = serde_json::from_str(&text)?;
             Ok(entries
                 .into_iter()
-                .take(40)
+                .take(35)
                 .map(|e| {
                     let stable = !e.loader.version.contains("beta");
                     LoaderVersionOption {
@@ -93,46 +162,39 @@ pub async fn fetch_loader_versions(
         }
         ModLoader::NeoForge => {
             let url = "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge";
-            let resp: NeoForgeVersionsResp = client
-                .get(url)
-                .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
+            let text = fetch_cached_text(client, storage, "neoforge-all.json", url, 1800).await?;
+            let resp: NeoForgeVersionsResp = serde_json::from_str(&text)?;
 
-            // NeoForge version mapping: MC 1.21.1 -> prefix "21.1.", MC 1.21 -> "21.0.", MC 1.20.4 -> "20.4."
-            let prefix = neoforge_prefix_for_mc(mc_version);
+            // Supports both 1.20.4 -> "20.4." / 1.21.1 -> "21.1." AND 2026+ year versions 26.1 -> "26.1."
+            let prefixes = neoforge_prefixes_for_mc(mc_version);
             let mut matched: Vec<LoaderVersionOption> = resp
                 .versions
                 .into_iter()
-                .filter(|v| {
-                    if let Some(ref p) = prefix {
-                        v.starts_with(p)
-                    } else {
-                        true
-                    }
-                })
+                .filter(|v| prefixes.iter().any(|p| v.starts_with(p)))
                 .map(|v| {
                     let stable = !v.contains("beta") && !v.contains("alpha");
                     LoaderVersionOption { version: v, stable }
                 })
                 .collect();
             matched.reverse();
-            matched.truncate(40);
+            matched.truncate(35);
             Ok(matched)
         }
         ModLoader::Forge => {
             let mut results = Vec::new();
-            // 1. Fetch promotions for recommended/latest badges
-            let promos: Option<ForgePromotions> = match client
-                .get("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json")
-                .send()
-                .await
-            {
-                Ok(r) => r.json::<ForgePromotions>().await.ok(),
-                Err(_) => None,
-            };
+            // 1. Fast small JSON for recommended & latest builds
+            let promos_text = fetch_cached_text(
+                client,
+                storage,
+                "forge-promos.json",
+                "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",
+                1800,
+            )
+            .await
+            .ok();
+            let promos: Option<ForgePromotions> = promos_text
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok());
 
             let recommended = promos
                 .as_ref()
@@ -143,46 +205,52 @@ pub async fn fetch_loader_versions(
                 .and_then(|p| p.promos.get(&format!("{}-latest", mc_version)))
                 .cloned();
 
-            // 2. Fetch full version list from Maven metadata XML
-            if let Ok(resp) = client
-                .get("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml")
-                .send()
-                .await
+            // 2. Cached Maven metadata for full list
+            if let Ok(xml) = fetch_cached_text(
+                client,
+                storage,
+                "forge-maven-meta.xml",
+                "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml",
+                3600,
+            )
+            .await
             {
-                if let Ok(xml) = resp.text().await {
-                    let re = Regex::new(r"<version>([^<]+)</version>")?;
-                    let prefix = format!("{}-", mc_version);
-                    let mut versions: Vec<String> = re
-                        .captures_iter(&xml)
-                        .filter_map(|c| c.get(1).map(|m| m.as_str().to_string()))
-                        .filter(|v| v.starts_with(&prefix))
-                        .map(|v| v.trim_start_matches(&prefix).to_string())
-                        .collect();
-                    versions.reverse();
-                    for v in versions.into_iter().take(40) {
-                        let is_rec = recommended.as_deref() == Some(v.as_str());
-                        results.push(LoaderVersionOption {
-                            version: v,
-                            stable: is_rec,
-                        });
-                    }
+                let re = Regex::new(r"<version>([^<]+)</version>")?;
+                let prefix = format!("{}-", mc_version);
+                let mut versions: Vec<String> = re
+                    .captures_iter(&xml)
+                    .filter_map(|c| c.get(1).map(|m| m.as_str().to_string()))
+                    .filter(|v| v.starts_with(&prefix))
+                    .map(|v| v.trim_start_matches(&prefix).to_string())
+                    .collect();
+                versions.reverse();
+                for v in versions.into_iter().take(35) {
+                    let is_rec = recommended.as_deref() == Some(v.as_str());
+                    results.push(LoaderVersionOption {
+                        version: v,
+                        stable: is_rec,
+                    });
                 }
             }
 
-            if results.is_empty() {
-                if let Some(rec) = recommended {
-                    results.push(LoaderVersionOption {
-                        version: rec,
-                        stable: true,
-                    });
+            // Ensure recommended/latest appear even if Maven metadata was slow/unavailable
+            if let Some(rec) = recommended {
+                if !results.iter().any(|r| r.version == rec) {
+                    results.insert(
+                        0,
+                        LoaderVersionOption {
+                            version: rec,
+                            stable: true,
+                        },
+                    );
                 }
-                if let Some(lat) = latest {
-                    if !results.iter().any(|r| r.version == lat) {
-                        results.push(LoaderVersionOption {
-                            version: lat,
-                            stable: false,
-                        });
-                    }
+            }
+            if let Some(lat) = latest {
+                if !results.iter().any(|r| r.version == lat) {
+                    results.push(LoaderVersionOption {
+                        version: lat,
+                        stable: false,
+                    });
                 }
             }
 
@@ -191,16 +259,25 @@ pub async fn fetch_loader_versions(
     }
 }
 
-fn neoforge_prefix_for_mc(mc_version: &str) -> Option<String> {
+fn neoforge_prefixes_for_mc(mc_version: &str) -> Vec<String> {
     let parts: Vec<&str> = mc_version.split('.').collect();
     if parts.len() >= 2 && parts[0] == "1" {
         let minor = parts[1];
         let patch = parts.get(2).copied().unwrap_or("0");
-        return Some(format!("{}.{}.", minor, patch));
+        return vec![format!("{}.{}.", minor, patch)];
     }
-    None
+    if parts.len() >= 2 {
+        // Year-based MC versioning (e.g. 26.1 -> "26.1." or "26.1.0.")
+        let mut out = vec![format!("{}.", mc_version)];
+        if parts.len() == 2 {
+            out.push(format!("{}.{}.", parts[0], parts[1]));
+        }
+        return out;
+    }
+    vec![format!("{}.", mc_version)]
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn resolve_loader_profile(
     app: &AppHandle,
     client: &Client,
@@ -287,6 +364,158 @@ pub async fn resolve_loader_profile(
     }
 }
 
+/// Pre-downloads all libraries referenced in Forge/NeoForge `install_profile.json` and `version.json`
+/// using multiple resilient official mirrors (Mojang, Forge, NeoForged, Maven Central) so flaky mirrors
+/// like CreeperHost never break installation.
+async fn prefetch_installer_libraries(
+    app: &AppHandle,
+    client: &Client,
+    storage: &Storage,
+    instance_id: &str,
+    installer_path: &Path,
+    label: &str,
+) -> Result<()> {
+    let lib_root = storage.libraries_dir();
+
+    // 1. Extract bundled `maven/` files + collect library specs from install_profile.json & version.json
+    let installer_owned = installer_path.to_path_buf();
+    let lib_root_clone = lib_root.clone();
+    let libs: Vec<LibraryEntry> = tokio::task::spawn_blocking(move || -> Result<Vec<LibraryEntry>> {
+        let f = std::fs::File::open(&installer_owned)?;
+        let mut archive = zip::ZipArchive::new(f)?;
+        let mut collected = Vec::new();
+
+        // Extract any bundled maven/ artifacts first
+        for i in 0..archive.len() {
+            let Ok(mut entry) = archive.by_index(i) else {
+                continue;
+            };
+            let name = entry.name().to_string();
+            if let Some(rel) = name.strip_prefix("maven/") {
+                if !rel.is_empty() && !entry.is_dir() && !rel.contains("..") {
+                    let dest = lib_root_clone.join(rel);
+                    if !dest.exists() {
+                        if let Some(p) = dest.parent() {
+                            let _ = std::fs::create_dir_all(p);
+                        }
+                        if let Ok(mut out_f) = std::fs::File::create(&dest) {
+                            let _ = std::io::copy(&mut entry, &mut out_f);
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Ok(mut entry) = archive.by_name("install_profile.json") {
+            let mut s = String::new();
+            if entry.read_to_string(&mut s).is_ok() {
+                if let Ok(ip) = serde_json::from_str::<InstallProfile>(&s) {
+                    collected.extend(ip.libraries);
+                }
+            }
+        }
+        if let Ok(mut entry) = archive.by_name("version.json") {
+            let mut s = String::new();
+            if entry.read_to_string(&mut s).is_ok() {
+                if let Ok(vp) = serde_json::from_str::<VersionProfile>(&s) {
+                    collected.extend(vp.libraries);
+                }
+            }
+        }
+        Ok(collected)
+    })
+    .await??;
+
+    if libs.is_empty() {
+        return Ok(());
+    }
+
+    let total = libs.len();
+    let _ = app.emit(
+        "download-progress",
+        DownloadProgressEvent {
+            task_id: format!("loader-libs-{}", instance_id),
+            instance_id: Some(instance_id.to_string()),
+            stage: format!("{} libraries", label),
+            completed_files: 0,
+            total_files: total,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            speed_bytes_per_sec: 0,
+            active_threads: 12,
+            message: format!("Prefetching {} libraries", label),
+            done: false,
+        },
+    );
+
+    let sem = Arc::new(Semaphore::new(16));
+    let mut handles = Vec::new();
+    for lib in libs {
+        let Some(rel) = lib
+            .downloads
+            .as_ref()
+            .and_then(|d| d.artifact.as_ref())
+            .and_then(|a| a.path.clone())
+            .or_else(|| maven_coord_to_path(&lib.name))
+        else {
+            continue;
+        };
+
+        let dest = lib_root.join(&rel);
+        let sha1 = lib
+            .downloads
+            .as_ref()
+            .and_then(|d| d.artifact.as_ref())
+            .and_then(|a| a.sha1.clone());
+
+        if dest.exists() {
+            if let Some(ref exp) = sha1 {
+                if verify_sha1_sync(&dest, exp) {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+        }
+
+        // Build resilient mirror chain: Maven Central + Mojang + Forge + NeoForged + original URL
+        let mut urls: Vec<String> = Vec::new();
+        if let Some(orig) = lib
+            .downloads
+            .as_ref()
+            .and_then(|d| d.artifact.as_ref())
+            .map(|a| a.url.clone())
+            .filter(|u| !u.is_empty())
+        {
+            urls.push(orig);
+        }
+        urls.push(format!("https://libraries.minecraft.net/{}", rel));
+        urls.push(format!("https://maven.minecraftforge.net/{}", rel));
+        urls.push(format!("https://maven.neoforged.net/releases/{}", rel));
+        urls.push(format!("https://repo1.maven.org/maven2/{}", rel));
+
+        let sem = sem.clone();
+        let client = client.clone();
+        handles.push(tokio::spawn(async move {
+            let _permit = sem.acquire_owned().await.ok();
+            for url in urls {
+                if download_single_file(&client, &url, &dest, sha1.as_deref(), None)
+                    .await
+                    .is_ok()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    for h in handles {
+        let _ = h.await;
+    }
+
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn install_via_official_installer(
     app: &AppHandle,
@@ -314,7 +543,7 @@ async fn install_via_official_installer(
             instance_id: Some(instance_id.to_string()),
             stage: format!("{} installer", label),
             completed_files: 0,
-            total_files: 2,
+            total_files: 3,
             downloaded_bytes: 0,
             total_bytes: 0,
             speed_bytes_per_sec: 0,
@@ -331,7 +560,9 @@ async fn install_via_official_installer(
         .await
         .with_context(|| format!("Failed to download {} installer", label))?;
 
-    // Forge/NeoForge headless installer expects launcher_profiles.json in target root
+    // Prefetch all libraries from resilient mirrors before invoking Forge/NeoForge installer!
+    let _ = prefetch_installer_libraries(app, client, storage, instance_id, &installer_path, label).await;
+
     let profiles_json = storage.base_dir.join("launcher_profiles.json");
     if !profiles_json.exists() {
         atomic_write(&profiles_json, br#"{"profiles":{}}"#)?;
@@ -343,8 +574,8 @@ async fn install_via_official_installer(
             task_id: format!("loader-{}", instance_id),
             instance_id: Some(instance_id.to_string()),
             stage: format!("{} patcher", label),
-            completed_files: 1,
-            total_files: 2,
+            completed_files: 2,
+            total_files: 3,
             downloaded_bytes: 0,
             total_bytes: 0,
             speed_bytes_per_sec: 0,
@@ -354,7 +585,6 @@ async fn install_via_official_installer(
         },
     );
 
-    // Prefer java.exe for CLI installer output capture
     let cli_java = if java_exec
         .file_name()
         .and_then(|s| s.to_str())
@@ -375,7 +605,8 @@ async fn install_via_official_installer(
     let installer_clone = installer_path.clone();
     let output = tokio::task::spawn_blocking(move || {
         let mut cmd = Command::new(&cli_java);
-        cmd.arg("-jar")
+        cmd.arg("-Djava.net.preferIPv4Stack=true")
+            .arg("-jar")
             .arg(&installer_clone)
             .arg("--installClient")
             .arg(&base_dir);
@@ -403,8 +634,8 @@ async fn install_via_official_installer(
             task_id: format!("loader-{}", instance_id),
             instance_id: Some(instance_id.to_string()),
             stage: format!("{} ready", label),
-            completed_files: 2,
-            total_files: 2,
+            completed_files: 3,
+            total_files: 3,
             downloaded_bytes: 0,
             total_bytes: 0,
             speed_bytes_per_sec: 0,
@@ -414,13 +645,11 @@ async fn install_via_official_installer(
         },
     );
 
-    // Locate generated version JSON (exact id or matching version dir)
     if profile_path.exists() {
         let raw = std::fs::read_to_string(&profile_path)?;
         return Ok(Some(serde_json::from_str(&raw)?));
     }
 
-    // Fallback scan inside versions/ for newly generated folder matching label
     let lower_label = label.to_lowercase();
     if let Ok(entries) = std::fs::read_dir(storage.versions_dir()) {
         for entry in entries.flatten() {

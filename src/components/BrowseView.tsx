@@ -3,7 +3,6 @@ import {
   Check,
   Download,
   ExternalLink,
-  KeyRound,
   Link2,
   Package,
   Search,
@@ -38,7 +37,6 @@ interface BrowseViewProps {
   instances: Instance[];
   activeInstance: Instance | null;
   onSelectInstance: (id: string) => void;
-  onOpenSettings: () => void;
   onOpenUrlImport: () => void;
   onInstalledMod: (msg: string) => void;
   onInstalledModpack: (inst: Instance) => void;
@@ -50,12 +48,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   instances,
   activeInstance,
   onSelectInstance,
-  onOpenSettings,
   onOpenUrlImport,
   onInstalledMod,
   onInstalledModpack,
 }) => {
-  const [source, setSource] = useState<"modrinth" | "curseforge">("modrinth");
+  const [source, setSource] = useState<"modrinth" | "github">("modrinth");
   const [contentKind, setContentKind] = useState<ContentKind>("mod");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("relevance");
@@ -77,7 +74,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
         value: i.id,
         label: i.name,
         meta: `${i.mcVersion} · ${loaderDisplayName(i.loader)}`,
-        dotColor: loaderDotColor(i.loader),
+        dotColor: i.accentColor || loaderDotColor(i.loader),
       })),
     [instances]
   );
@@ -188,14 +185,20 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
     setError(null);
     try {
       if (item.contentKind === "modpack") {
-        if (item.source !== "modrinth") {
-          throw new Error(
-            "CurseForge modpack import is coming soon; use Modrinth modpacks or drag-and-drop .zip"
-          );
+        if (item.source === "modrinth") {
+          const inst = await api.installModpack(item.id, versionId ?? null);
+          onInstalledModpack(inst);
+          return;
         }
-        const inst = await api.installModpack(item.id, versionId ?? null);
-        onInstalledModpack(inst);
-        return;
+        const res = await api.installFromUrl({
+          url: item.websiteUrl,
+          mode: "new_instance",
+          newInstanceName: item.title,
+        });
+        if (res.createdInstance) {
+          onInstalledModpack(res.createdInstance);
+          return;
+        }
       }
 
       if (!activeInstance) {
@@ -225,13 +228,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
     }
   };
 
-  const isCfKeyMissing = error?.includes("CURSEFORGE_KEY_REQUIRED");
-
   return (
     <div className="h-full flex overflow-hidden animate-page-enter">
       <div className="flex-1 overflow-y-auto px-8 py-6">
         <div className="max-w-[1360px] mx-auto flex flex-col gap-5">
-          {/* Header + Source Switcher */}
+          {/* Header + Source Switcher (Modrinth + GitHub, zero API keys) */}
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <h1 className="text-[28px] leading-[1.15] font-medium text-[#ededed] tracking-[-0.015em]">
               {t.browse.title}
@@ -257,7 +258,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 <span>{t.import.addByUrl}</span>
               </button>
 
-              <SlateSegmented<"modrinth" | "curseforge">
+              <SlateSegmented<"modrinth" | "github">
                 value={source}
                 onChange={(v) => {
                   setSource(v);
@@ -265,13 +266,13 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 }}
                 options={[
                   { value: "modrinth", label: t.browse.sourceModrinth },
-                  { value: "curseforge", label: t.browse.sourceCurseForge },
+                  { value: "github", label: t.browse.sourceGithub },
                 ]}
               />
             </div>
           </div>
 
-          {/* Search & filter bar (single aligned row, 100% custom controls) */}
+          {/* Search & filter bar */}
           <div className="flex items-center gap-2.5 flex-wrap xl:flex-nowrap">
             <div className="relative flex-1 min-w-[180px]">
               <Search
@@ -327,52 +328,21 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           </div>
 
           {/* Results count meta */}
-          {!isCfKeyMissing && (
-            <div className="flex items-center justify-between text-[12px] text-[#85858b]">
-              <span className="font-mono-num flex items-center gap-2">
-                {loading && <SlateSpinner size={12} />}
-                <span>
-                  {loading
-                    ? t.common.loading
-                    : `${totalHits.toLocaleString()} · ${
-                        source === "modrinth" ? "Modrinth" : "CurseForge"
-                      }`}
-                </span>
+          <div className="flex items-center justify-between text-[12px] text-[#85858b]">
+            <span className="font-mono-num flex items-center gap-2">
+              {loading && <SlateSpinner size={12} />}
+              <span>
+                {loading
+                  ? t.common.loading
+                  : `${totalHits.toLocaleString()} · ${
+                      source === "modrinth" ? "Modrinth" : "GitHub"
+                    }`}
               </span>
-              <span>{t.browse.dependenciesNotice}</span>
-            </div>
-          )}
+            </span>
+            <span>{t.browse.dependenciesNotice}</span>
+          </div>
 
-          {/* CurseForge API key required state */}
-          {isCfKeyMissing ? (
-            <div className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-8 flex flex-col gap-3 max-w-[520px] animate-slate-enter">
-              <div className="w-9 h-9 rounded-[8px] bg-[#232325] flex items-center justify-center text-[#a1a1a6]">
-                <KeyRound size={17} strokeWidth={1.5} />
-              </div>
-              <h2 className="text-[16px] font-medium text-[#ededed]">
-                {t.browse.curseforgeKeyMissingTitle}
-              </h2>
-              <p className="text-[13px] text-[#a1a1a6] leading-5">
-                {t.browse.curseforgeKeyMissingBody}
-              </p>
-              <div className="pt-2 flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="h-9 px-4 rounded-[8px] bg-[#ededed] hover:bg-white text-[#141415] text-[13px] font-medium t-fast active:scale-[0.98] cursor-pointer"
-                >
-                  {t.browse.openSettings}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSource("modrinth")}
-                  className="h-9 px-4 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] text-[#ededed] text-[13px] t-fast cursor-pointer"
-                >
-                  {t.browse.sourceModrinth}
-                </button>
-              </div>
-            </div>
-          ) : error ? (
+          {error ? (
             <div className="p-4 rounded-[10px] bg-[#e5484d]/10 border border-[#e5484d]/25 text-[13px] text-[#e5484d]">
               {error}
             </div>
