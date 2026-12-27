@@ -1,4 +1,6 @@
 import { cause, cleanLog, diagnosis } from "../diagnostics";
+import { invoke } from "@tauri-apps/api/core";
+import { suspects, type ModInfo } from "../bisect";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Search, Trash2 } from "lucide-react";
 import type { GameLogEvent, GameStatusEvent, Instance } from "../types";
@@ -52,6 +54,19 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   }, [filtered.length, autoScroll]);
 
   const crash = lastStatus?.status === "crashed" ? logs.filter(l=>l.instanceId===lastStatus.instanceId) : null;
+  const [blamed, setBlamed] = useState<string[]>([]);
+  const crashedId = lastStatus?.status === "crashed" ? lastStatus.instanceId : null;
+  useEffect(() => {
+    setBlamed([]);
+    if (!crashedId) return;
+    let current = true;
+    Promise.all([
+      invoke<string | null>("crash_report", { instanceId: crashedId }),
+      invoke<ModInfo[]>("mod_graph", { instanceId: crashedId }),
+    ]).then(([report, mods]) => { if (current && report) setBlamed(suspects(report, mods)); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [crashedId]);
   const handleCopy = async (rows = filtered) => {
     const text = rows
       .map((l) => `[${l.timestamp}] [${l.level}] ${l.line}`)
@@ -67,6 +82,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
         <strong>Minecraft завершился с ошибкой {lastStatus.exitCode}</strong>
         <p className="mt-1 text-white/70">{diagnosis(crash.map(l=>l.line).join("\n"))}</p>
         {cause(crash.map(l=>l.line).join("\n")) && <p className="mt-1 font-mono-num text-[11px] text-red-300 break-all select-text">{cause(crash.map(l=>l.line).join("\n"))}</p>}
+        {blamed.length > 0 && <p className="mt-2 break-all">В crash-report упоминаются: <strong>{blamed.join(", ")}</strong>. Это подсказка, а не точный приговор.</p>}
         <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
           {([
             ["Java и память", () => onSettings(lastStatus.instanceId)],

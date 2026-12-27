@@ -41,6 +41,50 @@ export function Worlds({ instanceId }: { instanceId: string }) {
             {formatBytes(w.size)}
           </div>
         ))}
+      <WorldBackups instanceId={instanceId} />
+    </div>
+  );
+}
+
+const backupDate = (name: string) =>
+  name.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d).*$/, "$3.$2.$1 $4:$5:$6");
+
+function WorldBackups({ instanceId }: { instanceId: string }) {
+  const [list, set] = useState<string[]>([]);
+  const [confirm, ask] = useState("");
+  const [busy, wait] = useState(false);
+  const [message, tell] = useState("");
+  const load = () => invoke<string[]>("world_backups", { instanceId }).then(set).catch((e) => tell(String(e)));
+  useEffect(() => { void load(); }, [instanceId]);
+  const run = async (restoreName: string | null) => {
+    wait(true);
+    ask("");
+    tell("");
+    try {
+      await invoke("world_backup", { instanceId, restoreName });
+      await load();
+      tell(restoreName ? "Миры восстановлены. Прежнее состояние сохранено новой копией." : "Готово");
+    } catch (e) {
+      tell(String(e));
+    } finally {
+      wait(false);
+    }
+  };
+  return (
+    <div className="pt-3 border-t border-white/10 space-y-2 text-[13px]">
+      <div className="flex items-center gap-3">
+        <span className="flex-1">Копии миров (хранятся 3 последние)</span>
+        <button className={button} disabled={busy} onClick={() => run(null)}>Создать копию</button>
+      </div>
+      {list.map((name) => (
+        <div key={name} className="flex items-center gap-3">
+          <span className="flex-1">{backupDate(name)}</span>
+          <button className={button} disabled={busy} onClick={() => (confirm === name ? run(name) : ask(name))}>
+            {confirm === name ? "Заменить все миры этой копией?" : "Восстановить"}
+          </button>
+        </div>
+      ))}
+      {message && <p className="text-white/70">{message}</p>}
     </div>
   );
 }

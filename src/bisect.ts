@@ -39,3 +39,17 @@ export function nextRound(mods: ModInfo[], suspects: string[]) {
 export function narrow(suspects: string[], enabled: string[], crashed: boolean) {
   return suspects.filter(s => enabled.includes(s) === crashed);
 }
+
+/** Enabled mods named by the stack trace, in order of appearance. */
+export function suspects(report: string, mods: ModInfo[]) {
+  // "System Details" lists every installed mod, so it says nothing about the culprit.
+  const trace = report.split("-- System Details --")[0];
+  const pattern = /TRANSFORMER\/([a-z0-9_-]+)[@.]|from mod ([a-z0-9_-]+)|\[([^\[\]\n%!/]+\.jar)[%!:]/gi;
+  const found = new Set<string>();
+  for (const [, id, mixin, jar] of trace.matchAll(pattern)) {
+    const mod = mods.find(m => m.enabled && (jar ? m.fileName === jar
+      : !BUILTIN.includes(id ?? mixin) && m.ids.includes(id ?? mixin)));
+    if (mod) found.add(mod.fileName);
+  }
+  return [...found].slice(0, 3);
+}

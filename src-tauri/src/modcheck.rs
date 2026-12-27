@@ -107,11 +107,99 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn backup_saves(storage: &Storage, id: &str) -> std::io::Result<()> {
+const KEEP_BACKUPS: usize = 3;
+
+fn backup_root(storage: &Storage, id: &str) -> std::path::PathBuf {
+    storage.base_dir.join("world-backups").join(id)
+}
+
+/// Finished backups, newest first.
+fn backups(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(root).into_iter().flatten().flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| !n.ends_with(".partial"))
+        .collect();
+    names.sort_by(|a, b| b.cmp(a));
+    names
+}
+
+fn prune(root: &Path) {
+    for old in backups(root).into_iter().skip(KEEP_BACKUPS) {
+        let _ = fs::remove_dir_all(root.join(old));
+    }
+}
+
+/// Copies the worlds without pruning, so a restore never deletes its own source.
+fn copy_saves(storage: &Storage, id: &str) -> std::io::Result<()> {
     let saves = storage.instance_dir(id).join("saves");
     if !saves.is_dir() { return Ok(()); }
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    copy_dir(&saves, &storage.base_dir.join("world-backups").join(id).join(stamp))
+    let root = backup_root(storage, id);
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%.3f").to_string();
+    let partial = root.join(format!("{stamp}.partial"));
+    copy_dir(&saves, &partial)?;
+    fs::rename(partial, root.join(stamp))
+}
+
+fn backup_saves(storage: &Storage, id: &str) -> std::io::Result<()> {
+    copy_saves(storage, id)?;
+    prune(&backup_root(storage, id));
+    Ok(())
+}
+
+fn restore(storage: &Storage, id: &str, name: &str) -> anyhow::Result<()> {
+    let root = backup_root(storage, id);
+    anyhow::ensure!(backups(&root).iter().any(|n| n == name), "Копия не найдена");
+    copy_saves(storage, id)?;
+    let dir = storage.instance_dir(id);
+    let saves = dir.join("saves");
+    let next = tempfile::tempdir_in(&dir)?;
+    copy_dir(&root.join(name), &next.path().join("saves"))?;
+    let old = next.path().join("old");
+    if saves.exists() { fs::rename(&saves, &old)?; }
+    if let Err(e) = fs::rename(next.path().join("saves"), &saves) {
+        let _ = fs::rename(&old, &saves);
+        return Err(e.into());
+    }
+    prune(&root);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn world_backups(state: State<'_, AppState>, instance_id: String) -> Vec<String> {
+    backups(&backup_root(&state.storage, &instance_id))
+}
+
+/// Without a name creates a backup, with a name restores it.
+#[tauri::command]
+pub async fn world_backup(state: State<'_, AppState>, instance_id: String, restore_name: Option<String>) -> Result<(), String> {
+    if state.running.lock().await.contains_key(&instance_id) {
+        return Err("Закройте игру".into());
+    }
+    let _guard = crate::workshop::lock(&instance_id)?;
+    let storage = state.storage.clone();
+    tokio::task::spawn_blocking(move || match restore_name {
+        Some(name) => restore(&storage, &instance_id, &name),
+        None => backup_saves(&storage, &instance_id).map_err(Into::into),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
+}
+
+/// The newest crash report written since the last launch.
+#[tauri::command]
+pub fn crash_report(state: State<'_, AppState>, instance_id: String) -> Option<String> {
+    let dir = state.storage.instance_dir(&instance_id);
+    let launched = fs::metadata(dir.join("launches.txt")).ok()?.modified().ok()?;
+    let (_, path) = fs::read_dir(dir.join("crash-reports")).ok()?.flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "txt"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .filter(|(time, _)| *time >= launched)
+        .max()?;
+    let mut bytes = Vec::new();
+    fs::File::open(path).ok()?.take(512 * 1024).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Enables exactly the listed mods (names without ".disabled"); all others are disabled.
@@ -140,6 +228,24 @@ pub async fn set_enabled_mods(state: State<'_, AppState>, instance_id: String, e
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restores_worlds_and_keeps_three_backups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let storage = Storage { base_dir: tmp.path().to_path_buf() };
+        let world = storage.instance_dir("a").join("saves").join("level");
+        fs::create_dir_all(storage.instance_dir("a").join("saves")).unwrap();
+        fs::write(&world, "old").unwrap();
+        backup_saves(&storage, "a").unwrap();
+        let first = backups(&backup_root(&storage, "a"))[0].clone();
+        for _ in 0..3 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            fs::write(&world, "new").unwrap();
+            if backups(&backup_root(&storage, "a")).len() < 3 { backup_saves(&storage, "a").unwrap(); }
+        }
+        restore(&storage, "a", &first).unwrap();
+        assert_eq!(fs::read_to_string(&world).unwrap(), "old");
+        assert_eq!(backups(&backup_root(&storage, "a")).len(), 3);
+    }
     #[test]
     fn reads_required_dependencies() {
         let mut info = ModInfo::default();
