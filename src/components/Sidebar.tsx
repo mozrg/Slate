@@ -1,4 +1,5 @@
 import {menu} from "./WorkspaceUI"
+import { SlateNavButton } from "./SlateUI";
 import React, { useState } from "react";
 import {
   Check,
@@ -177,34 +178,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {t.nav.workspace}
         </div>
         <nav className="flex flex-col gap-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activePage === item.id;
-            return (
-              <button
-                key={item.id} aria-current={isActive?"page":undefined}
-                type="button"
-                onClick={() => onNavigate(item.id)}
-                className={`h-9 px-2.5 rounded-[8px] border flex items-center justify-between text-[14px] t-fast cursor-pointer ${
-                  isActive
-                    ? "surface-active text-[#ededed] font-medium"
-                    : "border-transparent text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#19191b]"
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-4 flex items-center justify-center shrink-0">
-                    <Icon
-                      size={16}
-                      strokeWidth={1.5}
-                      className={isActive ? "text-[#ededed]" : "text-[#85858b]"}
-                    />
-                  </span>
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.meta}
-              </button>
-            );
-          })}
+          {navItems.map((item) => (
+            <SlateNavButton
+              key={item.id}
+              active={activePage === item.id}
+              icon={item.icon}
+              label={item.label}
+              meta={item.meta}
+              onClick={() => onNavigate(item.id)}
+            />
+          ))}
         </nav>
 
         {/* Pinned / Quick instances */}

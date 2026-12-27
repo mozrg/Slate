@@ -404,10 +404,6 @@
 .catalog-toolbar > div:empty {
   display: none;
 }
-.catalog-page .surface-active {
-  box-shadow: none;
-  border-color: transparent;
-}
 @container (max-width:780px) {
   .catalog-toolbar > span:nth-child(2) {
     order: 4;

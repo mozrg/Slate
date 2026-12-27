@@ -2,6 +2,48 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Minus, Plus, Search, LayoutGrid, List } from "lucide-react";
 
+// Use the original sidebar button for both navigation levels.
+type NavIcon = React.FC<{ size?: number; strokeWidth?: number; className?: string }>;
+
+function navAppearance(active: boolean) {
+  return active
+    ? "surface-active text-[#ededed] font-medium"
+    : "border-transparent text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#19191b]";
+}
+
+export function SlateNavButton({
+  icon: Icon, label, active, meta, tab = false, disabled, onClick,
+}: {
+  icon: NavIcon;
+  label: string;
+  active: boolean;
+  meta?: React.ReactNode;
+  tab?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-current={!tab && active ? "page" : undefined}
+      aria-pressed={tab ? active : undefined}
+      disabled={disabled}
+      onClick={onClick}
+      className={`h-9 px-2.5 rounded-[8px] border flex items-center text-[14px] t-fast cursor-pointer ${
+        tab ? "justify-center" : "justify-between"
+      } ${navAppearance(active)}`}
+    >
+      <span className="flex items-center gap-2.5 min-w-0">
+        <span className="w-4 flex items-center justify-center shrink-0">
+          <Icon size={16} strokeWidth={1.5} className={active ? "text-[#ededed]" : "text-[#85858b]"} />
+        </span>
+        <span className="truncate">{label}</span>
+      </span>
+      {meta}
+    </button>
+  );
+}
+
 type LayoutMode = "grid" | "list";
 export function ViewSwitch({ mode, onChange, label }: {
   mode: LayoutMode;
@@ -12,6 +54,7 @@ export function ViewSwitch({ mode, onChange, label }: {
     <div className="library-switch" role="group" aria-label={label}>
       {([["grid", "Сетка", LayoutGrid], ["list", "Список", List]] as const).map(([id, title, Icon]) => (
         <button type="button" key={id} title={title} aria-label={title} aria-pressed={mode === id}
+          className={`size-9 grid place-items-center border rounded-[8px] t-fast cursor-pointer ${navAppearance(mode === id)}`}
           onClick={() => onChange(id)}>
           <Icon size={16} strokeWidth={1.5} />
         </button>

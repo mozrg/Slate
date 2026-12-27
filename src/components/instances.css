@@ -4,11 +4,11 @@
   container-type: inline-size;
   background-clip: padding-box;
 }
-.instance-page :is(.border, .border-t, .border-b, .border-r, .border-l),
+.instance-page :is(.border, .border-t, .border-b, .border-r, .border-l):not(.surface-active),
 .instance-page button[class~="bg-white/5"] {
   border-color: transparent;
 }
-.instance-page :is(.surface-active, .btn-secondary-highlight, .btn-primary-highlight) {
+.instance-page :is(.btn-secondary-highlight, .btn-primary-highlight) {
   box-shadow: none;
 }
 .instance-page .library-add {
@@ -22,12 +22,7 @@
 .instance-tabs {
   display: flex;
   gap: 4px;
-  padding: 4px;
-  border-radius: 11px;
-  background: var(--surface);
 }
-.library-switch button,
-.instance-tabs button,
 .instance-action {
   display: inline-flex;
   align-items: center;
@@ -39,29 +34,11 @@
   color: var(--text-secondary);
   font-size: 13px;
   white-space: nowrap;
-}
-.library-switch button {
-  width: 34px;
-  height: 29px;
-  padding: 0;
-}
-.instance-action {
   background: var(--bg-raised);
 }
-.library-switch button:hover,
-.instance-tabs button:hover,
 .instance-action:hover {
   background: var(--bg-raised-hover);
   color: var(--text-primary);
-}
-#slate-sidebar nav button[aria-current="page"],
-.library-switch button[aria-pressed="true"],
-.instance-tabs button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg-raised));
-  color: var(--text-primary);
-  font-weight: 500;
-  border: 1px solid transparent;
-  box-shadow: none;
 }
 .instance-action:disabled {
   opacity: 0.55;
@@ -72,19 +49,9 @@
 .instance-tabs {
   flex-wrap: wrap;
 }
-.instance-tabs button,
-#slate-sidebar nav button {
-  font-size: 14px;
-  height: 34px;
-  gap: 8px;
-}
-.instance-tabs button:not([aria-pressed="true"]) svg {
-  color: var(--text-muted);
-}
 .instance-tabs button {
   flex: 1 0 auto;
-  border: 1px solid transparent;
-  padding-inline: 8px;
+  min-width: 0;
 }
 .instance-panel {
   background: var(--surface);

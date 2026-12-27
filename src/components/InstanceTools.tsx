@@ -1,5 +1,5 @@
 import { menu } from "./WorkspaceUI";
-import { SlateSpinner } from "./SlateUI";
+import { SlateNavButton, SlateSpinner } from "./SlateUI";
 import { Maintenance, Worlds } from "./Maintenance";
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -216,10 +216,15 @@ export function InstanceTools({
     <section className="instance-tools text-[13px]">
       <nav className="instance-tabs" aria-label="Разделы сборки">
         {tabs.map(([id, label, Icon]) => (
-          <button key={id} disabled={busy} aria-pressed={tab === id} onClick={() => select(id)}>
-            <Icon size={16} strokeWidth={1.5} />
-            {label}
-          </button>
+          <SlateNavButton
+            key={id}
+            tab
+            icon={Icon}
+            label={label}
+            active={tab === id}
+            disabled={busy}
+            onClick={() => select(id)}
+          />
         ))}
       </nav>
       {tab && (
