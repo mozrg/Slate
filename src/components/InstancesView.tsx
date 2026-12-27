@@ -1,7 +1,7 @@
-import { Collection } from "./Personalize";
+import { Minimize2 } from "lucide-react";
 import {invoke} from "@tauri-apps/api/core";
 import { InstanceTools } from "./InstanceTools";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Compass,
   Copy,
@@ -93,33 +93,43 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   }
   const [revision, refreshFiles] = useState(0);
   const [contentKind, setContentKind] = useState<ContentKind>("mod");
-  const [contentItems, setContentItems] = useState<InstalledMod[]>([]);
+  const cache=useRef(new Map<string, {items: InstalledMod[], count:number, at:number}>());
+  const cacheKey=activeInstance?.id+":"+contentKind;
+  const [,redraw]=useState(0);
+  const contentItems=cache.current.get(cacheKey)?.items??[];
   const [loadingContent, setLoadingContent] = useState(true);
 
   const [busyFiles, setBusyFiles] = useState(new Set<string>());
   const [fileError, setFileError] = useState("");
   const generation = useRef(0);
 
-  useEffect(() => {
-    const current = ++generation.current;
-    setPreview(null);
-    setBusyFiles(new Set());
-    setFileError("");
-    setContentItems([]);
-    setLoadingContent(Boolean(activeInstance));
-    if (activeInstance) {
-      api.listInstalledContent(activeInstance.id, contentKind)
-        .then(list => { if (current === generation.current) setContentItems(list); })
-        .catch(err => { if (current === generation.current) setFileError(String(err)); })
-        .finally(() => { if (current === generation.current) setLoadingContent(false); });
-    }
-    return () => { generation.current++; };
-  }, [activeInstance?.id, activeInstance?.modCount, contentKind, revision]);
+  React.useLayoutEffect(() => {
+    const current=++generation.current;
+    setPreview(null);setBusyFiles(new Set());setFileError("");
+    if(!activeInstance)return;
+    const saved=cache.current.get(cacheKey);
+    setLoadingContent(!saved);
+    if(saved && saved.count===activeInstance.modCount && Date.now()-saved.at<30000)return;
+    api.listInstalledContent(activeInstance.id,contentKind)
+      .then(items=>{
+        if(current!==generation.current)return;
+        cache.current.set(cacheKey,{items,count:activeInstance.modCount,at:Date.now()});
+        redraw(v=>v+1);
+      }).catch(e=>{if(current===generation.current)setFileError(String(e))})
+      .finally(()=>{if(current===generation.current)setLoadingContent(false)});
+    return ()=>{generation.current++};
+  },[cacheKey,activeInstance?.modCount,revision]);
+  function setContentItems(change:(prev:InstalledMod[])=>InstalledMod[]){
+    const saved=cache.current.get(cacheKey);
+    if(saved){saved.items=change(saved.items);redraw(v=>v+1)}
+  }
 
   const changeFile = async (item: InstalledMod, remove = false) => {
     if (!activeInstance || busyFiles.has(item.fileName)) return;
     const current = generation.current;
     const name = item.fileName;
+    const snapshot=cache.current.get(cacheKey);
+    if(snapshot)snapshot.at=0;
     setFileError("");
     setBusyFiles(prev => new Set(prev).add(name));
     try {
@@ -198,6 +208,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             {t.instances.title}
           </h1>
           <div className="flex items-center gap-2">
+            {activeInstance&&<button className="h-9 px-3 rounded-[8px] bg-[#19191b] hover:bg-[#232325] border border-white/10 text-[13px] text-[#a1a1a6] hover:text-white flex items-center gap-2 cursor-pointer" onClick={()=>window.dispatchEvent(new Event("mini"))}><Minimize2 size={14}/>Мини</button>}
             <button
               type="button"
               onClick={onImportFile}
@@ -265,10 +276,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           </div>
         ) : (
           <>
-            <Collection items={instances} active={activeInstance} select={onSelectInstance}/>
             {/* Active Instance Spotlight Panel */}
             <section
-              key={`spotlight:${activeInstance.id}`}
               className="rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] overflow-hidden animate-slate-enter"
             >
               <div className="p-6 flex items-center justify-between gap-6">
@@ -510,7 +519,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
             <InstanceTools key={`tools:${activeInstance.id}`} instance={activeInstance}
               disabled={activeInstance.isRunning || isPreparingActive} launch={onLaunch}
-              changed={() => { refreshFiles(v => v + 1); onModsChanged(); }} />
+              changed={() => { const saved=cache.current.get(activeInstance.id+":mod");if(saved)saved.at=0;refreshFiles(v => v + 1); onModsChanged(); }} />
 
             {/* Asymmetric two-column layout */}
             <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-6 items-start">
@@ -688,7 +697,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       <div
                         key={item.fileName.replace(/\.disabled$/, "") + ":" + idx}
                         style={{ "--stagger-i": idx } as React.CSSProperties}
-                        className="h-12 px-3 rounded-[8px] hover:bg-[#232325]/60 flex items-center justify-between gap-3 t-fast animate-stagger"
+                        className="h-12 px-3 rounded-[8px] hover:bg-[#232325]/60 flex items-center justify-between gap-3 t-fast"
                       >
                         <div className="min-w-0 flex-1">
                           <div

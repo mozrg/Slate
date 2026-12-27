@@ -6,7 +6,8 @@ export default async function handler(req, res) {
   const input = new URL(req.url, "https://localhost").searchParams;
   const path = input.get("path") || "";
   if (path !== "mods/search" && !/^mods\/[1-9]\d{0,10}\/files$/.test(path)) return fail(400);
-  const apiKey = process.env.CURSEFORGE_API_KEY;
+  const apiKey = process.env.CURSEFORGE_API_KEY?.trim();
+  res.setHeader("X-Slate-Catalog", "1");
   if (!apiKey) return fail(503);
   const ip = String(req.headers["x-real-ip"] || req.socket?.remoteAddress || "").slice(0, 64);
   const minute = Math.floor(Date.now() / 60000);
@@ -36,10 +37,11 @@ export default async function handler(req, res) {
   }
   try {
     const reply = await fetch(target, {
-      headers: { "x-api-key": apiKey },
+      headers: { "x-api-key": apiKey, Accept:"application/json", "User-Agent":"SlateLauncher/1.0" },
       redirect: "error",
       signal: AbortSignal.timeout(12000),
     });
+    if ([401,403].includes(reply.status)) return fail(424);
     if (!reply.ok) return fail(reply.status === 429 ? 429 : 502);
     const { data, pagination } = await reply.json();
     if (!Array.isArray(data) || !pagination) return fail(502);

@@ -1,3 +1,4 @@
+import { SlateCheckbox } from "./SlateUI";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatBytes } from "../utils/format";
@@ -199,18 +200,14 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
           Применить {ram} МБ
         </button>
       )}
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={auto}
-          disabled={busy}
-          onChange={(e) => {
-            const on = e.target.checked;
-            void run(async () => enable(await call<boolean>("auto", on ? "enable" : "disable")));
-          }}
-        />
-        При старте очищать кэш старше 30 дней и неиспользуемые Java от Slate старше 90 дней
-      </label>
+      <SlateCheckbox
+        checked={auto}
+        disabled={busy}
+        onChange={(on) =>
+          void run(async () => enable(await call<boolean>("auto", on ? "enable" : "disable")))
+        }
+        label="При старте очищать кэш старше 30 дней и неиспользуемые Java от Slate старше 90 дней"
+      />
       <div className="pt-3 border-t border-white/10 flex flex-wrap gap-2">
         <button
           className={button}

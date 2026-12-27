@@ -16,11 +16,17 @@ fn api(
         .filter(|s| s.starts_with("https://"))
         .unwrap_or("https://slate-website-mauve.vercel.app");
     let client = Client::builder()
+        .user_agent(concat!(
+            "SlateLauncher/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/mozrg/Slate)"
+        ))
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
     let mut req = client
         .get(format!("{}/api/curseforge", base.trim_end_matches('/')))
+        .header("Accept", "application/json")
         .query(&[("path", path)]);
     if let Some(version) = mc {
         req = req.query(&[("gameVersion", version)])
@@ -38,6 +44,27 @@ fn api(
         }
     }
     Ok(req)
+}
+async fn request<T: serde::de::DeserializeOwned>(req: reqwest::RequestBuilder) -> Result<T> {
+    let response = req
+        .send()
+        .await
+        .map_err(|_| anyhow::anyhow!("Нет связи с каталогом Slate"))?;
+    let code = response.status().as_u16();
+    match code {
+        200 => response
+            .json()
+            .await
+            .map_err(|_| anyhow::anyhow!("Сервер Slate вернул неверный формат каталога")),
+        401 | 403 => anyhow::bail!(
+            "Vercel отклонил запрос каталога ({code}). Проверьте доступ к сайту Slate."
+        ),
+        404 => anyhow::bail!("Серверный маршрут CurseForge не опубликован (404)"),
+        424 => anyhow::bail!("CurseForge отклонил серверный ключ или доступ к Minecraft"),
+        503 => anyhow::bail!("На сервере Slate не настроен ключ CurseForge"),
+        429 => anyhow::bail!("Слишком много запросов. Повторите через минуту."),
+        _ => anyhow::bail!("Каталог CurseForge недоступен ({code})"),
+    }
 }
 #[derive(Deserialize)]
 struct Page<T> {
@@ -98,21 +125,18 @@ pub async fn search(
         "newest" => 11,
         _ => 1,
     };
-    let page = api("mods/search", mc, loader)?
-        .query(&[
-            ("gameId", 432),
-            ("classId", class),
-            ("sortField", sort),
-            ("index", offset),
-            ("pageSize", limit.min(50)),
-        ])
-        .query(&[("searchFilter", query), ("sortOrder", "desc")])
-        .send()
-        .await?
-        .error_for_status()
-        .context("Сервис CurseForge временно недоступен")?
-        .json::<Page<Project>>()
-        .await?;
+    let page: Page<Project> = request(
+        api("mods/search", mc, loader)?
+            .query(&[
+                ("gameId", 432),
+                ("classId", class),
+                ("sortField", sort),
+                ("index", offset),
+                ("pageSize", limit.min(50)),
+            ])
+            .query(&[("searchFilter", query), ("sortOrder", "desc")]),
+    )
+    .await?;
     Ok(ModSearchResponse {
         offset,
         limit,
@@ -193,13 +217,11 @@ async fn files(
 ) -> Result<Vec<File>> {
     let mut list = vec![];
     for page in 0..20 {
-        let result = api(&format!("mods/{id}/files"), mc, loader)?
-            .query(&[("pageSize", 50), ("index", page * 50)])
-            .send()
-            .await?
-            .error_for_status()?
-            .json::<Page<File>>()
-            .await?;
+        let result: Page<File> = request(
+            api(&format!("mods/{id}/files"), mc, loader)?
+                .query(&[("pageSize", 50), ("index", page * 50)]),
+        )
+        .await?;
         let done = result.data.is_empty()
             || result.pagination.total <= (page * 50 + result.data.len()) as u64;
         list.extend(result.data.into_iter().filter(|f| {

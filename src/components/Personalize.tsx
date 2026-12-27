@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { SlateMark } from "./SlateVisuals";
 import type { Instance } from "../types";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { SlateSlider } from "./SlateUI";
-import { Grid2X2, Minimize2, Star } from "lucide-react";
+import { SlateSelect, SlateSlider } from "./SlateUI";
+import { Maximize2, Play, Square, LoaderCircle, Minus, X } from "lucide-react";
 
 const btn =
   "inline-flex items-center gap-2 text-[13px] px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 aria-pressed:text-[var(--accent)] cursor-pointer";
@@ -88,7 +89,7 @@ function Picker({ id, video = false }: { id: string; video?: boolean }) {
   return (
     <div className="flex items-center gap-2">
       <label className={btn}>
-        {video ? "Фон · фото или видео" : "Обложка"}
+        {"Фон · фото или видео"}
         <input
           type="file"
           className="hidden"
@@ -195,16 +196,15 @@ export function ThemeOptions() {
           ))}
         </div>
         <div className="flex gap-4 items-center">
-          <select
-            aria-label="Шрифт"
-            className="bg-[#232325] rounded-md p-2"
+          <SlateSelect
             value={prefs.font}
-            onChange={(e) => change({ font: e.target.value })}
-          >
-            {["IBM Plex Sans", "Segoe UI", "Arial", "JetBrains Mono"].map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
+            options={["IBM Plex Sans", "Segoe UI", "Arial", "JetBrains Mono"].map((value) => ({
+              value,
+              label: value,
+            }))}
+            onChange={(font) => change({ font })}
+            className="w-44"
+          />
           <div className="flex-1">
             Масштаб · {prefs.scale}%
             <SlateSlider
@@ -223,121 +223,93 @@ export function ThemeOptions() {
     </details>
   );
 }
-function Cover({ item, active, select }: { item: Instance; active: boolean; select: () => void }) {
-  const asset = useMedia("cover:" + item.id);
-  return (
-    <button
-      aria-pressed={active}
-      onClick={select}
-      className="rounded-xl bg-[#19191b] overflow-hidden border border-white/10 aria-pressed:border-[var(--accent)] text-left cursor-pointer hover:bg-white/10"
-    >
-      {asset ? (
-        <img src={asset.url} className="h-24 w-full object-cover" alt="" />
-      ) : (
-        <div className="h-24 flex items-center justify-center font-mono text-white/60 bg-white/5">
-          {item.mcVersion} · {item.loader}
-        </div>
-      )}
-      <div className="truncate p-3">{item.name}</div>
-    </button>
-  );
-}
-export function Collection({
+export function MiniPlayer({
   items,
   active,
   select,
+  restore,
+  start,
+  stop,
+  preparing,
 }: {
   items: Instance[];
-  active: Instance;
+  active: Instance | null;
   select: (id: string) => void;
+  restore: () => void;
+  start: (i: Instance) => void;
+  stop: (id: string) => void;
+  preparing: string | null;
 }) {
-  const [grid, toggle] = useState(() => localStorage.getItem("slate.grid") === "1");
-  const [filter, choose] = useState("");
-  const [groups, save] = useState<Record<string, string>>(() =>
-    JSON.parse(localStorage.getItem("slate.groups") || "{}"),
-  );
-  const [stars, star] = useState<string[]>(() => JSON.parse(localStorage.getItem("slate.stars") || "[]"));
-  const fav = stars.includes(active.id);
-  const top = items.slice().sort((a, b) => b.playTimeSecs - a.playTimeSecs)[0];
+  const win = getCurrentWindow();
   return (
-    <div className="space-y-3 text-[13px]">
-      <div className="flex gap-2 flex-wrap items-center">
-        <button
-          className={btn}
-          aria-pressed={grid}
-          onClick={() => {
-            localStorage.setItem("slate.grid", grid ? "0" : "1");
-            toggle(!grid);
-          }}
-        >
-          <Grid2X2 size={15} />
-          Сетка
+    <div className="flex flex-col h-full bg-[#141415] animate-page-enter">
+      <div
+        data-tauri-drag-region
+        className="flex gap-2 items-center px-4 h-10 border-b border-white/10 bg-[#0f0f10]"
+      >
+        <strong className="pointer-events-none">Slate</strong>
+        <span className="mr-auto text-xs text-[#85858b] pointer-events-none">Мини</span>
+        <button className="mini-control" title="Развернуть Slate" onClick={restore}>
+          <Maximize2 size={14} />
         </button>
-        <button
-          className={btn}
-          aria-pressed={fav}
-          title="Избранное"
-          onClick={() => {
-            const s = fav ? stars.filter((v) => v !== active.id) : [...stars, active.id];
-            star(s);
-            localStorage.setItem("slate.stars", JSON.stringify(s));
-          }}
-        >
-          <Star size={15} />
+        <button className="mini-control" title="Свернуть" onClick={() => win.minimize()}>
+          <Minus size={15} />
         </button>
-        <select
-          aria-label="Группа"
-          className="rounded-lg p-2 bg-[#19191b]"
-          value={filter}
-          onChange={(e) => {
-            choose(e.target.value);
-            toggle(true);
-          }}
-        >
-          <option value="">Все группы</option>
-          <option value="*">Избранное</option>
-          {[...new Set(Object.values(groups))].filter(Boolean).map((g) => (
-            <option key={g}>{g}</option>
-          ))}
-        </select>
-        <input
-          key={active.id}
-          className="bg-white/5 rounded-lg px-3 h-8 w-40"
-          aria-label="Группа текущей сборки"
-          placeholder="Группа сборки"
-          maxLength={36}
-          defaultValue={groups[active.id] || ""}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-          onBlur={(e) => {
-            const g = { ...groups, [active.id]: e.target.value.trim() };
-            save(g);
-            localStorage.setItem("slate.groups", JSON.stringify(g));
-            if (filter && filter !== "*" && !Object.values(g).includes(filter)) choose("");
-          }}
-        />
-        <Picker id={"cover:" + active.id} />
-        <button className={btn + " ml-auto"} onClick={() => window.dispatchEvent(new Event("mini"))}>
-          <Minimize2 size={14} />
-          Мини
+        <button className="mini-control hover:bg-red-500/30" title="Закрыть" onClick={() => win.close()}>
+          <X size={15} />
         </button>
       </div>
-      {grid && (
-        <>
-          <div className="grid grid-cols-3 gap-3">
-            {items
-              .filter((i) => !filter || (filter === "*" ? stars.includes(i.id) : groups[i.id] === filter))
-              .map((i) => (
-                <Cover key={i.id} item={i} active={i.id === active.id} select={() => select(i.id)} />
-              ))}
+      {active ? (
+        <div className="flex flex-col justify-center flex-1 p-4 gap-3">
+          <div className="flex items-center gap-3">
+            {active.iconDataUrl ? (
+              <img src={active.iconDataUrl} className="size-10 rounded-xl" alt="" />
+            ) : (
+              <div className="size-10 grid place-items-center rounded-xl bg-white/5">
+                <SlateMark size={30} />
+              </div>
+            )}
+            <SlateSelect
+              className="flex-1 min-w-0"
+              value={active.id}
+              options={items.map((i) => ({
+                value: i.id,
+                label: i.name,
+                meta: i.mcVersion,
+                dotColor: i.accentColor || "#4cc38a",
+              }))}
+              onChange={select}
+            />
           </div>
-          {top.playTimeSecs > 0 && (
-            <div className="text-white/60">
-              Больше всего времени в {top.name} · {Math.floor(top.playTimeSecs / 60)} мин
-            </div>
-          )}
-        </>
+          <div className="flex items-center gap-2 text-[12px] text-[#a1a1a6]">
+            <span className="capitalize">{active.loader}</span> · {active.mcVersion} · {active.memoryMb} МБ
+            <span className="ml-auto flex gap-2 items-center">
+              <span
+                className="size-1.5 rounded-full"
+                style={{ background: preparing ? "#f7de77" : "var(--accent)" }}
+              />
+              {active.isRunning ? "В игре" : preparing ? "Подготовка" : "Готово"}
+            </span>
+          </div>
+          <button
+            className="h-10 rounded-lg font-medium bg-[#ededed] text-[#141415] cursor-pointer hover:brightness-90 flex items-center justify-center gap-2 disabled:opacity-60"
+            disabled={!!preparing && !active.isRunning}
+            onClick={() => (active.isRunning ? stop(active.id) : start(active))}
+          >
+            {active.isRunning ? (
+              <Square size={14} />
+            ) : preparing ? (
+              <LoaderCircle className="animate-spin" size={16} />
+            ) : (
+              <Play size={15} fill="currentColor" />
+            )}
+            {active.isRunning ? "Остановить" : preparing ? "Запускаем…" : "Играть"}
+          </button>
+        </div>
+      ) : (
+        <button className="m-auto" onClick={restore}>
+          Открыть сборки
+        </button>
       )}
     </div>
   );
@@ -352,8 +324,8 @@ export async function compact(small: boolean) {
       JSON.stringify([size.width / scale, size.height / scale, await win.isMaximized()]),
     );
     await win.unmaximize();
-    await win.setMinSize(new LogicalSize(430, 210));
-    await win.setSize(new LogicalSize(490, 240));
+    await win.setMinSize(new LogicalSize(400, 208));
+    await win.setSize(new LogicalSize(440, 220));
   } else {
     const [w, h, max] = JSON.parse(sessionStorage.getItem("slate.restore") || "[1240,780,false]");
     await win.setSize(new LogicalSize(w, h));

@@ -39,13 +39,35 @@ jobs:
       - name: Select preinstalled Rust stable
         run: rustup default stable
 
-      - name: Cache Cargo dependencies
-        uses: swatinem/rust-cache@v2
+      - name: Identify Rust dependencies
+        id: deps
+        working-directory: ${{ matrix.workspace }}
+        shell: pwsh
+        run: |
+          $compiler = (rustc -Vv | Out-String)
+          $manifest = (Get-Content Cargo.toml -Raw) -replace '(?m)^version = "[^"]+"', 'version = "local"'
+          $lock = (Get-Content Cargo.lock -Raw) -replace '(name = "slate-(?:launcher|setup)"\s+version = )"[^"]+"', '$1"local"'
+          $bytes = [Text.Encoding]::UTF8.GetBytes("$compiler$manifest$lock")
+          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+          "hash=$hash" >> $env:GITHUB_OUTPUT
+
+      - name: Restore compiled Cargo dependencies
+        id: cargo-cache
+        uses: actions/cache@v4
         with:
-          workspaces: ${{ matrix.workspace }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          shared-key: ${{ matrix.binary }}
+          key: slate-msvc-v1-${{ matrix.binary }}-${{ steps.deps.outputs.hash }}
+          restore-keys: |
+            slate-msvc-v1-${{ matrix.binary }}-
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ${{ matrix.workspace }}/target/release/.fingerprint
+            ${{ matrix.workspace }}/target/release/build
+            ${{ matrix.workspace }}/target/release/deps
+
+      - name: Report Cargo cache hit
+        run: |
+          "Cargo cache hit = ${{ steps.cargo-cache.outputs.cache-hit == 'true' }}" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Build Slate launcher
         if: matrix.workspace == 'src-tauri'

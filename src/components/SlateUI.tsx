@@ -327,7 +327,7 @@ export const SlateSelect: React.FC<SlateSelectProps> = ({
               </div>
             )}
 
-            <div className="max-h-[240px] overflow-y-auto p-1 flex flex-col gap-0.5">
+            <div style={{maxHeight:Math.max(48,Math.min(240,(menuPos.openUp?menuPos.top:window.innerHeight-menuPos.top)-(searchable?64:16)))}} className="overflow-y-auto p-1 flex flex-col gap-0.5">
               {filtered.length === 0 ? (
                 <div className="py-4 text-center text-[12px] text-[#85858b]">
                   —

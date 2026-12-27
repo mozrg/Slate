@@ -73,12 +73,12 @@ function release() {
   check(head === remote || firstSync, "Локальная main разошлась с GitHub. Проверь историю.");
   check(git("rev-parse", tag + "^{commit}") === remote, "Проверь текущую версию и тег " + tag);
   check(!git("tag", "--list", "v" + next), "Тег уже существует");
-  const paths = ["api/curseforge.mjs", "src", "src-tauri", "src-installer", ".github/workflows/release.yml",
+  const paths = ["api", "website/api", "website/curse-handler.mjs", "website/package.json", "src", "src-tauri", "src-installer", ".github/workflows/release.yml",
     "package.json", "index.html", "bun.lock", "release.mjs", "tsconfig.json", "vite.config.ts"];
   const files = [...git("diff", "--name-only", "-z", remote, "--", ...paths).split("\0"),
     ...git("ls-files", "-z", "--others", "--exclude-standard", "--", ...paths).split("\0")].filter(Boolean);
   check(files.length, "Нет изменений для публикации");
-  check(files.every(p => /\.(rs|lock|toml|json|tsx?|mjs|css|html|yml|png|ico|svg|bmp|nsh)$/.test(p)),
+  check(files.every(p => /\.(rs|js|lock|toml|json|tsx?|mjs|css|html|yml|png|ico|svg|bmp|nsh)$/.test(p)),
     "Обнаружены неожиданные файлы. Проверь git status");
   const updates = versionFiles(version, next);
   const originals = new Map([...updates.keys()].map(path => [path, read(path)]));

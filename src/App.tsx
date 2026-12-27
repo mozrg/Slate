@@ -1,7 +1,7 @@
 import {CircleCheck, CircleAlert, X} from "lucide-react";
 import {listen as listenInvites} from "@tauri-apps/api/event";
 import { Downloads } from "./components/Downloads";
-import { Wallpaper,compact } from "./components/Personalize";
+import { Wallpaper,compact,MiniPlayer } from "./components/Personalize";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { LOCALES } from "./i18n";
@@ -523,6 +523,7 @@ export const App: React.FC = () => {
   ]);
 
   const handleSelectInstance = async (id: string) => {
+    if(id===activeInstanceId)return;
     setActiveInstanceId(id);
     if (config) {
       const updated = { ...config, activeInstanceId: id };
@@ -566,7 +567,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#141415] text-[#ededed] overflow-hidden border border-[rgba(237,237,237,0.08)]">
+    <div data-mini={mini} className="h-screen w-screen flex flex-col bg-[#141415] text-[#ededed] overflow-hidden border border-[rgba(237,237,237,0.08)]">
       {splashMounted && (
         <SplashScreen
           visible={splashVisible}
@@ -576,7 +577,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      <TitleBar
+      {!mini && <TitleBar
         t={t}
         activePage={activePage}
         runningInstance={runningInstance}
@@ -586,13 +587,10 @@ export const App: React.FC = () => {
         onOpenConsole={() => handleNavigate("console")}
         onOpenCoop={() => handleNavigate("coop")}
         onOpenUpdates={() => { setUpdateShortcut(n => n + 1); handleNavigate("settings"); }}
-      />
-
-      {mini && <div className="m-auto p-4 flex gap-3 items-center">
-        <select className="bg-[#232325] p-2 rounded-lg max-w-48" value={activeInstance?.id} onChange={e=>handleSelectInstance(e.target.value)}>{instances.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select>
-        <button className="p-2 rounded-lg bg-white/10" disabled={!activeInstance||!!preparingId} onClick={()=>activeInstance&&(activeInstance.isRunning?handleStop(activeInstance.id):handleLaunch(activeInstance))}>{activeInstance?.isRunning?"Остановить":"Играть"}</button>
-        <button onClick={()=>{setMini(false);void compact(false).catch(e=>notify(String(e),"error"))}}>Развернуть</button>
-      </div>}
+      />}
+      {mini && <MiniPlayer items={instances} active={activeInstance} select={handleSelectInstance}
+        restore={()=>{setMini(false);void compact(false).catch(e=>notify(String(e),"error"))}}
+        start={handleLaunch} stop={handleStop} preparing={preparingId}/>}
       <div className="flex-1 flex min-h-0 overflow-hidden" style={{display:mini?"none":undefined}}>
         <Sidebar
           t={t}
