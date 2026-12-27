@@ -93,23 +93,16 @@ jobs:
         run: |
           bun install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          # Tauri embeds dist. Type checking emits no files and can overlap both builds.
-          $checkLog = Join-Path $env:RUNNER_TEMP "slate-tsc.log"
-          $check = Start-Process bun -ArgumentList 'run','tsc','--pretty','false' -WindowStyle Hidden -PassThru -RedirectStandardOutput $checkLog
-          try {
-            bun run vite build
-            if ($LASTEXITCODE) { throw "Vite build failed" }
-            $artifacts = Join-Path $env:RUNNER_TEMP "slate-cargo.jsonl"
-            cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --message-format=json-render-diagnostics > $artifacts
-            if ($LASTEXITCODE) { throw "Launcher build failed" }
-            $units = @(Get-Content $artifacts | ConvertFrom-Json | Where-Object reason -eq 'compiler-artifact')
-            $fresh = @($units | Where-Object fresh).Count
-            "Cargo reused $fresh of $($units.Count) artifacts, compiled $($units.Count - $fresh)." >> $env:GITHUB_STEP_SUMMARY
-          } finally {
-            $check.WaitForExit()
-            Get-Content $checkLog
-          }
-          if ($check.ExitCode) { exit $check.ExitCode }
+          # Types are already checked by release.mjs before the release commit.
+          bun run vite build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $artifacts = Join-Path $env:RUNNER_TEMP "slate-cargo.jsonl"
+          # Optimize dependencies (cached), but not our own crate, which is rebuilt on every release.
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --config "profile.release.package.slate-launcher.opt-level=0" --message-format=json-render-diagnostics > $artifacts
+          if ($LASTEXITCODE) { throw "Launcher build failed" }
+          $units = @(Get-Content $artifacts | ConvertFrom-Json | Where-Object reason -eq 'compiler-artifact')
+          $fresh = @($units | Where-Object fresh).Count
+          "Cargo reused $fresh of $($units.Count) artifacts, compiled $($units.Count - $fresh)." >> $env:GITHUB_STEP_SUMMARY
 
       - name: Build installer
         if: matrix.workspace == 'src-installer'
