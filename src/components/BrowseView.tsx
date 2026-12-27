@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import {enqueue, useJobs, Translation, Recommendations} from "./Downloads";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Check,
@@ -41,6 +41,7 @@ interface BrowseViewProps {
   onInstalledModpack: (inst: Instance) => void;
 }
 
+const cache=new Map<string,{time:number,items:ModSearchItem[],totalHits:number}>();
 export const BrowseView: React.FC<BrowseViewProps> = ({
   t,
   lang,
@@ -50,7 +51,9 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   onInstalledMod,
   onInstalledModpack,
 }) => {
-  const [keyRevision, setKeyRevision] = useState(0);
+  const jobs=useJobs();
+  const currentTarget=React.useRef(activeInstance?.id);
+  currentTarget.current=activeInstance?.id;
   const [source, setSource] = useState<"modrinth" | "github" | "curseforge">("modrinth");
   const [contentKind, setContentKind] = useState<ContentKind>("mod");
   const [query, setQuery] = useState("");
@@ -107,6 +110,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    const cacheKey=JSON.stringify([source,query,contentKind,sort,matchInstance,activeInstance?.loader,activeInstance?.mcVersion]);
+    const old=cache.get(cacheKey);
+    if(old&&Date.now()-old.time<180000){
+      setError(null);setItems(old.items);setTotalHits(old.totalHits);setLoading(false);return
+    }
     setItems([]);
     setLoading(true);
     const timer = setTimeout(() => {
@@ -129,6 +137,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
         })
         .then((res) => {
           if (cancelled) return;
+          if(cache.size>=40)cache.delete(cache.keys().next().value!);
+          cache.set(cacheKey,{time:Date.now(),items:res.items,totalHits:res.totalHits});
           setItems(res.items);
           setTotalHits(res.totalHits);
         })
@@ -144,7 +154,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
 
     }, 220);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [source, contentKind, query, sort, matchInstance, activeInstance?.id, keyRevision]);
+  }, [source, contentKind, query, sort, matchInstance, activeInstance?.id, activeInstance?.loader, activeInstance?.mcVersion]);
 
   useEffect(() => {
     if (!selectedItem) {
@@ -175,7 +185,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [selectedItem?.id, selectedItem?.source, activeInstance?.id, matchInstance, contentKind, keyRevision]);
+  }, [selectedItem?.id, selectedItem?.source, activeInstance?.id, matchInstance, contentKind]);
 
   const handleInstall = async (item: ModSearchItem, versionId?: string) => {
     setInstallingId(versionId ?? item.id);
@@ -203,6 +213,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
         return;
       }
 
+      enqueue({id:activeInstance.id+":"+item.source+":"+item.id,title:item.title,run:async()=>{
       const res = await api.installMod({
         source: item.source,
         instanceId: activeInstance.id,
@@ -214,10 +225,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
         iconHint: item.iconUrl,
       });
 
-      setInstalledIds((prev) => new Set(prev).add(item.id));
+      if(currentTarget.current===activeInstance.id)setInstalledIds((prev) => new Set(prev).add(item.id));
       const depSuffix =
         res.dependenciesInstalled > 0 ? ` (+${res.dependenciesInstalled})` : "";
       onInstalledMod(`${item.title}${depSuffix}`);
+      }});
     } catch (err) {
       setError(String(err));
     } finally {
@@ -262,18 +274,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
             </div>
           </div>
 
-          {source === "curseforge" && <details className="text-[13px] text-white/70" open={!!error && error.includes("API")}>
-            <summary className="cursor-pointer">Ключ CurseForge · только на время работы Slate</summary>
-            <form className="mt-3 flex gap-2" onSubmit={async e=>{
-              e.preventDefault();
-              const field=e.currentTarget.elements.namedItem("key") as HTMLInputElement;
-              const key=field.value.trim();field.value="";
-              try{await invoke("curse_key",{key});setKeyRevision(v=>v+1)}catch(err){setError(String(err))}
-            }}>
-              <input name="key" type="password" autoComplete="off" placeholder="API key" className="px-3 bg-black/20 rounded-lg flex-1 border border-white/10"/>
-              <button className="cursor-pointer bg-white/10 rounded-lg px-3 py-2">Применить</button>
-            </form>
-          </details>}
+          {activeInstance&&source==="modrinth"&&contentKind==="mod"&&<Recommendations key={[activeInstance.id,activeInstance.mcVersion,activeInstance.loader].join(":")} instance={activeInstance} done={onInstalledMod}/>}
           {/* Search & filter bar */}
           <div className="flex items-center gap-2.5 flex-wrap xl:flex-nowrap">
             <div className="relative flex-1 min-w-[180px]">
@@ -356,7 +357,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
             <div className="flex flex-col gap-2">
               {items.map((item, idx) => {
                 const isInstalled = installedIds.has(item.id);
-                const isInstalling = installingId === item.id;
+                const isInstalling = installingId === item.id || jobs.some(j=>j.id===activeInstance?.id+":"+item.source+":"+item.id);
                 const isSelected = selectedItem?.id === item.id;
 
                 return (
@@ -500,6 +501,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               {selectedItem.description}
             </p>
 
+            <Translation key={selectedItem.id} text={selectedItem.description}/>
             {selectedItem.gallery.length > 0 && (
               <div className="grid grid-cols-2 gap-2">
                 {selectedItem.gallery.slice(0, 2).map((imgUrl, idx) => (

@@ -81,6 +81,16 @@ pub async fn download_single_file(
     }).await
 }
 
+use std::sync::atomic::{AtomicBool, Ordering as TransferOrder};
+static MOD_BYTES: AtomicU64 = AtomicU64::new(0);
+static MOD_PAUSED: AtomicBool = AtomicBool::new(false);
+tokio::task_local! {pub static MOD_QUEUE: bool;}
+#[tauri::command]
+pub fn mod_transfer(paused:Option<bool>)->u64 {
+    if let Some(value)=paused { MOD_PAUSED.store(value,TransferOrder::Relaxed); }
+    MOD_BYTES.load(TransferOrder::Relaxed)
+}
+
 /// Report both the chunk length and bytes written in this attempt.
 /// A retry starts at zero, even when the previous stream was partially written.
 pub async fn download_with_progress(
@@ -112,6 +122,12 @@ pub async fn download_with_progress(
                 while let Some(chunk_res) = stream.next().await {
                     match chunk_res {
                         Ok(chunk) => {
+                            if MOD_QUEUE.try_with(|v|*v).unwrap_or_default() {
+                                while MOD_PAUSED.load(TransferOrder::Relaxed) {
+                                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                                }
+                                MOD_BYTES.fetch_add(chunk.len() as u64,TransferOrder::Relaxed);
+                            }
                             if expected_sha1.is_some() {
                                 hasher.update(&chunk);
                             }

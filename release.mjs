@@ -73,7 +73,7 @@ function release() {
   check(head === remote || firstSync, "Локальная main разошлась с GitHub. Проверь историю.");
   check(git("rev-parse", tag + "^{commit}") === remote, "Проверь текущую версию и тег " + tag);
   check(!git("tag", "--list", "v" + next), "Тег уже существует");
-  const paths = ["src", "src-tauri", "src-installer", ".github/workflows/release.yml",
+  const paths = ["api/curseforge.mjs", "src", "src-tauri", "src-installer", ".github/workflows/release.yml",
     "package.json", "index.html", "bun.lock", "release.mjs", "tsconfig.json", "vite.config.ts"];
   const files = [...git("diff", "--name-only", "-z", remote, "--", ...paths).split("\0"),
     ...git("ls-files", "-z", "--others", "--exclude-standard", "--", ...paths).split("\0")].filter(Boolean);

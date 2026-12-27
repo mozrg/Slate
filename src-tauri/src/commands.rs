@@ -412,48 +412,14 @@ pub async fn delete_instance(
 }
 
 #[tauri::command]
-pub fn duplicate_instance(
-    state: State<'_, AppState>,
-    instance_id: String,
-    new_name: String,
-) -> Result<Instance, String> {
-    let mut orig = state.storage.load_instance(&instance_id).map_err(map_err)?;
-    let src_dir = state.storage.instance_dir(&instance_id);
-    orig.id = uuid::Uuid::new_v4().to_string();
-    orig.name = new_name.trim().to_string();
-    orig.created_at = chrono::Utc::now().timestamp();
-    orig.last_played = None;
-    orig.play_time_secs = 0;
-    orig.icon_path = None;
-    orig.icon_data_url = None;
-    state.storage.save_instance(&orig).map_err(map_err)?;
-
-    let dst_dir = state.storage.instance_dir(&orig.id);
-    for sub in ["mods", "config", "resourcepacks", "shaderpacks"] {
-        let s = src_dir.join(sub);
-        let d = dst_dir.join(sub);
-        if s.exists() {
-            let _ = copy_dir_recursive(&s, &d);
-        }
-    }
-    let meta = state.storage.load_mods_meta(&instance_id);
-    let _ = state.storage.save_mods_meta(&orig.id, &meta);
-
-    state.storage.load_instance(&orig.id).map_err(map_err)
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)?.flatten() {
-        let path = entry.path();
-        let target = dst.join(entry.file_name());
-        if path.is_dir() {
-            copy_dir_recursive(&path, &target)?;
-        } else {
-            std::fs::copy(&path, &target)?;
-        }
-    }
-    Ok(())
+pub async fn duplicate_instance(
+    state: State<'_, AppState>, instance_id: String, new_name: String,
+) -> Result<Instance,String> {
+    let _guard=crate::workshop::lock(&instance_id)?;
+    if state.running.lock().await.contains_key(&instance_id){return Err("Сначала закройте игру".into())}
+    let store=state.storage.clone();
+    tokio::task::spawn_blocking(move||crate::maintenance::duplicate(&store,&instance_id,&new_name))
+        .await.map_err(|e|e.to_string())?.map_err(map_err)
 }
 
 #[tauri::command]
@@ -534,6 +500,7 @@ pub async fn launch_instance(
     instance_id: String,
     account_id: Option<String>,
     server: Option<String>,
+    mode: Option<String>,
 ) -> Result<u32, String> {
     let _guard = crate::workshop::protect(&state, &instance_id).await?;
     let cfg = state.storage.load_config();
@@ -568,6 +535,7 @@ pub async fn launch_instance(
         instance,
         account,
         server,
+        mode,
     )
     .await
     .map_err(map_err)
@@ -681,7 +649,12 @@ pub async fn install_mod(
     author_hint: Option<String>,
     icon_hint: Option<String>,
 ) -> Result<ModInstallResult, String> {
-    let _guard = crate::workshop::protect(&state, &instance_id).await?;
+    let _guard = if content_kind == ContentKind::Mod {
+        crate::maintenance::before_mod_change(&state, &instance_id).await?
+    } else {
+        crate::workshop::protect(&state, &instance_id).await?
+    };
+    crate::downloader::MOD_QUEUE.scope(true, async {
     match source {
         ModSource::CurseForge => crate::curse::install(
             &state.client,
@@ -724,6 +697,7 @@ pub async fn install_mod(
         .map_err(map_err),
         _ => Err("Source not supported".into()),
     }
+    }).await
 }
 
 #[tauri::command]
@@ -764,7 +738,11 @@ pub async fn toggle_installed_content(
     content_kind: ContentKind,
     file_name: String,
 ) -> Result<String, String> {
-    let _guard = crate::workshop::protect(&state, &instance_id).await?;
+    let _guard = if content_kind == ContentKind::Mod {
+        crate::maintenance::before_mod_change(&state, &instance_id).await?
+    } else {
+        crate::workshop::protect(&state, &instance_id).await?
+    };
     mods::toggle_installed_content(&state.storage, &instance_id, content_kind, &file_name)
         .map_err(map_err)
 }
@@ -776,7 +754,11 @@ pub async fn delete_installed_content(
     content_kind: ContentKind,
     file_name: String,
 ) -> Result<(), String> {
-    let _guard = crate::workshop::protect(&state, &instance_id).await?;
+    let _guard = if content_kind == ContentKind::Mod {
+        crate::maintenance::before_mod_change(&state, &instance_id).await?
+    } else {
+        crate::workshop::protect(&state, &instance_id).await?
+    };
     mods::delete_installed_content(&state.storage, &instance_id, content_kind, &file_name)
         .map_err(map_err)
 }
@@ -798,7 +780,7 @@ pub async fn execute_import_plan(
     req: ImportExecuteRequest,
 ) -> Result<ImportResult, String> {
     let _guard = match req.target_instance_id.as_deref() {
-        Some(id) => Some(crate::workshop::protect(&state, id).await?),
+        Some(id) => Some(crate::maintenance::before_mod_change(&state, id).await?),
         None => None,
     };
     let cfg = state.storage.load_config();
@@ -832,7 +814,7 @@ pub async fn install_from_url(
     loader_version: Option<String>,
 ) -> Result<ImportResult, String> {
     let _guard = match instance_id.as_deref() {
-        Some(id) => Some(crate::workshop::protect(&state, id).await?),
+        Some(id) => Some(crate::maintenance::before_mod_change(&state, id).await?),
         None => None,
     };
     let cfg = state.storage.load_config();

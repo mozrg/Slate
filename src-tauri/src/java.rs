@@ -385,6 +385,7 @@ pub async fn download_temurin_jre(
     })
     .await??;
 
+    std::fs::write(target_dir.join(".slate-managed"),"1")?;
     let _ = std::fs::remove_file(&zip_path);
 
     let _ = app.emit(

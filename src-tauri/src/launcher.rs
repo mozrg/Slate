@@ -45,6 +45,7 @@ pub async fn launch_instance(
     mut instance: Instance,
     account: Account,
     server: Option<String>,
+    mode: Option<String>,
 ) -> Result<u32> {
     {
         let map = running.lock().await;
@@ -77,6 +78,11 @@ pub async fn launch_instance(
         )
     })?;
     let java_path = PathBuf::from(&chosen_java.path);
+    let managed=storage.runtimes_dir().join(format!("temurin-{}",chosen_java.major_version));
+    let marker=managed.join(".slate-managed");
+    if java_path.starts_with(&managed) && marker.is_file() && !marker.is_symlink() {
+        let _=std::fs::write(marker,"1");
+    }
 
     // 3. Ensure vanilla client JAR is downloaded BEFORE running Forge/NeoForge patchers
     let vanilla_client_path = storage
@@ -105,7 +111,8 @@ pub async fn launch_instance(
     }
 
     // 4. Resolve Mod Loader profile (if not Vanilla)
-    let loader_profile: Option<VersionProfile> = if instance.loader != ModLoader::Vanilla {
+    let safe=mode.as_deref()==Some("safe");
+    let loader_profile: Option<VersionProfile> = if !safe && instance.loader != ModLoader::Vanilla {
         let loader_ver = instance.loader_version.clone().ok_or_else(|| {
             anyhow!(
                 "Loader version not configured for {:?}",
@@ -177,7 +184,12 @@ pub async fn launch_instance(
     }
 
     // 6. Extract native libraries (and prepare modern MC 26.x native workdirs)
-    let inst_dir = storage.instance_dir(&inst_id);
+    if mode.as_deref()==Some("repair") {
+        emit_status(&app, &inst_id, "stopped", None, None, None);
+        return Ok(0);
+    }
+    let inst_dir = if safe { storage.base_dir.join("diagnostics").join(&inst_id) }
+        else { storage.instance_dir(&inst_id) };
     let natives_dir = inst_dir.join("natives");
     let _ = std::fs::create_dir_all(natives_dir.join("java"));
     let _ = std::fs::create_dir_all(natives_dir.join("jna"));
@@ -423,6 +435,9 @@ pub async fn launch_instance(
         .with_context(|| format!("Failed to launch Java at {}", java_path.display()))?;
     let pid = child.id().unwrap_or(0);
 
+    let stats=storage.instance_dir(&inst_id).join("launches.txt");
+    let count=std::fs::read_to_string(&stats).ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or_default();
+    if !stats.is_symlink(){let _=std::fs::write(stats,count.saturating_add(1).to_string());}
     // Update last_played
     instance.last_played = Some(chrono::Utc::now().timestamp());
     let _ = storage.save_instance(&instance);
@@ -505,6 +520,8 @@ pub async fn launch_instance(
         });
     }
 
+    #[cfg(windows)]
+    let discord=crate::presence::watch(storage.base_dir.join("discord.enabled"),instance.name.clone(),instance.mc_version.clone());
     // Monitor process lifecycle
     let running_clone = running.clone();
     let storage_clone = storage.clone();
@@ -523,6 +540,8 @@ pub async fn launch_instance(
             }
         };
 
+        #[cfg(windows)]
+        if let Some(task)=discord {task.abort();}
         if let Some(tx) = yggdrasil_stop {
             let _ = tx.send(());
         }

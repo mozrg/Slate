@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { LanguageCode, UpdateInfo } from "../types";
 import { formatBytes, formatSpeed } from "../utils/format";
-import { SlateMark } from "./SlateVisuals";
 import { SlateSpinner } from "./SlateUI";
 
 export type UpdateProgress = {
@@ -39,7 +38,15 @@ export function UpdateDialog({ lang, info, progress }: {
       onKeyDown={e => e.stopPropagation()}
       className="m-auto w-[440px] p-6 rounded-[16px] border border-white/10 bg-[#19191b] text-[#ededed] backdrop:bg-black/65 animate-modal-in">
       <div className="flex items-center gap-3">
-        <SlateMark size={36}/>
+        {/* Use the boot splash's viewBox and keyframes so progress events don't restart the loop. */}
+        <svg width="48" height="48" viewBox="0 0 256 256" overflow="visible" aria-hidden="true" className="shrink-0">
+          <g className="si-tile">
+            <rect x="6" y="6" width="244" height="244" rx="48" fill="#1a1a1c" stroke="#2c2c2f" strokeWidth="8" />
+          </g>
+          <path className="si-ring" d="M128 115L202 151L128 187L54 151Z" fill="none" stroke="#4cc38a" strokeWidth="4" />
+          <path className="si-bottom" d="M128 115L202 151L128 187L54 151Z" fill="#4cc38a" />
+          <path className="si-top" d="M128 72L202 107L128 143L54 107Z" fill="#ededed" />
+        </svg>
         <div>
           <h2 id="update-heading" className="text-[18px] font-medium">{title}</h2>
           <p className="mt-1 font-mono-num text-[12px] text-[#a1a1a6]">v{info.currentVersion} → v{info.latestVersion}</p>

@@ -51,7 +51,7 @@ pub async fn protect(state: &AppState, id: &str) -> Result<Guard, String> {
     .map_err(|e| format!("Ошибка резервной копии: {e:#}"))?;
     Ok(guard)
 }
-fn tree(dir: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn tree(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = vec![];
     for entry in WalkDir::new(dir).follow_root_links(false) {
         let entry = entry?;
@@ -67,7 +67,7 @@ fn tree(dir: &Path) -> Result<Vec<PathBuf>> {
     files.sort();
     Ok(files)
 }
-fn copies(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn copies(root: &Path) -> Result<Vec<String>> {
     fs::create_dir_all(root)?;
     let mut list = vec![];
     for item in fs::read_dir(root)? {
@@ -83,7 +83,7 @@ fn copies(root: &Path) -> Result<Vec<String>> {
     list.sort_by(|a, b| b.cmp(a));
     Ok(list)
 }
-fn copy_tree(from: &Path, to: &Path, files: &[PathBuf]) -> Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path, files: &[PathBuf]) -> Result<()> {
     for file in files {
         let target = to.join(file);
         fs::create_dir_all(target.parent().unwrap())?;

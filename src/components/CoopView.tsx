@@ -1,3 +1,4 @@
+import {Friends} from "./Friends";
 import React, { useState } from "react";
 import {
   Check,
@@ -58,6 +59,8 @@ interface CoopViewProps {
   status: CoopStatus;
   detectedLanPort: number | null;
   activeInstance: Instance | null;
+  launch:(i:Instance,address:string)=>void;
+  imported:(i:Instance)=>void;
   onStatusChanged: (st: CoopStatus) => void;
 }
 
@@ -67,7 +70,7 @@ export const CoopView: React.FC<CoopViewProps> = ({
   status,
   detectedLanPort,
   activeInstance,
-  onStatusChanged,
+  onStatusChanged, launch, imported,
 }) => {
   const [hostPort, setHostPort] = useState<number>(detectedLanPort ?? 25565);
   React.useEffect(() => {
@@ -149,6 +152,7 @@ export const CoopView: React.FC<CoopViewProps> = ({
           <p className="text-[13px] text-[#a1a1a6] mt-1">{t.coop.subtitle}</p>
         </div>
 
+        {activeInstance && <Friends active={activeInstance} status={status} joined={onStatusChanged} launch={launch} imported={imported}/>}
         <section className="rounded-[14px] bg-[#19191b] border border-white/10 p-5 space-y-4">
           {isActive && <div className="flex items-start gap-3 text-sm text-[#ededed]">
             <span className="font-mono-num text-[#4cc38a] shrink-0">{step + 1} / 6</span>

@@ -291,6 +291,12 @@ async fn install(
     let meta = storage.load_mods_meta(id);
     let mut jobs = vec![];
     for (_, v) in plan {
+        if known
+            .get(&v.project_id)
+            .is_some_and(|(_, old)| old.id == v.id)
+        {
+            continue;
+        }
         let file = v
             .files
             .iter()
@@ -359,7 +365,7 @@ pub async fn mod_updates(
 ) -> Result<Value, String> {
     let id = &instance_id;
     let _guard = if apply {
-        crate::workshop::protect(&state, id).await?
+        crate::maintenance::before_mod_change(&state, id).await?
     } else {
         crate::workshop::lock(id)?
     };
@@ -403,4 +409,34 @@ fn conflict_matches_only_declared_versions() {
     assert!(!conflicts(&a, &b));
     a.dependencies[0].version_id = None;
     assert!(conflicts(&a, &b));
+}
+
+#[tauri::command]
+pub async fn fix_dependencies(
+    state: tauri::State<'_, AppState>,
+    instance_id: String,
+) -> Result<Value, String> {
+    let _guard = crate::maintenance::before_mod_change(&state, &instance_id).await?;
+    async {
+        let (known, _, unknown) =
+            inventory(&state.client, &state.storage, &instance_id, false).await?;
+        let roots = known
+            .values()
+            .filter(|(n, _)| !n.ends_with(".disabled"))
+            .map(|(_, v)| v.clone())
+            .collect::<Vec<_>>();
+        let result = install(
+            &state.client,
+            &state.storage,
+            &instance_id,
+            ContentKind::Mod,
+            roots,
+            known,
+            Default::default(),
+        )
+        .await?;
+        Ok::<_, anyhow::Error>(json!({"added":result.installed_files.len(),"unknown":unknown}))
+    }
+    .await
+    .map_err(|e| format!("{e:#}"))
 }

@@ -1,3 +1,7 @@
+import {CircleCheck, CircleAlert, X} from "lucide-react";
+import {listen as listenInvites} from "@tauri-apps/api/event";
+import { Downloads } from "./components/Downloads";
+import { Wallpaper,compact } from "./components/Personalize";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { LOCALES } from "./i18n";
@@ -99,7 +103,14 @@ export const App: React.FC = () => {
   const [urlImportOpen, setUrlImportOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState<Instance | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [invite,setInvite]=useState<{name:string,code:string}>();
+  useEffect(()=>{
+    const off=listenInvites<{name:string,code:string}>("friend-invite",event=>setInvite(event.payload));
+    return ()=>{void off.then(f=>f()).catch(()=>{})}
+  },[]);
+  const [mini,setMini]=useState(false);
+  const [notices, setNotices] = useState<ToastNotice[]>([]);
+  const noticeId=useRef(0);
 
   const lang: LanguageCode =
     config && config.language in LOCALES
@@ -109,15 +120,25 @@ export const App: React.FC = () => {
 
   const notify = useCallback(
     (text: string, tone: "neutral" | "error" = "neutral") => {
-      const id = Date.now();
-      setToast({ id, text, tone });
+      const id = ++noticeId.current;
+      setNotices(prev=>[...prev.filter(n=>n.text!==text).slice(-2),{id,text,tone}]);
       setTimeout(() => {
-        setToast((cur) => (cur?.id === id ? null : cur));
+        setNotices(prev=>prev.filter(n=>n.id!==id));
       }, 4200);
     },
     []
   );
 
+  useEffect(()=>{
+    const enter=()=>{compact(true).then(()=>setMini(true)).catch(e=>notify(String(e),"error"))};
+    window.addEventListener("mini",enter);
+    return ()=>window.removeEventListener("mini",enter)
+  },[notify]);
+  useEffect(()=>{
+    const show=(event:Event)=>notify((event as CustomEvent<string>).detail,"error");
+    window.addEventListener("slate-error",show);
+    return ()=>window.removeEventListener("slate-error",show)
+  },[notify]);
   const refreshInstances = useCallback(async () => {
     const list = await api.listInstances();
     setInstances(list);
@@ -335,6 +356,7 @@ export const App: React.FC = () => {
 
     api
       .onDownloadProgress((ev) => {
+        if(ev.done && ev.totalFiles>0 && !ev.taskId.startsWith("launch-") && ev.taskId!=="slate-update")notify("Загрузка завершена · "+ev.stage);
         if (ev.taskId !== "slate-update") setActiveDownload(ev.done ? null : ev);
       })
       .then((u) => {
@@ -424,7 +446,7 @@ export const App: React.FC = () => {
   );
 
   const handleLaunch = useCallback(
-    async (inst: Instance, server?: string) => {
+    async (inst: Instance, server?: string, mode?: string) => {
       if (!activeAccount) {
         setActivePage("accounts");
         notify(t.accounts.noAccountHint, "error");
@@ -433,7 +455,8 @@ export const App: React.FC = () => {
       setPreparingId(inst.id);
       try {
         setLogs(prev => prev.filter(row => row.instanceId !== inst.id));
-        await api.launchInstance(inst.id, activeAccount.id, server);
+        await api.launchInstance(inst.id, activeAccount.id, server, mode);
+        if(mode==="repair"){ setPreparingId(null); notify("Клиент, библиотеки и ресурсы проверены"); }
       } catch (err) {
         setPreparingId(null);
         setActiveDownload(null);
@@ -565,7 +588,12 @@ export const App: React.FC = () => {
         onOpenUpdates={() => { setUpdateShortcut(n => n + 1); handleNavigate("settings"); }}
       />
 
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      {mini && <div className="m-auto p-4 flex gap-3 items-center">
+        <select className="bg-[#232325] p-2 rounded-lg max-w-48" value={activeInstance?.id} onChange={e=>handleSelectInstance(e.target.value)}>{instances.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select>
+        <button className="p-2 rounded-lg bg-white/10" disabled={!activeInstance||!!preparingId} onClick={()=>activeInstance&&(activeInstance.isRunning?handleStop(activeInstance.id):handleLaunch(activeInstance))}>{activeInstance?.isRunning?"Остановить":"Играть"}</button>
+        <button onClick={()=>{setMini(false);void compact(false).catch(e=>notify(String(e),"error"))}}>Развернуть</button>
+      </div>}
+      <div className="flex-1 flex min-h-0 overflow-hidden" style={{display:mini?"none":undefined}}>
         <Sidebar
           t={t}
           appVersion={appVersion}
@@ -585,6 +613,7 @@ export const App: React.FC = () => {
         />
 
         <main className="flex-1 min-w-0 bg-[#141415] overflow-hidden relative">
+          <Wallpaper/>
           {activePage === "instances" && (
             <InstancesView
               key="instances"
@@ -639,6 +668,8 @@ export const App: React.FC = () => {
               status={coopStatus}
               detectedLanPort={detectedLanPort}
               activeInstance={activeInstance}
+              launch={handleLaunch}
+              imported={async inst=>{await refreshInstances();setActiveInstanceId(inst.id);notify("Создана сборка "+inst.name)}}
               onStatusChanged={setCoopStatus}
             />
           )}
@@ -681,20 +712,26 @@ export const App: React.FC = () => {
             />
           )}
 
-          {/* Quiet docked toast notice */}
-          {toast && (
-            <div
-              key={toast.id}
-              className={`fixed bottom-5 right-6 z-40 max-w-[440px] px-4 py-2.5 rounded-[10px] border text-[13px] animate-toast-in shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
-                toast.tone === "error"
-                  ? "bg-[#23191a] border-[#e5484d]/35 text-[#f0a8ab]"
-                  : "bg-[#19191b] border-[rgba(237,237,237,0.14)] text-[#ededed]"
-              }`}
-            >
-              {toast.text}
-            </div>
-          )}
         </main>
+      </div>
+
+      {invite&&<aside role="status" className="fixed top-14 right-6 z-40 text-[13px] flex gap-3 p-4 bg-[#19191b] rounded-xl border border-white/10 shadow-xl animate-toast-in">
+        {invite.name} приглашает в мир
+        <button className="text-[var(--accent)] cursor-pointer" onClick={()=>{
+          sessionStorage.setItem("slate.invitation",JSON.stringify(invite));
+          setActivePage("coop");window.dispatchEvent(new Event("slate-invitation"));setInvite(undefined);
+          if(mini){setMini(false);void compact(false)}
+        }}>Открыть</button>
+        <button onClick={()=>setInvite(undefined)}>Отклонить</button>
+      </aside>}
+      <div className="fixed bottom-5 right-6 z-40 flex flex-col gap-2 items-end pointer-events-none" aria-live="polite">
+        <Downloads/>
+        {notices.slice(mini?-1:-3).map(notice=><div key={notice.id} role="status"
+          className="pointer-events-auto flex items-center gap-3 max-w-[390px] px-4 py-3 bg-[#19191b] rounded-xl border border-white/10 shadow-xl animate-toast-in text-[13px]">
+          {notice.tone==="error"?<CircleAlert className="text-red-300 shrink-0" size={17}/>:<CircleCheck className="text-[var(--accent)] shrink-0" size={17}/>}
+          <span className="break-words max-h-28 overflow-auto">{notice.text}</span>
+          <button aria-label="Закрыть" className="cursor-pointer text-white/50 hover:text-white" onClick={()=>setNotices(prev=>prev.filter(n=>n.id!==notice.id))}><X size={14}/></button>
+        </div>)}
       </div>
 
       {/* Drag-and-Drop Overlay */}

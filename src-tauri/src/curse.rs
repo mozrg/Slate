@@ -4,48 +4,24 @@ use crate::{
     storage::Storage,
 };
 use anyhow::{ensure, Context, Result};
-use reqwest::{header::HeaderValue, Client};
+use reqwest::Client;
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::sync::Mutex;
-
-static KEY: Mutex<Option<HeaderValue>> = Mutex::new(None);
-#[tauri::command]
-pub fn curse_key(key: String) -> Result<(), String> {
-    let mut slot = KEY.lock().unwrap();
-    if key.trim().is_empty() {
-        *slot = None;
-        return Ok(());
-    }
-    let mut value =
-        HeaderValue::from_str(key.trim()).map_err(|_| "Проверьте API key CurseForge")?;
-    value.set_sensitive(true);
-    *slot = Some(value);
-    Ok(())
-}
 fn api(
     path: &str,
     mc: Option<&str>,
     loader: Option<&ModLoader>,
 ) -> Result<reqwest::RequestBuilder> {
-    let mut key = KEY
-        .lock()
-        .unwrap()
-        .clone()
-        .or_else(|| {
-            std::env::var("CURSEFORGE_API_KEY")
-                .ok()
-                .and_then(|v| HeaderValue::from_str(v.trim()).ok())
-        })
-        .context("Введите API key CurseForge над строкой поиска")?;
-    key.set_sensitive(true);
+    let base = option_env!("SLATE_API_BASE")
+        .filter(|s| s.starts_with("https://"))
+        .unwrap_or("https://slate-website-mauve.vercel.app");
     let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
     let mut req = client
-        .get(format!("https://api.curseforge.com/v1/{path}"))
-        .header("x-api-key", key);
+        .get(format!("{}/api/curseforge", base.trim_end_matches('/')))
+        .query(&[("path", path)]);
     if let Some(version) = mc {
         req = req.query(&[("gameVersion", version)])
     }
@@ -134,7 +110,7 @@ pub async fn search(
         .send()
         .await?
         .error_for_status()
-        .context("Проверьте API key и доступ CurseForge к Minecraft")?
+        .context("Сервис CurseForge временно недоступен")?
         .json::<Page<Project>>()
         .await?;
     Ok(ModSearchResponse {

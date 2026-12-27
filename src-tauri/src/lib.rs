@@ -1,3 +1,7 @@
+mod friends;
+mod presence;
+mod exchange;
+mod maintenance;
 mod curse;
 mod workshop;
 mod servers;
@@ -28,6 +32,7 @@ pub fn run() {
     #[cfg(windows)]
     updater::cleanup_helper();
     let storage = Arc::new(storage::Storage::new().expect("Failed to initialize Slate storage"));
+    let _ = maintenance::auto_clean(&storage);
     let client = downloader::build_http_client().expect("Failed to initialize HTTP client");
     let running = Arc::new(Mutex::new(HashMap::new()));
     let coop = Arc::new(CoopManager::new());
@@ -42,6 +47,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .manage(friends::Social::default())
         .setup(|app| {
             // Safety fallback: reveal window even if WebView2 fires rAF slowly
             let handle = app.handle().clone();
@@ -87,10 +93,15 @@ pub fn run() {
             commands::download_java_runtime,
             commands::launch_instance,
             workshop::instance_tool,
+            maintenance::maintenance,
+            exchange::exchange,
+            presence::discord,
+            friends::social,
+            mods::extra::fix_dependencies,
+            downloader::mod_transfer,
             servers::server_status,
             commands::stop_instance,
             commands::search_mods,
-            curse::curse_key,
             commands::get_mod_versions,
             commands::install_mod,
             mods::extra::mod_updates,

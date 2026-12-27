@@ -129,6 +129,7 @@
         58% { opacity: .9; }
         95%, 100% { opacity: 0; transform: scale(1.5); }
       }
+      html[data-motion="off"] :is(.si-tile, .si-bottom, .si-top, .si-ring) { animation: none; }
       @media (prefers-reduced-motion: reduce) {
         .si-tile, .si-bottom, .si-top, .si-ring { animation: none; }
       }
@@ -148,7 +149,7 @@
         </svg>
         <div class="bs-title-row">
           <span class="bs-name">Slate</span>
-          <span class="bs-ver" id="boot-splash-ver">0.3.6</span>
+          <span class="bs-ver" id="boot-splash-ver">0.3.7</span>
         </div>
         <div class="bs-track-wrap">
           <div class="bs-track">

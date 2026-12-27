@@ -1,3 +1,5 @@
+import { Collection } from "./Personalize";
+import {invoke} from "@tauri-apps/api/core";
 import { InstanceTools } from "./InstanceTools";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -44,7 +46,7 @@ interface InstancesViewProps {
   preparingId: string | null;
   activeDownload: DownloadProgressEvent | null;
   onSelectInstance: (id: string) => void;
-  onLaunch: (instance: Instance, server?: string) => void;
+  onLaunch: (instance: Instance, server?: string, mode?: string) => void;
   onStop: (instanceId: string) => void;
   onOpenCreate: () => void;
   onOpenUrlImport: () => void;
@@ -77,6 +79,18 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   onOpenBrowse,
   onModsChanged,
 }) => {
+  const [preview,setPreview]=useState<{title:string,url:string}|null>(null);
+  async function showShader(item: InstalledMod){
+    const request=generation.current;
+    try{
+      let url=await invoke<string|null>("maintenance",{instanceId:activeInstance?.id,action:"shader",name:item.fileName});
+      if(!url&&item.source==="modrinth"&&item.projectId){
+        const res=await fetch("https://api.modrinth.com/v2/project/"+encodeURIComponent(item.projectId));
+        if(res.ok)url=(await res.json()).gallery?.[0]?.url;
+      }
+      if(request===generation.current)setPreview({title:item.name,url:url||item.iconUrl||""});
+    }catch(e){if(request===generation.current)setFileError(String(e))}
+  }
   const [revision, refreshFiles] = useState(0);
   const [contentKind, setContentKind] = useState<ContentKind>("mod");
   const [contentItems, setContentItems] = useState<InstalledMod[]>([]);
@@ -88,6 +102,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
   useEffect(() => {
     const current = ++generation.current;
+    setPreview(null);
     setBusyFiles(new Set());
     setFileError("");
     setContentItems([]);
@@ -250,9 +265,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           </div>
         ) : (
           <>
+            <Collection items={instances} active={activeInstance} select={onSelectInstance}/>
             {/* Active Instance Spotlight Panel */}
             <section
-              key={activeInstance.id}
+              key={`spotlight:${activeInstance.id}`}
               className="rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] overflow-hidden animate-slate-enter"
             >
               <div className="p-6 flex items-center justify-between gap-6">
@@ -492,7 +508,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               )}
             </section>
 
-            <InstanceTools key={activeInstance.id} instance={activeInstance}
+            <InstanceTools key={`tools:${activeInstance.id}`} instance={activeInstance}
               disabled={activeInstance.isRunning || isPreparingActive} launch={onLaunch}
               changed={() => { refreshFiles(v => v + 1); onModsChanged(); }} />
 
@@ -628,6 +644,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   ]}
                 />
 
+                {preview&&contentKind==="shader"&&<div className="space-y-2 text-[13px] animate-page-enter">
+                  <div className="flex items-center justify-between">{preview.title}<button onClick={()=>setPreview(null)}>Закрыть</button></div>
+                  {preview.url?<img src={preview.url} alt={preview.title} className="max-h-60 rounded-lg object-contain"/>:"Автор не добавил превью"}
+                </div>}
                 {/* Content list */}
                 {fileError && <p role="alert" className="text-sm text-red-400">{fileError}</p>}
                 {loadingContent ? (
@@ -687,6 +707,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                          {contentKind==="shader"&&<button className="text-[12px] cursor-pointer text-[var(--accent)]" onClick={()=>showShader(item)}>Превью</button>}
                           <SlateSwitch
                             checked={item.enabled}
                             disabled={busyFiles.has(item.fileName)}

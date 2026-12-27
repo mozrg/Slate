@@ -52,7 +52,6 @@ export interface AppConfig {
   closeOnLaunch: boolean;
   defaultJvmArgs: string;
   defaultJavaPath: string | null;
-  curseforgeApiKey: string;
   microsoftClientId: string;
   activeAccountId: string | null;
   activeInstanceId: string | null;

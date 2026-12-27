@@ -345,3 +345,13 @@ html[data-motion="off"] *:not(.animate-slate-spin) {
   animation-delay: 0ms !important;
   transition-duration: 0ms !important;
 }
+
+#root {font-family:var(--custom-font, "IBM Plex Sans"),sans-serif}
+#root > div.h-screen { zoom: var(--custom-zoom,1); width:calc(100vw / var(--custom-zoom,1));height:calc(100vh / var(--custom-zoom,1)) }
+[class~="bg-[#141415]"] {background-color:var(--custom-page,var(--bg-page))}
+[class~="bg-[#19191b]"] {background-color:var(--custom-card,var(--bg-card))}
+[class~="text-[#ededed]"] {color:var(--custom-text,var(--text-primary))}
+button[class~="bg-[#ededed]"] {background-color:var(--custom-button,#ededed)}
+main > :not([aria-hidden]) {position:relative}
+main > .fixed:not([aria-hidden]) {position:fixed}
+html[data-wallpaper="on"] main section[class~="bg-[#19191b]"],html[data-wallpaper="on"] main div[class~="bg-[#19191b]"][class~="rounded-[14px]"] {background-color:color-mix(in srgb,var(--custom-card,var(--bg-card)) 86%,transparent)}

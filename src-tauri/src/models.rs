@@ -149,8 +149,6 @@ pub struct AppConfig {
     pub default_jvm_args: String,
     pub default_java_path: Option<String>,
     #[serde(default)]
-    pub curseforge_api_key: String,
-    #[serde(default)]
     pub microsoft_client_id: String,
     pub active_account_id: Option<String>,
     pub active_instance_id: Option<String>,
@@ -166,7 +164,6 @@ impl Default for AppConfig {
             close_on_launch: false,
             default_jvm_args: "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M".to_string(),
             default_java_path: None,
-            curseforge_api_key: String::new(),
             microsoft_client_id: String::new(),
             active_account_id: None,
             active_instance_id: None,

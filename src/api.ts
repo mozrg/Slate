@@ -40,7 +40,6 @@ const previewState = {
     closeOnLaunch: false,
     defaultJvmArgs: "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:MaxGCPauseMillis=50",
     defaultJavaPath: null,
-    curseforgeApiKey: "",
     microsoftClientId: "",
     activeAccountId: "acc-1",
     activeInstanceId: "inst-1",
@@ -411,9 +410,9 @@ export const api = {
     return invoke("download_java_runtime", { major });
   },
 
-  async launchInstance(instanceId: string, accountId?: string, server?: string): Promise<number> {
+  async launchInstance(instanceId: string, accountId?: string, server?: string, mode?: string): Promise<number> {
     if (!isTauri()) return 14820;
-    return invoke("launch_instance", { instanceId, server, accountId: accountId ?? null });
+    return invoke("launch_instance", { instanceId, server, mode, accountId: accountId ?? null });
   },
 
   async stopInstance(instanceId: string): Promise<void> {

@@ -1,6 +1,7 @@
+import { Maintenance, Worlds } from "./Maintenance";
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArchiveRestore, ArrowUpCircle, Server, Images, PackageOpen, RefreshCw, X, ChevronLeft, ChevronRight } from "lucide-react";
+import { Wrench, ArchiveRestore, ArrowUpCircle, Server, Images, PackageOpen, RefreshCw, X, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Instance } from "../types";
 
 const btn = "inline-flex items-center gap-2 text-[13px] px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-45 disabled:cursor-default cursor-pointer t-fast";
@@ -9,6 +10,7 @@ const tabs = [
   ["updates", "Обновления модов", ArrowUpCircle],
   ["servers", "Серверы", Server],
   ["gallery", "Скриншоты", Images],
+  ["maintenance", "Инструменты", Wrench],
   ["export", "Экспорт", PackageOpen],
 ] as const;
 type Tab = typeof tabs[number][0];
@@ -50,7 +52,7 @@ function date(name:string) {
   return new Date(name.replace(/^(....)(..)(..)(..)(..)(..)(...)$/,"$1-$2-$3T$4:$5:$6.$7Z")).toLocaleString();
 }
 
-export function InstanceTools({instance,disabled,launch,changed}:{instance:Instance,disabled:boolean,launch:(instance:Instance,server:string)=>void,changed:()=>void}) {
+export function InstanceTools({instance,disabled,launch,changed}:{instance:Instance,disabled:boolean,launch:(instance:Instance,server?:string,mode?:string)=>void,changed:()=>void}) {
   const instanceId=instance.id;
   const key="slate.servers."+instanceId;
   const [servers,setServers]=useState<string[]>(()=>{
@@ -94,6 +96,7 @@ export function InstanceTools({instance,disabled,launch,changed}:{instance:Insta
     <div className="flex flex-wrap gap-2">{tabs.map(([id,label,Icon])=>
       <button key={id} disabled={busy} className={btn+" aria-expanded:text-[var(--accent)] aria-expanded:bg-white/10"} aria-expanded={tab===id} onClick={()=>select(id)}><Icon size={15}/>{label}</button>)}</div>
     {tab && <div key={tab} className="animate-page-enter mt-3 p-2 space-y-3 border-t border-white/5 pt-4">
+      {tab==="maintenance" && <Maintenance {...{instance,disabled,changed,launch}}/>}
       {tab==="servers" && <>
         <form className="flex gap-2" onSubmit={e=>{e.preventDefault();const host=address.trim().toLowerCase();
           if(!/^[a-z0-9_][a-z0-9._-]{0,252}(:[0-9]{1,5})?$/.test(host)||Number(host.split(":")[1]??25565)<1||Number(host.split(":")[1])>65535){setError("Введите домен или IPv4 и порт от 1 до 65535");return}
@@ -104,6 +107,7 @@ export function InstanceTools({instance,disabled,launch,changed}:{instance:Insta
         {servers.map(address=><ServerRow key={address} address={address} disabled={disabled} join={()=>launch(instance,address)} remove={()=>save(servers.filter(v=>v!==address))}/>)}
       </>}
       {tab==="backups" && <>
+        {!busy && <Worlds instanceId={instanceId}/>}
         <p className="text-white/60">Slate хранит пять последних копий миров. Копии создаются перед запуском и изменением модов, если миры изменились.</p>
         {!busy&&!error&&!files.length&&<p>Пока нет копий.</p>}
         {files.map(name=><div key={name} className="flex gap-2 items-center">

@@ -911,6 +911,7 @@ pub fn toggle_installed_content(
     let dir = storage
         .instance_dir(instance_id)
         .join(content_kind.folder_name());
+    anyhow::ensure!(crate::workshop::valid(file_name));
     let src = dir.join(file_name);
     if !src.exists() {
         return Err(anyhow!("File {} not found", file_name));
@@ -936,7 +937,15 @@ pub fn delete_installed_content(
     let dir = storage
         .instance_dir(instance_id)
         .join(content_kind.folder_name());
+    anyhow::ensure!(crate::workshop::valid(file_name));
     let target = dir.join(file_name);
+    if content_kind==ContentKind::Mod {
+        let bin=storage.base_dir.join("trash").join(instance_id);
+        std::fs::create_dir_all(&bin)?;
+        anyhow::ensure!(!bin.is_symlink() && std::fs::symlink_metadata(&target)?.is_file());
+        std::fs::rename(target, bin.join(format!("{}_{}",uuid::Uuid::new_v4(),file_name)))?;
+        return Ok(());
+    }
     if target.exists() {
         std::fs::remove_file(&target)?;
     }

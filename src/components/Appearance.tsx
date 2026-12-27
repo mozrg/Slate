@@ -1,4 +1,6 @@
-import { useState } from "react";
+import {invoke} from "@tauri-apps/api/core";
+import { ThemeOptions } from "./Personalize";
+import { useEffect, useState } from "react";
 import type { LanguageCode } from "../types";
 import { SlateSwitch, SlateSlider } from "./SlateUI";
 import { Check, RotateCcw } from "lucide-react";
@@ -42,6 +44,8 @@ export function applyAppearance(value = readAppearance()) {
 }
 
 export function Appearance({ lang }: { lang: LanguageCode }) {
+  const [presence,setPresence]=useState<{available:boolean,enabled:boolean}>();
+  useEffect(()=>{invoke<{available:boolean,enabled:boolean}>("discord").then(setPresence).catch(()=>{})},[]);
   const [expanded, setExpanded] = useState(false);
   const [prefs, setPrefs] = useState(readAppearance);
   const [title, theme, accent, width, motion, reset, radius] = names[lang];
@@ -114,6 +118,9 @@ export function Appearance({ lang }: { lang: LanguageCode }) {
         <div>{radius} · {prefs.radius} px<SlateSlider min={0} max={24} step={2} value={prefs.radius} onChange={radius => change({radius})}/></div>
       </div>
       <div className="flex items-center justify-between">{motion}<SlateSwitch checked={prefs.motion} ariaLabel={motion} onChange={motion => change({motion})}/></div>
+      {presence?.available&&<div className="flex items-center justify-between">Discord · показывать сборку и время игры
+        <SlateSwitch checked={presence.enabled} ariaLabel="Discord" onChange={enabled=>invoke<{available:boolean,enabled:boolean}>("discord",{enabled}).then(setPresence)}/></div>}
+      <ThemeOptions/>
     </section>
   );
 }
