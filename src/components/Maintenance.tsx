@@ -2,6 +2,7 @@ import { SlateCheckbox, SlateSpinner } from "./SlateUI";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatBytes } from "../utils/format";
+import { ArrowLeft, ChevronRight, HardDrive, MemoryStick, Package, Wrench } from "lucide-react";
 import type { Instance } from "../types";
 
 type Props = {
@@ -19,79 +20,13 @@ const choices = {
   stats: "Статистика",
 };
 type Action = keyof typeof choices;
-type World = { image?: string; name: string; date: number; size: number };
-
-export function Worlds({ instanceId }: { instanceId: string }) {
-  const [worlds, set] = useState<World[] | null>(null);
-  const [error, fail] = useState("");
-  useEffect(() => {
-    invoke<World[]>("maintenance", { instanceId, action: "worlds" })
-      .then(set)
-      .catch((e) => fail(String(e)));
-  }, [instanceId]);
-  return (
-    <div className="space-y-2">
-      <h3 className="text-[14px] font-medium">Миры сборки</h3>
-      {worlds?.length === 0 && <p className="text-[var(--text-secondary)]">В этой сборке пока нет миров.</p>}
-      {error ||
-        worlds?.map((w) => (
-          <div key={w.name} className="flex items-center gap-3">
-            {w.image && <img className="rounded-lg size-10" src={w.image} alt="" />}
-            <b className="flex-1 truncate">{w.name}</b>
-            <span>{new Date(w.date).toLocaleString()}</span>
-            {formatBytes(w.size)}
-          </div>
-        ))}
-      <WorldBackups instanceId={instanceId} />
-    </div>
-  );
-}
-
-const backupDate = (name: string) =>
-  name.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d).*$/, "$3.$2.$1 $4:$5:$6");
-
-function WorldBackups({ instanceId }: { instanceId: string }) {
-  const [list, set] = useState<string[]>([]);
-  const [confirm, ask] = useState("");
-  const [busy, wait] = useState(false);
-  const [message, tell] = useState("");
-  const load = () => invoke<string[]>("world_backups", { instanceId }).then(set).catch((e) => tell(String(e)));
-  useEffect(() => { void load(); }, [instanceId]);
-  const run = async (restoreName: string | null) => {
-    wait(true);
-    ask("");
-    tell("");
-    try {
-      await invoke("world_backup", { instanceId, restoreName });
-      await load();
-      tell(restoreName ? "Миры восстановлены. Прежнее состояние сохранено новой копией." : "Готово");
-    } catch (e) {
-      tell(String(e));
-    } finally {
-      wait(false);
-    }
-  };
-  return (
-    <div className="instance-backups space-y-2 text-[13px]">
-      <div className="flex items-center gap-3">
-        <div className="flex-1">
-          <h3>Сохранённые копии</h3>
-          <p>Хранятся три последние копии.</p>
-        </div>
-        <button className={button} disabled={busy} onClick={() => run(null)}>Создать копию</button>
-      </div>
-      {list.map((name) => (
-        <div key={name} className="flex items-center gap-3">
-          <span className="flex-1">{backupDate(name)}</span>
-          <button className={button} disabled={busy} onClick={() => (confirm === name ? run(name) : ask(name))}>
-            {confirm === name ? "Заменить все миры этой копией?" : "Восстановить"}
-          </button>
-        </div>
-      ))}
-      {message && <p className="text-white/70">{message}</p>}
-    </div>
-  );
-}
+const groups = [
+  { id: "repair", label: "Запуск и восстановление", hint: "Проверка файлов игры и запуск без модов", icon: Wrench, actions: [] },
+  { id: "mods", label: "Моды", hint: "Зависимости, откат версий и корзина", icon: Package, actions: ["history", "trash"] },
+  { id: "storage", label: "Файлы и кэш", hint: "Редактор конфигураций и очистка кэша", icon: HardDrive, actions: ["configs"] },
+  { id: "performance", label: "Память и статистика", hint: "Рекомендации по памяти и время в игре", icon: MemoryStick, actions: ["memory", "stats"] },
+] as const;
+type Group = typeof groups[number];
 
 // One preference across all instances. Keep writes ordered even across tab changes.
 let cleanup = { checked: false, error: "" };
@@ -144,6 +79,7 @@ function AutoCleanup() {
 }
 
 export function Maintenance({ instance, disabled, launch, changed }: Props) {
+  const [group, setGroup] = useState<Group>();
   const [action, set] = useState<Action>();
   const [files, list] = useState<string[]>([]);
   const [selected, select] = useState("");
@@ -201,25 +137,77 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
       if (!rows.length) tell("Здесь пока пусто");
     }
   }
-  return (
-    <div className="space-y-3">
-      <div className="relative flex gap-2 flex-wrap pr-6">
-        {busy && <span role="status" aria-label="Выполняется" className="absolute right-0 top-2"><SlateSpinner /></span>}
-        {(Object.keys(choices) as Action[]).map((a) => (
-          <button
-            key={a}
-            className={button}
-            aria-pressed={a === action}
-            disabled={busy}
-            onClick={() => run(() => view(a))}
-          >
-            {choices[a]}
+  if (!group) {
+    return (
+      <div className="tool-groups">
+        {groups.map((item) => (
+          <button key={item.id} className="tool-group" onClick={() => setGroup(item)}>
+            <item.icon size={18} strokeWidth={1.6} />
+            <span>
+              <strong>{item.label}</strong>
+              <span className="item-meta">{item.hint}</span>
+            </span>
+            <ChevronRight size={15} />
           </button>
         ))}
       </div>
+    );
+  }
+  function back() {
+    tell("");
+    ask("");
+    if (selected) {
+      select("");
+      edit("");
+    } else if (action) {
+      set(undefined);
+      list([]);
+      suggest(0);
+    } else {
+      setGroup(undefined);
+    }
+  }
+  return (
+    <div className="space-y-3 animate-page-enter">
+      <div className="flex items-center gap-3">
+        <button className="history-toggle" disabled={busy} onClick={back}>
+          <ArrowLeft size={15} /> {selected ? "Конфигурации" : action ? group.label : "Инструменты"}
+        </button>
+        <span className="truncate font-medium">{selected || (action ? choices[action] : group.label)}</span>
+        {busy && <SlateSpinner />}
+      </div>
+      {!action && <div className="tool-choices">
+        {(group.actions as readonly Action[]).map((a) => (
+          <button key={a} disabled={busy} onClick={() => run(() => view(a))}>
+            {a === "memory" ? "Подобрать объём памяти" : choices[a]} <ChevronRight size={15} />
+          </button>
+        ))}
+        {group.id === "repair" && <>
+          <button disabled={disabled || busy} onClick={() => launch(instance, undefined, "repair")}>
+            Проверить и восстановить файлы игры <ChevronRight size={15} />
+          </button>
+          <button disabled={disabled || busy} onClick={() => launch(instance, undefined, "safe")}>
+            Запустить без модов в отдельной папке <ChevronRight size={15} />
+          </button>
+        </>}
+        {group.id === "mods" && <button disabled={disabled || busy} onClick={() => run(async () => {
+          const report = await invoke<{ added: number; unknown: number }>("fix_dependencies", { instanceId: instance.id });
+          changed();
+          tell("Установлено зависимостей: " + report.added + " · Не распознано на Modrinth: " + report.unknown);
+        })}>
+          Исправить зависимости модов <ChevronRight size={15} />
+        </button>}
+        {group.id === "storage" && <>
+          <button disabled={disabled || busy}
+            onClick={() => run(async () => tell("Освобождено " + formatBytes(await call<number>("cleanup"))))}>
+            Очистить кэш старше 30 дней <ChevronRight size={15} />
+          </button>
+          <div className="pt-3"><AutoCleanup /></div>
+        </>}
+      </div>}
       {action === "history" && <p>Восстановление заменит папку mods. Сохраняются пять последних копий.</p>}
-      {files.map((file) => (
-        <div key={file} className="flex items-center gap-2">
+      {!selected && files.map((file) => (
+        <div key={file} className="instance-item">
           <span className="flex-1 break-all">
             {action === "history"
               ? new Date(
@@ -256,8 +244,8 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
       ))}
       {selected && (
         <div className="space-y-2">
-          <p>{selected}</p>
           <textarea
+            aria-label={selected}
             className="w-full rounded-lg bg-black/30 font-mono p-3 h-64"
             spellCheck={false}
             value={text}
@@ -293,50 +281,6 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
           Применить {ram} МБ
         </button>
       )}
-      <AutoCleanup />
-      <div className="pt-3 border-t border-white/10 flex flex-wrap gap-2">
-        <button
-          className={button}
-          disabled={disabled || busy}
-          onClick={() =>
-            run(async () => {
-              const report = await invoke<{ added: number; unknown: number }>("fix_dependencies", {
-                instanceId: instance.id,
-              });
-              changed();
-              tell(
-                "Установлено зависимостей: " +
-                  report.added +
-                  " · Не распознано на Modrinth: " +
-                  report.unknown,
-              );
-            })
-          }
-        >
-          Исправить зависимости модов
-        </button>
-        <button
-          className={button}
-          disabled={disabled || busy}
-          onClick={() => launch(instance, undefined, "repair")}
-        >
-          Проверить и восстановить файлы игры
-        </button>
-        <button
-          className={button}
-          disabled={disabled || busy}
-          onClick={() => launch(instance, undefined, "safe")}
-        >
-          Запустить без модов в отдельной папке
-        </button>
-        <button
-          className={button}
-          disabled={disabled || busy}
-          onClick={() => run(async () => tell("Освобождено " + formatBytes(await call<number>("cleanup"))))}
-        >
-          Очистить кэш старше 30 дней
-        </button>
-      </div>
     </div>
   );
 }

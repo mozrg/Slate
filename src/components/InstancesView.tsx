@@ -1,10 +1,11 @@
 import { CompareDialog, usePageSettings } from "./InstanceExtras";
+import { SlateDialog, askConfirm } from "./Dialog";
 import { DependencyTree } from "./DependencyTree";
 import "./instances.css";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "../api";
 import { menu, Skeleton, useSession, useScroll } from "./WorkspaceUI";
-import { ModList } from "./ModList";
+import { FileName, FileSearch, ModList } from "./ModList";
 import { Cover, InstalledIcon } from "./Cover";
 import { ArrowLeft } from "lucide-react";
 import { InstanceLibrary, Landscape } from "./InstanceLibrary";
@@ -17,14 +18,14 @@ import {
   Compass,
   ChevronDown,
   FolderOpen,
-  GitFork,
+  Ellipsis,
+  Eye,
   Link2,
   Package,
   Play,
   Plus,
   Settings2,
   Square,
-  Trash2,
   Upload,
 } from "lucide-react";
 import { api } from "../api";
@@ -38,7 +39,7 @@ import type {
 } from "../types";
 import type { LocaleStrings } from "../i18n";
 import { InstanceDiorama, PlayerHead } from "./SlateVisuals";
-import { ViewSwitch, SlateSegmented, SlateSpinner, SlateSwitch } from "./SlateUI";
+import { ViewSwitch, SlateSegmented, SlateSelect, SlateSpinner, SlateSwitch } from "./SlateUI";
 import { formatBytes, formatPlaytime, formatSpeed, loaderDisplayName, loaderDotColor } from "../utils/format";
 
 export interface InstancesViewProps {
@@ -227,6 +228,7 @@ function InstanceDetail({
   const [comparing, setComparing] = useState("");
   const layout = usePageSettings();
   const contentItems = cache.current.get(cacheKey)?.items ?? [];
+  const [fileSearch, setFileSearch] = useState("");
   const [loadingContent, setLoadingContent] = useState(true);
 
   const [busyFiles, setBusyFiles] = useState(new Map<string, boolean>());
@@ -371,6 +373,39 @@ function InstanceDetail({
         });
     }
   };
+
+  const kindOptions = [
+    { value: "mod", label: t.instances.contentMods },
+    { value: "resourcepack", label: t.instances.contentPacks },
+    { value: "shader", label: t.instances.contentShaders },
+  ] satisfies { value: ContentKind; label: string }[];
+  function switchKind(kind: ContentKind) {
+    if (kind === contentKind) return;
+    setFileSearch("");
+    setContentKind(kind);
+  }
+  const picker = (
+    <div className="file-kinds" data-hint={contentItems.length
+      ? contentItems.length + " · " + formatBytes(contentItems.reduce((sum, item) => sum + item.sizeBytes, 0))
+      : undefined}>
+      <SlateSegmented<ContentKind> value={contentKind} options={kindOptions} onChange={switchKind} />
+      <SlateSelect value={contentKind} options={kindOptions} onChange={(v) => switchKind(v as ContentKind)} />
+    </div>
+  );
+  const addButton = (
+    <button className="ui-btn file-add" aria-label="Добавить" aria-haspopup="menu" onClick={(e) => menu(e, [
+      [t.instances.browseModsForInstance, onOpenBrowse],
+      [t.instances.importFile, onImportFile],
+      [t.import.addByUrl, onOpenUrlImport],
+    ])}>
+      <Plus size={15} /> Добавить
+    </button>
+  );
+  const openMods = () => api.openFolder(`mods:${activeInstance.id}`);
+  const showMods = contentKind === "mod" && !loadingContent && !!(contentItems.length || cache.current.get(cacheKey)?.count);
+  const filteredFiles = contentKind !== "mod" && fileSearch.trim()
+    ? contentItems.filter((item) => (item.name + " " + item.fileName).toLowerCase().includes(fileSearch.trim().toLowerCase()))
+    : contentItems;
 
   const matchedJavaLabel = (inst: Instance): string => {
     if (inst.javaPath) {
@@ -663,53 +698,24 @@ function InstanceDetail({
         >
           {/* Installed Content Panel */}
           <div className="flex flex-col gap-3">
-            <div className="instance-content-bar">
-              <SlateSegmented<ContentKind>
-                value={contentKind}
-                onChange={setContentKind}
-                options={[
-                  { value: "mod", label: t.instances.contentMods },
-                  { value: "resourcepack", label: t.instances.contentPacks },
-                  { value: "shader", label: t.instances.contentShaders },
-                ]}
-              />
-              {!!contentItems.length && <span className="text-[12px] text-[var(--text-secondary)] font-mono-num">
-                {contentItems.length} · {formatBytes(contentItems.reduce((sum, item) => sum + item.sizeBytes, 0))}
-              </span>}
-              <div className="ml-auto flex items-center gap-1">
-                {contentKind === "mod" && <>
-                  {!!contentItems.length && <button className="instance-icon-action" title="Зависимости модов"
-                    aria-label="Зависимости модов" onClick={() => setTreeFor(activeInstance.id)}>
-                    <GitFork size={16} />
-                  </button>}
-                  <button className="instance-icon-action" title={t.instances.modFilesDir}
-                    aria-label={t.instances.modFilesDir} onClick={() => api.openFolder(`mods:${activeInstance.id}`)}>
-                    <FolderOpen size={16} />
-                  </button>
-                </>}
-                <button className="instance-action ml-1" aria-haspopup="menu" onClick={(e) => menu(e, [
-                  [t.instances.browseModsForInstance, onOpenBrowse],
-                  [t.instances.importFile, onImportFile],
-                  [t.import.addByUrl, onOpenUrlImport],
-                ])}>
-                  <Plus size={15} /> Добавить <ChevronDown size={14} />
-                </button>
+            {!showMods && (
+              <div className="instance-content-bar">
+                {picker}
+                {!!contentItems.length && contentKind !== "mod" &&
+                  <FileSearch value={fileSearch} onChange={setFileSearch}
+                    label={contentKind === "shader" ? "Поиск шейдеров" : "Поиск ресурспаков"} />}
+                {addButton}
+                {contentKind === "mod" && <button className="instance-icon-action" title={t.instances.modFilesDir}
+                  aria-label={t.instances.modFilesDir} onClick={openMods}><FolderOpen size={16} /></button>}
               </div>
-              {treeFor === activeInstance.id && <DependencyTree instanceId={activeInstance.id} close={() => setTreeFor("")} />}
-            </div>
-
+            )}
+            {treeFor === activeInstance.id && <DependencyTree instanceId={activeInstance.id} close={() => setTreeFor("")} />}
             {preview && contentKind === "shader" && (
-              <div className="space-y-2 text-[13px] animate-page-enter">
-                <div className="flex items-center justify-between">
-                  {preview.title}
-                  <button onClick={() => setPreview(null)}>Закрыть</button>
-                </div>
+              <SlateDialog title={preview.title} close={() => setPreview(null)}>
                 {preview.url ? (
-                  <img src={preview.url} alt={preview.title} className="max-h-60 rounded-lg object-contain" />
-                ) : (
-                  "Автор не добавил превью"
-                )}
-              </div>
+                  <img src={preview.url} alt={preview.title} className="w-full max-h-[60vh] rounded-lg object-contain" />
+                ) : "Автор не добавил превью"}
+              </SlateDialog>
             )}
             {/* Content list */}
             {fileError && (
@@ -719,8 +725,12 @@ function InstanceDetail({
             )}
             {loadingContent ? (
               <Skeleton />
-            ) : contentKind === "mod" && (contentItems.length || cache.current.get(cacheKey)?.count) ? (
+            ) : showMods ? (
               <ModList
+                picker={picker}
+                add={addButton}
+                openFolder={openMods}
+                dependencies={() => setTreeFor(activeInstance.id)}
                 disabled={activeInstance.isRunning || isPreparingActive}
                 key={cacheKey}
                 id={activeInstance.id}
@@ -743,59 +753,38 @@ function InstanceDetail({
                 <Package size={24} strokeWidth={1.5} />
                 <strong>{contentKind === "mod" ? t.instances.noModsHint
                   : contentKind === "shader" ? "В сборке пока нет шейдеров" : "В сборке пока нет ресурспаков"}</strong>
-                <button type="button" onClick={onOpenBrowse} className="ui-btn">
-                  <Compass size={15} /> {t.instances.browseModsForInstance}
-                </button>
               </div>
             ) : (
-              <div className="flex flex-col gap-1 max-h-[320px] overflow-y-auto pr-1">
-                {contentItems.map((item, idx) => (
-                  <div
-                    key={item.fileName.replace(/\.disabled$/, "") + ":" + idx}
-                    style={{ "--stagger-i": idx } as React.CSSProperties}
-                    className="h-12 px-3 rounded-[8px] hover:bg-[#232325]/60 flex items-center justify-between gap-3 t-fast"
-                  >
+              <div className="max-h-[336px] overflow-y-auto">
+                {!filteredFiles.length && <p className="p-4 text-[var(--text-secondary)]">Ничего не найдено</p>}
+                {filteredFiles.map((item) => (
+                  <div key={item.fileName.replace(/\.disabled$/, "")} className="file-row">
                     <InstalledIcon item={item} instanceId={activeInstance.id} />
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className={`text-[13px] font-medium truncate t-fast ${
-                          (busyFiles.get(item.fileName) ?? item.enabled)
-                            ? "text-[#ededed]"
-                            : "text-[#85858b] line-through"
-                        }`}
-                      >
-                        {item.name}
-                      </div>
-                      <div className="font-mono-num text-[11px] text-[#85858b] truncate">
-                        {item.version} · {formatBytes(item.sizeBytes)} · {item.source}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {contentKind === "shader" && (
-                        <button
-                          className="text-[12px] cursor-pointer text-[var(--accent)]"
-                          onClick={() => showShader(item)}
-                        >
-                          Превью
-                        </button>
-                      )}
-                      <SlateSwitch
-                        checked={busyFiles.get(item.fileName) ?? item.enabled}
-                        disabled={busyFiles.has(item.fileName)}
-                        onChange={() => changeFile(item)}
-                        ariaLabel={item.name}
-                      />
-                      <button
-                        type="button"
-                        disabled={busyFiles.has(item.fileName)}
-                        onClick={() => changeFile(item, true)}
-                        aria-label={t.common.delete}
-                        className="w-7 h-7 rounded-[6px] hover:bg-[#e5484d]/15 flex items-center justify-center text-[#85858b] hover:text-[#e5484d] t-fast active:scale-[0.94] cursor-pointer"
-                      >
-                        <Trash2 size={14} strokeWidth={1.5} />
+                    <FileName item={item} enabled={busyFiles.get(item.fileName) ?? item.enabled} />
+                    {contentKind === "shader" && (
+                      <button className="instance-icon-action row-more" title="Превью шейдера"
+                        aria-label={"Превью · " + item.name} onClick={() => showShader(item)}>
+                        <Eye size={16} />
                       </button>
-                    </div>
+                    )}
+                    <button className="instance-icon-action row-more" aria-haspopup="menu"
+                      aria-label={"Действия · " + item.name}
+                      onClick={(e) => menu(e, [
+                        [item.enabled ? "Отключить" : "Включить", () => changeFile(item), busyFiles.has(item.fileName)],
+                        [t.common.delete, async () => {
+                          if (await askConfirm("Удалить «" + item.name + "»?", t.common.delete, true)) {
+                            void changeFile(item, true);
+                          }
+                        }, busyFiles.has(item.fileName)],
+                      ])}>
+                      <Ellipsis size={16} />
+                    </button>
+                    <SlateSwitch
+                      checked={busyFiles.get(item.fileName) ?? item.enabled}
+                      disabled={busyFiles.has(item.fileName)}
+                      onChange={() => changeFile(item)}
+                      ariaLabel={item.name}
+                    />
                   </div>
                 ))}
               </div>

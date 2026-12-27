@@ -1,7 +1,9 @@
 import { menu } from "./WorkspaceUI";
 import { SlateSpinner } from "./SlateUI";
 import { SlateDialog } from "./Dialog";
-import { Maintenance, Worlds } from "./Maintenance";
+import { Maintenance } from "./Maintenance";
+import { Worlds } from "./Worlds";
+import { Lightbox } from "./Lightbox";
 import { useState, useEffect, useId } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -11,7 +13,8 @@ import {
   Server,
   Images,
   PackageOpen,
-  RefreshCw,
+  Ellipsis,
+  Plus,
   X,
   ChevronLeft,
   ChevronRight,
@@ -99,45 +102,30 @@ function ServerRow({
       active = false;
     };
   }, [address, revision]);
+  function options(e: React.MouseEvent) {
+    menu(e, [
+      ["Скопировать адрес", () => navigator.clipboard.writeText(address)],
+      ["Обновить пинг", () => retry(revision + 1), status === undefined],
+      ["Подключиться", join, disabled],
+      ["Удалить сервер", remove],
+    ]);
+  }
   return (
-    <div
-      onContextMenu={(e) =>
-        menu(e, [
-          ["Подключиться", join, disabled],
-          ["Скопировать адрес", () => navigator.clipboard.writeText(address)],
-          ["Обновить пинг", () => retry(revision + 1)],
-          ["Удалить сервер", remove],
-        ])
-      }
-      className="flex items-center gap-2 py-2 border-t border-white/5"
-    >
-      <strong className="flex-1 truncate">{address}</strong>
-      <span className="text-white/60 tabular-nums">
-        {status === undefined
-          ? "Проверяем…"
-          : status === null
-            ? "Нет ответа"
-            : (status.online ?? "–") + " / " + (status.max ?? "–") + " · " + status.ms + " мс"}
+    <div onContextMenu={options} className="instance-item">
+      <span className="server-dot" data-state={status === undefined ? "loading" : status ? "online" : "offline"} />
+      <span className="min-w-0 flex-1 truncate" data-hint={address}>{address}</span>
+      <span className="item-meta">
+        {status === undefined ? "Проверяем…" : status === null ? "Нет ответа"
+          : (status.online ?? "–") + " / " + (status.max ?? "–") + " · " + status.ms + " мс"}
       </span>
-      <button
-        className={btn}
-        aria-label="Обновить пинг"
-        disabled={status === undefined}
-        onClick={() => retry(revision + 1)}
-      >
-        <RefreshCw size={14} />
-      </button>
-      <button className={btn} disabled={disabled} onClick={join}>
-        Зайти сразу
-      </button>
-      <button className={btn} aria-label="Удалить сервер" onClick={remove}>
-        <X size={14} />
-      </button>
+      <button className={btn} disabled={disabled} onClick={join}>Войти</button>
+      <button className="instance-icon-action" aria-label={"Действия · " + address}
+        aria-haspopup="menu" onClick={options}><Ellipsis size={16} /></button>
     </div>
   );
 }
 
-function Shot({ id, name, open }: { id: string; name: string; open: () => void }) {
+function Shot({ id, name, open }: { id: string; name: string; open: (src: string) => void }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
     let active = true;
@@ -154,25 +142,17 @@ function Shot({ id, name, open }: { id: string; name: string; open: () => void }
   }, [id, name]);
   return (
     <button
-      className="overflow-hidden rounded-lg bg-black/20 text-xs cursor-pointer hover:bg-white/10"
-      onClick={open}
+      className="instance-shot"
+      aria-label={name}
+      disabled={!src || src === "error"}
+      onClick={() => open(src)}
     >
       {src && src !== "error" ? (
-        <img src={src} alt={name} className="w-full max-h-[60vh] object-contain" />
-      ) : src ? (
-        "Снимок недоступен"
-      ) : (
-        "Загрузка…"
-      )}
-      <div className="p-2 truncate">{name}</div>
+        <img src={src} alt="" />
+      ) : src ? "Снимок недоступен" : <SlateSpinner />}
+      <span className="truncate">{name}</span>
     </button>
   );
-}
-
-function date(name: string) {
-  return new Date(
-    name.replace(/^(....)(..)(..)(..)(..)(..)(...)$/, "$1-$2-$3T$4:$5:$6.$7Z"),
-  ).toLocaleString();
 }
 
 export function InstanceTools({
@@ -206,28 +186,13 @@ export function InstanceTools({
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [adding, setAdding] = useState(false);
   const [files, setFiles] = useState<string[]>([]);
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState("");
-  const [pending, setPending] = useState("");
-  async function restore(name: string) {
-    setError("");
-    setMessage("");
-    setBusy(true);
-    try {
-      setFiles(await invoke<string[]>("instance_tool", { instanceId, action: "restore", name }));
-      setMessage("Миры восстановлены");
-      setPending("");
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const [loading, setLoading] = useState(tab === "backups" || tab === "gallery");
+  const [loading, setLoading] = useState(tab === "gallery");
   useEffect(() => {
-    if (tab !== "backups" && tab !== "gallery") return;
+    if (tab !== "gallery") return;
     let active = true;
     invoke<string[]>("instance_tool", { instanceId, action: tab })
       .then((list) => { if (active) setFiles(list); })
@@ -238,18 +203,18 @@ export function InstanceTools({
   function select(next: InstanceTab) {
     if (tab === next) return;
     onTab(next);
-    setLoading(next === "backups" || next === "gallery");
-    setMessage("");
+    setLoading(next === "gallery");
     setError("");
     setFiles([]);
     setPage(0);
     setZoom("");
-    setPending("");
+    setAdding(false);
   }
   function save(list: string[]) {
     try {
       localStorage.setItem(key, JSON.stringify(list));
       setServers(list);
+      setAdding(false);
       setAddress("");
       setError("");
     } catch {
@@ -291,7 +256,7 @@ export function InstanceTools({
       </div>
       <div id={prefix + "panel"} role="tabpanel" aria-labelledby={prefix + tab} className="instance-panel">
         <div key={tab} className="animate-page-enter space-y-3">
-          {(busy || loading) && (
+          {loading && (
             <span role="status" aria-label="Выполняется">
               <SlateSpinner />
             </span>
@@ -300,7 +265,12 @@ export function InstanceTools({
           {tab === "maintenance" && <Maintenance {...{ instance, disabled, changed, launch }} />}
           {tab === "servers" && (
             <>
-              <form
+              {servers.length > 0 && !adding ? (
+                <div className="flex items-center justify-between">
+                  <span className="item-meta">Сохранено · {servers.length}</span>
+                  <button className={btn} onClick={() => setAdding(true)}><Plus size={14} /> Добавить сервер</button>
+                </div>
+              ) : <form
                 className="flex gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -317,6 +287,7 @@ export function InstanceTools({
                 }}
               >
                 <input
+                  autoFocus={adding}
                   className="ui-input flex-1"
                   placeholder="mc.example.org:25565"
                   aria-label="Адрес сервера"
@@ -324,8 +295,9 @@ export function InstanceTools({
                   onChange={(e) => setAddress(e.target.value)}
                 />
                 <button className={btn}>Добавить сервер</button>
-              </form>
-              {!servers.length && <p className="text-[var(--text-secondary)]">Добавьте адрес сервера, чтобы заходить на него прямо из сборки.</p>}
+                {adding && <button type="button" className="instance-icon-action" aria-label="Отмена"
+                  onClick={() => { setAdding(false); setAddress(""); setError(""); }}><X size={15} /></button>}
+              </form>}
               {servers.map((address) => (
                 <ServerRow
                   key={address}
@@ -338,34 +310,7 @@ export function InstanceTools({
             </>
           )}
           {tab === "backups" && (
-            <>
-              {!busy && !loading && <Worlds instanceId={instanceId} />}
-              {!loading && !busy && <div className="instance-backups">
-                <h3>Автоматические копии</h3>
-                <p>Slate хранит пять последних копий. Если миры изменились, новая копия создаётся перед запуском игры или изменением модов.</p>
-              </div>}
-              {!busy && !loading && !error && !files.length && <p>Пока нет автоматических копий.</p>}
-              {files.map((name) => (
-                <div key={name} className="flex flex-wrap gap-2 items-center">
-                  <span className="mr-auto">{date(name)}</span>
-                  {pending === name && (
-                    <>
-                      <span>Заменить все миры этой сборки?</span>
-                      <button className={btn} disabled={busy} onClick={() => setPending("")}>
-                        Отмена
-                      </button>
-                    </>
-                  )}
-                  <button
-                    className={btn}
-                    disabled={disabled || busy}
-                    onClick={() => (pending === name ? restore(name) : setPending(name))}
-                  >
-                    {pending === name ? "Заменить" : "Восстановить"}
-                  </button>
-                </div>
-              ))}
-            </>
+            <Worlds instanceId={instanceId} busy={busy} onBusy={setBusy} disabled={disabled} />
           )}
           {tab === "gallery" && (
             <>
@@ -376,22 +321,16 @@ export function InstanceTools({
                   <p>Нажмите <kbd>F2</kbd> в игре, и снимок появится здесь.</p>
                 </div>
               )}
-              {zoom ? (
-                <div className="grid gap-2">
-                  <button className={btn + " justify-self-start"} onClick={() => setZoom("")}>
-                    К галерее
-                  </button>
-                  <Shot key={zoom} id={instanceId} name={zoom} open={() => setZoom("")} />
-                </div>
-              ) : !!files.length && (
-                <div className="grid grid-cols-3 gap-3">
+              {zoom && <Lightbox images={[zoom]} start={0} close={() => setZoom("")} />}
+              {!!files.length && (
+                <div className="instance-shots">
                   {files.slice(page * 6, page * 6 + 6).map((name) => (
-                    <Shot key={name} name={name} id={instanceId} open={() => setZoom(name)} />
+                    <Shot key={name} name={name} id={instanceId} open={setZoom} />
                   ))}
                 </div>
               )}
-              {!zoom && files.length > 6 && (
-                <div className="flex items-center gap-3">
+              {files.length > 6 && (
+                <div className="flex justify-center items-center gap-3 item-meta">
                   <button
                     className={btn}
                     aria-label="Назад"
@@ -413,11 +352,7 @@ export function InstanceTools({
               )}
             </>
           )}
-          {(error || message) && (
-            <div role="status" className="break-all">
-              {error ? <span className="text-red-300">{error}</span> : message}
-            </div>
-          )}
+          {error && <p role="alert" className="break-all text-red-300">{error}</p>}
         </div>
       </div>
     </section>
