@@ -1,6 +1,6 @@
 [package]
 name = "slate-setup"
-version = "0.3.13"
+version = "0.3.14"
 description = "Custom graphical installer for Slate Minecraft Launcher"
 edition = "2021"
 

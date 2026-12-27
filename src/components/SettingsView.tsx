@@ -281,7 +281,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex items-center justify-between text-[12px] text-[#85858b] flex-wrap gap-2">
               <span>{t.settings.detectedRuntimes}</span>
               <div className="flex items-center gap-1.5">
-                {[21, 17, 8].map((ver) => (
+                {[25, 21, 17, 11, 8].map((ver) => (
                   <button
                     key={ver}
                     type="button"
