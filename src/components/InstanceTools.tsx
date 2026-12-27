@@ -1,3 +1,4 @@
+import { SlateSpinner } from "./SlateUI";
 import { Maintenance, Worlds } from "./Maintenance";
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -93,7 +94,9 @@ export function InstanceTools({instance,disabled,launch,changed}:{instance:Insta
     try{localStorage.setItem(key,JSON.stringify(list));setServers(list);setAddress("");setError("")}catch{setError("Не удалось сохранить серверы")}
   }
   return <section className="rounded-[14px] bg-[#19191b] border border-white/10 p-3 text-[13px]">
-    <div className="flex flex-wrap gap-2">{tabs.map(([id,label,Icon])=>
+    <div className="relative flex flex-wrap gap-2 pr-6">
+      {busy && <span role="status" aria-label="Выполняется" className="absolute right-0 top-2"><SlateSpinner /></span>}
+      {tabs.map(([id,label,Icon])=>
       <button key={id} disabled={busy} className={btn+" aria-expanded:text-[var(--accent)] aria-expanded:bg-white/10"} aria-expanded={tab===id} onClick={()=>select(id)}><Icon size={15}/>{label}</button>)}</div>
     {tab && <div key={tab} className="animate-page-enter mt-3 p-2 space-y-3 border-t border-white/5 pt-4">
       {tab==="maintenance" && <Maintenance {...{instance,disabled,changed,launch}}/>}
@@ -130,7 +133,7 @@ export function InstanceTools({instance,disabled,launch,changed}:{instance:Insta
         {!zoom&&files.length>6&&<div className="flex items-center gap-3"><button className={btn} aria-label="Назад" disabled={!page} onClick={()=>setPage(page-1)}><ChevronLeft size={15}/></button>{page+1} / {Math.ceil(files.length/6)}<button className={btn} aria-label="Далее" disabled={(page+1)*6>=files.length} onClick={()=>setPage(page+1)}><ChevronRight size={15}/></button></div>}
       </>}
       {tab==="export"&&<><p className="text-white/65">В архив войдут активные JAR и ZIP из папок модов, ресурспаков и шейдеров без миров, аккаунтов и настроек. Перед отправкой проверьте права на распространение файлов.</p><button className={btn} disabled={busy} onClick={()=>run("export")}>Сохранить .mrpack</button></>}
-      <div role="status" className="break-all empty:hidden">{busy?"Выполняется…":error?<span className="text-red-300">{error}</span>:message}</div>
+      <div role="status" className="break-all empty:hidden">{error?<span className="text-red-300">{error}</span>:message}</div>
     </div>}
   </section>
 }

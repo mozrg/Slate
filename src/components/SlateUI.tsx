@@ -63,24 +63,22 @@ export const SlateCheckbox: React.FC<SlateCheckboxProps> = ({
           : "bg-[#141415] border-[rgba(237,237,237,0.16)] group-hover:border-[rgba(237,237,237,0.3)]"
       }`}
     >
-      {checked && (
-        <svg
-          width="11"
-          height="11"
-          viewBox="0 0 12 12"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M2.5 6.3L4.9 8.7L9.5 3.5"
-            stroke="#0c1712"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="animate-check-draw"
-          />
-        </svg>
-      )}
+      <svg
+        width="11"
+        height="11"
+        viewBox="0 0 12 12"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M2.5 6.3L4.9 8.7L9.5 3.5"
+          stroke="#0c1712"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="slate-tick"
+        />
+      </svg>
     </span>
     {label !== undefined && (
       <span className="text-[12px] text-[#a1a1a6] group-hover:text-[#ededed] t-fast">

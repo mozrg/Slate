@@ -69,14 +69,35 @@ jobs:
         run: |
           "Cargo cache hit = ${{ steps.cargo-cache.outputs.cache-hit == 'true' }}" >> $env:GITHUB_STEP_SUMMARY
 
+      - name: Restore frontend dependencies
+        if: matrix.workspace == 'src-tauri'
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: slate-bun-windows-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+
       - name: Build Slate launcher
         if: matrix.workspace == 'src-tauri'
         run: |
           bun install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          bun run build
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol
+          # Tauri embeds dist. Type checking emits no files and can overlap both builds.
+          $checkLog = Join-Path $env:RUNNER_TEMP "slate-tsc.log"
+          $check = Start-Process bun -ArgumentList 'run','tsc','--pretty','false' -WindowStyle Hidden -PassThru -RedirectStandardOutput $checkLog
+          try {
+            bun run vite build
+            if ($LASTEXITCODE) { throw "Vite build failed" }
+            $artifacts = Join-Path $env:RUNNER_TEMP "slate-cargo.jsonl"
+            cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --message-format=json-render-diagnostics > $artifacts
+            if ($LASTEXITCODE) { throw "Launcher build failed" }
+            $units = @(Get-Content $artifacts | ConvertFrom-Json | Where-Object reason -eq 'compiler-artifact')
+            $fresh = @($units | Where-Object fresh).Count
+            "Cargo reused $fresh of $($units.Count) artifacts, compiled $($units.Count - $fresh)." >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            $check.WaitForExit()
+            Get-Content $checkLog
+          }
+          if ($check.ExitCode) { exit $check.ExitCode }
 
       - name: Build installer
         if: matrix.workspace == 'src-installer'

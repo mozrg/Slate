@@ -93,6 +93,7 @@ pub fn run() {
             commands::download_java_runtime,
             commands::launch_instance,
             workshop::instance_tool,
+            maintenance::auto_cleanup,
             maintenance::maintenance,
             exchange::exchange,
             presence::discord,

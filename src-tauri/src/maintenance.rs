@@ -332,17 +332,6 @@ fn perform(
             s.save_instance(&updated)?;
             Ok(Value::Null)
         }
-        "auto" => {
-            let path = s.base_dir.join("autoclean");
-            if name == "enable" {
-                ensure!(!path.is_symlink());
-                fs::write(&path, "1")?;
-            }
-            if name == "disable" && path.exists() {
-                fs::remove_file(&path)?;
-            }
-            Ok(json!(path.is_file()))
-        }
         "cleanup" => {
             let mut freed = 0;
             let cache = s.cache_dir();
@@ -362,6 +351,24 @@ fn perform(
         _ => anyhow::bail!("Неизвестная команда"),
     }
 }
+// Global preference: no instance lock, inventory scan or backup required.
+#[tauri::command]
+pub async fn auto_cleanup(state: State<'_, AppState>, enabled: Option<bool>) -> Result<bool, String> {
+    let path = state.storage.base_dir.join("autoclean");
+    if path.is_symlink() {
+        return Err("Недопустимый путь настройки автоочистки".into());
+    }
+    match enabled {
+        Some(true) => fs::write(&path, "1").map_err(|e| e.to_string())?,
+        Some(false) => match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        },
+        None => {}
+    }
+    path.try_exists().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn maintenance(
     state: State<'_, AppState>,

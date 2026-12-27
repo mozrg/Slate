@@ -99,13 +99,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   const contentItems=cache.current.get(cacheKey)?.items??[];
   const [loadingContent, setLoadingContent] = useState(true);
 
-  const [busyFiles, setBusyFiles] = useState(new Set<string>());
+  const [busyFiles, setBusyFiles] = useState(new Map<string, boolean>());
   const [fileError, setFileError] = useState("");
   const generation = useRef(0);
 
   React.useLayoutEffect(() => {
     const current=++generation.current;
-    setPreview(null);setBusyFiles(new Set());setFileError("");
+    setPreview(null);setBusyFiles(new Map());setFileError("");
     if(!activeInstance)return;
     const saved=cache.current.get(cacheKey);
     setLoadingContent(!saved);
@@ -131,7 +131,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     const snapshot=cache.current.get(cacheKey);
     if(snapshot)snapshot.at=0;
     setFileError("");
-    setBusyFiles(prev => new Set(prev).add(name));
+    setBusyFiles(prev => new Map(prev).set(name, remove ? item.enabled : !item.enabled));
     try {
       if (remove) {
         await api.deleteInstalledContent(activeInstance.id, contentKind, name);
@@ -140,6 +140,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       } else {
         const fileName = await api.toggleInstalledContent(activeInstance.id, contentKind, name);
         if (current === generation.current) {
+          if (snapshot) snapshot.at = Date.now();
           setContentItems(prev => prev.map(row => row === item
             ? { ...row, fileName, enabled: !row.enabled } : row));
         }
@@ -148,7 +149,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       if (current === generation.current) setFileError(String(err));
     } finally {
       if (current === generation.current) setBusyFiles(prev => {
-        const next = new Set(prev);
+        const next = new Map(prev);
         next.delete(name);
         return next;
       });
@@ -702,7 +703,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                         <div className="min-w-0 flex-1">
                           <div
                             className={`text-[13px] font-medium truncate t-fast ${
-                              item.enabled
+                              (busyFiles.get(item.fileName) ?? item.enabled)
                                 ? "text-[#ededed]"
                                 : "text-[#85858b] line-through"
                             }`}
@@ -718,7 +719,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                         <div className="flex items-center gap-2 shrink-0">
                           {contentKind==="shader"&&<button className="text-[12px] cursor-pointer text-[var(--accent)]" onClick={()=>showShader(item)}>Превью</button>}
                           <SlateSwitch
-                            checked={item.enabled}
+                            checked={busyFiles.get(item.fileName) ?? item.enabled}
                             disabled={busyFiles.has(item.fileName)}
                             onChange={() => changeFile(item)}
                             ariaLabel={item.name}

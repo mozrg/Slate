@@ -1,5 +1,5 @@
-import { SlateCheckbox } from "./SlateUI";
-import { useEffect, useState } from "react";
+import { SlateCheckbox, SlateSpinner } from "./SlateUI";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatBytes } from "../utils/format";
 import type { Instance } from "../types";
@@ -45,6 +45,54 @@ export function Worlds({ instanceId }: { instanceId: string }) {
   );
 }
 
+// One preference across all instances. Keep writes ordered even across tab changes.
+let cleanup = { checked: false, error: "" };
+let saved = false;
+let revision = 0;
+let pending: Promise<void> | undefined;
+const listeners = new Set<() => void>();
+
+function updateCleanup(checked: boolean, error = "") {
+  cleanup = { checked, error };
+  listeners.forEach((notify) => notify());
+}
+
+function persistCleanup(enabled?: boolean) {
+  const request = ++revision;
+  if (enabled !== undefined) updateCleanup(enabled);
+  pending = (pending ?? Promise.resolve()).then(async () => {
+    try {
+      saved = await invoke<boolean>("auto_cleanup", { enabled });
+      if (request === revision && saved !== cleanup.checked) updateCleanup(saved);
+    } catch (error) {
+      if (request === revision) {
+        updateCleanup(saved, String(error));
+        pending = undefined;
+      }
+    }
+  });
+}
+
+function subscribeCleanup(notify: () => void) {
+  listeners.add(notify);
+  if (!pending) persistCleanup();
+  return () => { listeners.delete(notify); };
+}
+
+function AutoCleanup() {
+  const { checked, error } = useSyncExternalStore(subscribeCleanup, () => cleanup);
+  return (
+    <>
+      <SlateCheckbox
+        checked={checked}
+        onChange={persistCleanup}
+        label="При старте очищать кэш старше 30 дней и неиспользуемые Java от Slate старше 90 дней"
+      />
+      {error && <p role="alert" className="text-red-300">Ошибка автоочистки — {error}</p>}
+    </>
+  );
+}
+
 export function Maintenance({ instance, disabled, launch, changed }: Props) {
   const [action, set] = useState<Action>();
   const [files, list] = useState<string[]>([]);
@@ -52,16 +100,10 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
   const [text, edit] = useState("");
   const [busy, wait] = useState(false);
   const [message, tell] = useState("");
-  const [auto, enable] = useState(false);
   const [ram, suggest] = useState(0);
   const [confirm, ask] = useState("");
   const call = <T,>(action: string, name?: string, value?: string) =>
     invoke<T>("maintenance", { instanceId: instance.id, action, name, value });
-  useEffect(() => {
-    call<boolean>("auto")
-      .then(enable)
-      .catch(() => {});
-  }, [instance.id]);
   async function run(task: () => Promise<void>) {
     wait(true);
     tell("");
@@ -111,7 +153,8 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
   }
   return (
     <div className="space-y-3">
-      <div className="flex gap-2 flex-wrap">
+      <div className="relative flex gap-2 flex-wrap pr-6">
+        {busy && <span role="status" aria-label="Выполняется" className="absolute right-0 top-2"><SlateSpinner /></span>}
         {(Object.keys(choices) as Action[]).map((a) => (
           <button
             key={a}
@@ -184,7 +227,7 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
           </button>
         </div>
       )}
-      <div role="status">{busy ? "Выполняется…" : message}</div>
+      <div role="status" className="empty:hidden">{message}</div>
       {!!ram && (
         <button
           className={button}
@@ -200,14 +243,7 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
           Применить {ram} МБ
         </button>
       )}
-      <SlateCheckbox
-        checked={auto}
-        disabled={busy}
-        onChange={(on) =>
-          void run(async () => enable(await call<boolean>("auto", on ? "enable" : "disable")))
-        }
-        label="При старте очищать кэш старше 30 дней и неиспользуемые Java от Slate старше 90 дней"
-      />
+      <AutoCleanup />
       <div className="pt-3 border-t border-white/10 flex flex-wrap gap-2">
         <button
           className={button}

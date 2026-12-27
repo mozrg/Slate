@@ -44,6 +44,7 @@ export function applyAppearance(value = readAppearance()) {
 }
 
 export function Appearance({ lang }: { lang: LanguageCode }) {
+  const [savingPresence, setSavingPresence] = useState(false);
   const [presence,setPresence]=useState<{available:boolean,enabled:boolean}>();
   useEffect(()=>{invoke<{available:boolean,enabled:boolean}>("discord").then(setPresence).catch(()=>{})},[]);
   const [expanded, setExpanded] = useState(false);
@@ -85,8 +86,8 @@ export function Appearance({ lang }: { lang: LanguageCode }) {
       <div className="flex gap-3 items-center">
         <span className="mr-auto">{accent}</span>
         {accents.map(color => <button key={color} aria-label={accent + " " + color} aria-pressed={prefs.accent === color}
-          onClick={() => change({ accent: color })} style={{ background: color }}
-          className="size-7 rounded-full grid place-items-center text-black cursor-pointer">
+          onClick={() => change({ accent: color })} style={{ background: color, width: 28, height: 28 }}
+          className="accent-swatch grid place-items-center text-black">
           {prefs.accent === color && <Check size={16}/>}
         </button>)}
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
@@ -119,7 +120,14 @@ export function Appearance({ lang }: { lang: LanguageCode }) {
       </div>
       <div className="flex items-center justify-between">{motion}<SlateSwitch checked={prefs.motion} ariaLabel={motion} onChange={motion => change({motion})}/></div>
       {presence?.available&&<div className="flex items-center justify-between">Discord · показывать сборку и время игры
-        <SlateSwitch checked={presence.enabled} ariaLabel="Discord" onChange={enabled=>invoke<{available:boolean,enabled:boolean}>("discord",{enabled}).then(setPresence)}/></div>}
+        <SlateSwitch checked={presence.enabled} ariaLabel="Discord" disabled={savingPresence} onChange={enabled => {
+          setSavingPresence(true);
+          setPresence({ ...presence, enabled });
+          invoke<{available:boolean,enabled:boolean}>("discord", { enabled })
+            .then(setPresence)
+            .catch(() => setPresence(presence))
+            .finally(() => setSavingPresence(false));
+        }}/></div>}
       <ThemeOptions/>
     </section>
   );

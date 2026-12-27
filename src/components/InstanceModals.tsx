@@ -30,6 +30,31 @@ const ACCENT_SWATCHES = [
   "#85858b",
 ];
 
+function AccentPalette({ loader, value, onChange, label, automatic }: {
+  loader: ModLoader;
+  value: string | null;
+  onChange: (color: string | null) => void;
+  label: string;
+  automatic: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-1.5 h-9">
+      {[null, ...ACCENT_SWATCHES].map((color) => (
+        <button
+          key={color ?? "auto"}
+          type="button"
+          className="accent-swatch"
+          aria-pressed={value === color}
+          aria-label={color ?? automatic}
+          title={color ?? automatic}
+          onClick={() => onChange(color)}
+          style={{ backgroundColor: color ?? loaderDotColor(loader) }}
+        />
+      ))}
+    </div>
+  );
+}
+
 interface CreateInstanceModalProps {
   t: LocaleStrings;
   defaultMemoryMb: number;
@@ -70,16 +95,23 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   }, [onClose]);
 
   useEffect(() => {
-    api
-      .listMinecraftVersions(includeSnapshots)
-      .then((list) => {
-        setVersions(list);
-        if (list.length > 0 && !list.some((v) => v.id === mcVersion)) {
-          setMcVersion(list[0].id);
-        }
-      })
-      .catch((e) => setError(String(e)));
-  }, [includeSnapshots]);
+    let cancelled = false;
+    api.listMinecraftVersions(true)
+      .then((list) => { if (!cancelled) setVersions(list); })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const visibleVersions = useMemo(
+    () => includeSnapshots ? versions : versions.filter((v) => v.versionType === "release"),
+    [versions, includeSnapshots]
+  );
+
+  useEffect(() => {
+    if (visibleVersions.length && !visibleVersions.some((v) => v.id === mcVersion)) {
+      setMcVersion(visibleVersions[0].id);
+    }
+  }, [visibleVersions, mcVersion]);
 
   useEffect(() => {
     if (loader === "vanilla") {
@@ -113,12 +145,12 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
 
   const versionOptions = useMemo(
     () =>
-      versions.map((v) => ({
+      visibleVersions.map((v) => ({
         value: v.id,
         label: v.id,
         meta: v.versionType !== "release" ? v.versionType : undefined,
       })),
-    [versions]
+    [visibleVersions]
   );
 
   const loaderVersionOptions = useMemo(
@@ -300,32 +332,13 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
               <label className="text-[12px] text-[#a1a1a6]">
                 {t.instances.accentColorLabel}
               </label>
-              <div className="flex items-center gap-1.5 h-9">
-                <button
-                  type="button"
-                  onClick={() => setAccentColor(null)}
-                  title={t.instances.autoJava}
-                  className={`w-6 h-6 rounded-full border flex items-center justify-center t-fast cursor-pointer ${
-                    accentColor === null
-                      ? "border-[#ededed] scale-110"
-                      : "border-[rgba(237,237,237,0.16)] opacity-75 hover:opacity-100"
-                  }`}
-                  style={{ backgroundColor: loaderDotColor(loader) }}
-                />
-                {ACCENT_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setAccentColor(hex)}
-                    className={`w-6 h-6 rounded-full border t-fast cursor-pointer ${
-                      accentColor === hex
-                        ? "border-[#ededed] scale-110"
-                        : "border-transparent opacity-80 hover:opacity-100"
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
+              <AccentPalette
+                loader={loader}
+                value={accentColor}
+                onChange={setAccentColor}
+                label={t.instances.accentColorLabel}
+                automatic={t.instances.autoJava}
+              />
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -598,32 +611,13 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
               <label className="text-[12px] text-[#a1a1a6]">
                 {t.instances.accentColorLabel}
               </label>
-              <div className="flex items-center gap-1.5 h-9">
-                <button
-                  type="button"
-                  onClick={() => setAccentColor(null)}
-                  title={t.instances.autoJava}
-                  className={`w-6 h-6 rounded-full border t-fast cursor-pointer ${
-                    accentColor === null
-                      ? "border-[#ededed] scale-110"
-                      : "border-[rgba(237,237,237,0.16)] opacity-75 hover:opacity-100"
-                  }`}
-                  style={{ backgroundColor: loaderDotColor(instance.loader) }}
-                />
-                {ACCENT_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setAccentColor(hex)}
-                    className={`w-6 h-6 rounded-full border t-fast cursor-pointer ${
-                      accentColor === hex
-                        ? "border-[#ededed] scale-110"
-                        : "border-transparent opacity-80 hover:opacity-100"
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
+              <AccentPalette
+                loader={instance.loader}
+                value={accentColor}
+                onChange={setAccentColor}
+                label={t.instances.accentColorLabel}
+                automatic={t.instances.autoJava}
+              />
             </div>
 
             <div className="flex flex-col gap-1.5">
