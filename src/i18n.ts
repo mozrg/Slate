@@ -65,6 +65,7 @@ export interface LocaleStrings {
     lastPlayed: string;
     neverPlayed: string;
     autoJava: string;
+    downloadJava: string;
     createModalTitle: string;
     nameLabel: string;
     namePlaceholder: string;
@@ -328,6 +329,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       lastPlayed: "Последний запуск",
       neverPlayed: "Не запускалась",
       autoJava: "Автовыбор",
+      downloadJava: "Скачать",
       createModalTitle: "Новая сборка",
       nameLabel: "Название",
       namePlaceholder: "Выживание 1.21",
@@ -590,6 +592,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       lastPlayed: "Last played",
       neverPlayed: "Never launched",
       autoJava: "Auto",
+      downloadJava: "Download",
       createModalTitle: "New instance",
       nameLabel: "Name",
       namePlaceholder: "Survival 1.21",
@@ -852,6 +855,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       lastPlayed: "Останній запуск",
       neverPlayed: "Не запускалась",
       autoJava: "Автовибір",
+      downloadJava: "Завантажити",
       createModalTitle: "Нова збірка",
       nameLabel: "Назва",
       namePlaceholder: "Виживання 1.21",
@@ -1114,6 +1118,7 @@ export const LOCALES: Record<LanguageCode, LocaleStrings> = {
       lastPlayed: "Zuletzt gespielt",
       neverPlayed: "Noch nicht gestartet",
       autoJava: "Automatisch",
+      downloadJava: "Herunterladen",
       createModalTitle: "Neue Instanz",
       nameLabel: "Name",
       namePlaceholder: "Survival 1.21",

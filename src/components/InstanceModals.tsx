@@ -20,6 +20,8 @@ import {
 
 const LOADERS: ModLoader[] = ["vanilla", "fabric", "neoforge", "forge", "quilt"];
 
+const DOWNLOADABLE_JAVA = [8, 11, 17, 21, 25];
+
 const ACCENT_SWATCHES = [
   "#4cc38a",
   "#d98a5b",
@@ -390,6 +392,7 @@ interface EditInstanceModalProps {
   t: LocaleStrings;
   instance: Instance;
   javaRuntimes: JavaRuntime[];
+  onRefreshJava: () => Promise<void>;
   maxMemoryMb: number;
   onClose: () => void;
   onSaved: (instance: Instance) => void;
@@ -401,6 +404,7 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
   t,
   instance,
   javaRuntimes,
+  onRefreshJava,
   maxMemoryMb,
   onClose,
   onSaved,
@@ -447,9 +451,37 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
         label: `Java ${rt.majorVersion} (${rt.version})`,
         meta: rt.vendor,
       })),
+      ...DOWNLOADABLE_JAVA.filter(
+        (major) => !javaRuntimes.some((rt) => rt.majorVersion === major)
+      ).map((major) => ({
+        value: `download:${major}`,
+        label: `Java ${major}`,
+        meta: t.instances.downloadJava,
+      })),
     ],
-    [javaRuntimes, t.instances.autoJava]
+    [javaRuntimes, t.instances.autoJava, t.instances.downloadJava]
   );
+
+  const [downloadingJava, setDownloadingJava] = useState<number | null>(null);
+
+  const handleJavaChange = async (value: string) => {
+    if (!value.startsWith("download:")) {
+      setJavaPath(value);
+      return;
+    }
+    const major = Number(value.slice("download:".length));
+    setDownloadingJava(major);
+    setError(null);
+    try {
+      const runtime = await api.downloadJavaRuntime(major);
+      await onRefreshJava();
+      setJavaPath(runtime.path);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setDownloadingJava(null);
+    }
+  };
 
   const handleChooseIcon = async () => {
     setError(null);
@@ -658,9 +690,16 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
             <SlateSelect
               value={javaPath}
               options={javaOptions}
-              onChange={setJavaPath}
+              onChange={handleJavaChange}
+              disabled={downloadingJava !== null}
               mono
             />
+            {downloadingJava !== null && (
+              <div className="flex items-center gap-1.5 text-[11px] text-[#85858b]">
+                <SlateSpinner size={12} />
+                <span>{t.instances.downloadJava}: Java {downloadingJava}</span>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -747,7 +786,7 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || downloadingJava !== null}
                 className="h-9 px-4 rounded-[8px] bg-[#ededed] hover:bg-white text-[#141415] text-[13px] font-medium flex items-center gap-2 t-fast active:scale-[0.97] cursor-pointer"
               >
                 {saving && (

@@ -787,6 +787,7 @@ export const App: React.FC = () => {
           t={t}
           instance={editingInstance}
           javaRuntimes={javaRuntimes}
+          onRefreshJava={refreshJava}
           maxMemoryMb={systemInfo?.totalMemoryMb ?? 16384}
           onClose={() => setEditingInstance(null)}
           onSaved={() => {
