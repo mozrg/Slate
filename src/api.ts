@@ -791,15 +791,6 @@ export const api = {
     return listen<CoopStatus>("coop-status", (e) => cb(e.payload));
   },
 
-  async openCatalog(site: "curseforge" | "planet", query: string, kind: ContentKind, external = false) {
-    if (!isTauri() || external) {
-      const base = site === "curseforge" ? "https://www.curseforge.com/minecraft/search?search=" : "https://www.planetminecraft.com/resources/?keywords=";
-      await api.openExternal(base + encodeURIComponent(query));
-      return;
-    }
-    await invoke("open_catalog", { site, query, kind });
-  },
-
   async onDragDrop(
     cb: (event: { type: "enter" | "over" | "drop" | "leave"; paths?: string[] }) => void
   ): Promise<UnlistenFn> {

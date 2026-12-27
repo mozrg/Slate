@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, isTauri } from "./api";
-import { listen } from "@tauri-apps/api/event";
+import { api } from "./api";
 import { LOCALES } from "./i18n";
 import type {
   AppConfig,
@@ -279,28 +278,6 @@ export const App: React.FC = () => {
     [notify, handleImportCompleted, pendingImportFiles, t.common.installing]
   );
 
-  // Browser downloads always go through review. Queue simultaneous downloads.
-  const [catalogQueue, setCatalogQueue] = useState<string[]>([]);
-  useEffect(() => {
-    if (!isTauri()) return;
-    const listeners = [
-      listen<string>("catalog-download", e => setCatalogQueue(q => [...q, e.payload])),
-      listen<string>("catalog-error", e => notify(e.payload, "error")),
-    ];
-    return () => { listeners.forEach(p => void p.then(stop => stop())); };
-  }, [notify]);
-
-  useEffect(() => {
-    if (!catalogQueue.length || pendingImportFiles || urlImportOpen) return;
-    const timer = window.setInterval(() => {
-      if (importingDrop.current) return;
-      clearInterval(timer);
-      setCatalogQueue(q => q.slice(1));
-      void inspectAndOpenImportReview([catalogQueue[0]]);
-    }, 150);
-    return () => clearInterval(timer);
-  }, [catalogQueue, pendingImportFiles, urlImportOpen, inspectAndOpenImportReview]);
-
   const handlePickImportFiles = useCallback(async () => {
     try {
       const paths = await api.pickImportFiles();
@@ -358,7 +335,7 @@ export const App: React.FC = () => {
 
     api
       .onDownloadProgress((ev) => {
-        setActiveDownload(ev.done ? null : ev);
+        if (ev.taskId !== "slate-update") setActiveDownload(ev.done ? null : ev);
       })
       .then((u) => {
         unsubDownload = u;

@@ -74,6 +74,22 @@ pub async fn download_single_file(
     expected_sha1: Option<&str>,
     on_bytes: Option<Arc<dyn Fn(u64) + Send + Sync>>,
 ) -> Result<u64> {
+    download_with_progress(client, url, dest, expected_sha1, move |delta, _| {
+        if let Some(cb) = &on_bytes {
+            cb(delta);
+        }
+    }).await
+}
+
+/// Report both the chunk length and bytes written in this attempt.
+/// A retry starts at zero, even when the previous stream was partially written.
+pub async fn download_with_progress(
+    client: &Client,
+    url: &str,
+    dest: &Path,
+    expected_sha1: Option<&str>,
+    mut progress: impl FnMut(u64, u64) + Send,
+) -> Result<u64> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).await?;
     }
@@ -105,9 +121,7 @@ pub async fn download_single_file(
                             }
                             let len = chunk.len() as u64;
                             written += len;
-                            if let Some(ref cb) = on_bytes {
-                                cb(len);
-                            }
+                            progress(len, written);
                         }
                         Err(e) => {
                             stream_err = Some(anyhow!("Stream error: {}", e));

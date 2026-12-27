@@ -8,7 +8,7 @@ export const SlateMark: React.FC<{ size?: number }> = ({ size = 20 }) => (
     viewBox="0 0 24 24"
     fill="none"
     aria-hidden="true"
-    className="shrink-0"
+    className="slate-mark shrink-0"
   >
     <path d="M12 12.6L21 16.4L12 20.2L3 16.4L12 12.6Z" fill="#4cc38a" />
     <path d="M12 4.2L21 8L12 11.8L3 8L12 4.2Z" fill="#ededed" />
@@ -321,6 +321,7 @@ interface IsoCubeProps {
   left: string;
   right: string;
   stroke?: string;
+  lift: number;
 }
 
 const IsoCube: React.FC<IsoCubeProps> = ({
@@ -330,6 +331,7 @@ const IsoCube: React.FC<IsoCubeProps> = ({
   top,
   left,
   right,
+  lift,
   stroke = "rgba(237,237,237,0.08)",
 }) => {
   const dx = s * 0.866;
@@ -338,7 +340,7 @@ const IsoCube: React.FC<IsoCubeProps> = ({
   const pLeft = `${x - dx},${y - dy} ${x},${y} ${x},${y + s} ${x - dx},${y + dy}`;
   const pRight = `${x + dx},${y - dy} ${x},${y} ${x},${y + s} ${x + dx},${y + dy}`;
   return (
-    <g stroke={stroke} strokeWidth="0.75" strokeLinejoin="round">
+    <g style={{ "--lift": -lift + "px" } as React.CSSProperties} stroke={stroke} strokeWidth="0.75" strokeLinejoin="round">
       <polygon points={pTop} fill={top} />
       <polygon points={pLeft} fill={left} />
       <polygon points={pRight} fill={right} />
@@ -395,7 +397,7 @@ export const InstanceDiorama: React.FC<{
       viewBox="0 0 208 148"
       fill="none"
       aria-hidden="true"
-      className="select-none shrink-0"
+      className="instance-diorama select-none shrink-0"
     >
       <polygon
         points={`${cx},${cy - dy * 4.2} ${cx + dx * 4.2},${cy} ${cx},${cy + dy * 4.2} ${cx - dx * 4.2},${cy}`}
@@ -407,6 +409,7 @@ export const InstanceDiorama: React.FC<{
         const pos = iso(c.gx, c.gy, c.gz);
         return (
           <IsoCube
+            lift={c.gz * 3 + 1}
             key={idx}
             x={pos.x}
             y={pos.y}

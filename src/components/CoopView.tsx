@@ -17,16 +17,16 @@ const guides = {
   ru: [
     "Запустите одинаковые версии Minecraft Java, загрузчика и модов. У игроков должны быть разные имена.",
     "Хозяин открывает одиночный мир. Нажмите Esc → Открыть для сети → Открыть мир для сети. Запомните порт из чата.",
-    "Вернитесь в Slate через Alt+Tab. Подставьте обнаруженный порт или введите число из чата. Нажмите «Открыть доступ друзьям».",
+    "Вернитесь в Slate. Нажмите «Подставить» или введите порт из чата. Нажмите «Открыть доступ друзьям».",
     "Скопируйте весь код SLATE-… и отправьте другу лично. Оставьте мир и Slate открытыми.",
-    "Друг открывает в Slate «Совместная игра», вставляет код в «Подключиться к другу» и нажимает «Подключиться».",
-    "В Minecraft друг выбирает «Сетевая игра» → мир Slate → «Подключиться». Если мира нет, откройте «Прямое подключение» и вставьте адрес из Slate на компьютере друга.",
+    "Друг открывает «Совместная игра» в Slate, вставляет код в поле «Код приглашения» и нажимает «Подключиться».",
+    "Друг открывает «Сетевая игра» в Minecraft и выбирает мир Slate. Если мира нет, друг нажимает «Прямое подключение» и вставляет адрес из своего Slate.",
     "Не получается? Проверьте порт в чате и версии модов. После повторного открытия мира создайте комнату заново и отправьте свежий код. Когда закончите, остановите сессию.",
   ],
   en: [
     "Use matching Minecraft Java, loader and mod versions. Choose different player names.",
     "Host: enter a single-player world. Press Esc → Open to LAN → Start LAN World. Note the port in chat.",
-    "Alt+Tab to Slate, use the detected port or enter the one from chat, then start hosting.",
+    "Return to Slate, use the detected port or enter the one from chat, then start hosting.",
     "Send the complete SLATE-… code privately. Keep Slate and the world open.",
     "Friend: open Co-op in Slate, paste the invitation into the join panel and connect.",
     "In Minecraft select Multiplayer → Slate world → Join Server. If missing, use Direct Connection with the address shown in the guest’s Slate.",
@@ -35,7 +35,7 @@ const guides = {
   uk: [
     "Запустіть однакові версії Minecraft Java, завантажувача та модів. Імена гравців мають відрізнятися.",
     "Хазяїн відкриває одиночний світ. Esc → Відкрити для мережі → Запустити світ. Порт з’явиться в чаті.",
-    "Поверніться до Slate через Alt+Tab. Виберіть знайдений порт або введіть його з чату й відкрийте кімнату.",
+    "Поверніться до Slate. Виберіть знайдений порт або введіть його з чату й відкрийте кімнату.",
     "Надішліть другові весь код SLATE-… приватно. Не закривайте світ і Slate.",
     "Друг відкриває спільну гру у Slate, вставляє код у форму приєднання та підключається.",
     "У Minecraft виберіть мережеву гру та світ Slate. Якщо його немає, скористайтеся прямим підключенням за адресою зі Slate друга.",
@@ -44,7 +44,7 @@ const guides = {
   de: [
     "Nutzt dieselbe Minecraft-Java-, Loader- und Mod-Version und verschiedene Spielernamen.",
     "Host: Einzelspielerwelt öffnen. Esc → Im LAN öffnen → LAN-Welt starten. Port im Chat merken.",
-    "Mit Alt+Tab zu Slate wechseln, erkannten Port übernehmen oder aus dem Chat eingeben und Raum öffnen.",
+    "Zurück zu Slate wechseln, erkannten Port übernehmen oder aus dem Chat eingeben und Raum öffnen.",
     "Den vollständigen SLATE-… Code privat senden. Welt und Slate offen lassen.",
     "Gast: In Slate den Koop-Bereich öffnen, den Code einfügen und verbinden.",
     "In Minecraft Mehrspieler → Slate-Welt → Beitreten wählen. Fehlt die Welt, über Direktverbindung die Adresse aus Slate auf dem Gast-PC verwenden.",
@@ -147,7 +147,7 @@ export const CoopView: React.FC<CoopViewProps> = ({
         </div>
 
         <section className="rounded-[14px] bg-[#19191b] border border-white/10 p-5 space-y-4">
-          {(isActive || detectedLanPort) && <div className="flex items-start gap-3 text-sm text-[#ededed]">
+          {isActive && <div className="flex items-start gap-3 text-sm text-[#ededed]">
             <span className="font-mono-num text-[#4cc38a] shrink-0">{step + 1} / 6</span>
             <span>{guide[step]} {status.mode === "guest" && status.localPort &&
               <strong className="font-mono-num text-[#4cc38a]">127.0.0.1:{status.localPort}</strong>}</span>
@@ -156,12 +156,15 @@ export const CoopView: React.FC<CoopViewProps> = ({
             <summary className="cursor-pointer text-[13px] text-[#a1a1a6] hover:text-white">
               {t.coop.hostTitle} → {t.coop.joinTitle}
             </summary>
-            <ol className="mt-4 grid md:grid-cols-2 gap-x-6 gap-y-3">
+            <ol className="mt-4 flex flex-col gap-3">
               {guide.slice(0, 6).map((text, i) => (
-                <li key={i} className="flex gap-3 text-[13px] leading-5 text-[#a1a1a6]">
+                <React.Fragment key={i}>
+                {(i === 1 || i === 4) && <li className="text-[13px] font-medium text-[#ededed] border-t border-white/10 pt-3">{i === 1 ? t.coop.hostTitle : t.coop.joinTitle}</li>}
+                <li key={i} className="flex items-start gap-3 text-[14px] leading-6 text-[#a1a1a6]">
                   <span className="rounded-full bg-[#232325] text-[#4cc38a] size-6 shrink-0 grid place-items-center font-mono-num">{i+1}</span>
                   <span>{text}</span>
                 </li>
+                </React.Fragment>
               ))}
             </ol>
             <p className="border-t border-white/10 pt-3 mt-4 text-[12px] text-[#a1a1a6]">{guide[6]}</p>

@@ -120,7 +120,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="w-[252px] shrink-0 bg-[#0f0f10] border-r border-[rgba(237,237,237,0.08)] flex flex-col select-none">
       {/* Brand header */}
       <div className="px-4 pt-4 pb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
+        <div className="slate-brand flex items-center gap-2.5">
           <SlateMark size={20} />
           <span className="text-[16px] leading-none font-medium text-[#ededed]">
             Slate

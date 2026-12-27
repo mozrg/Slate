@@ -8,6 +8,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Appearance, appearanceLabel } from "./Appearance";
+import { listen } from "@tauri-apps/api/event";
+import { UpdateDialog, type UpdateProgress } from "./UpdateDialog";
 import { api } from "../api";
 import type {
   AppConfig,
@@ -50,7 +52,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [savedFlag, setSavedFlag] = useState(false);
   const [downloadingJava, setDownloadingJava] = useState<number | null>(null);
   const [javaError, setJavaError] = useState<string | null>(null);
-  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
+  const installingUpdate = progress !== null;
   const [updateError, setUpdateError] = useState<string | null>(null);
 
   const commit = async (next: AppConfig) => {
@@ -78,13 +81,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       if (updateInfo?.releaseUrl) api.openExternal(updateInfo.releaseUrl);
       return;
     }
-    setInstallingUpdate(true);
+    if (installingUpdate) return;
+    setProgress({ stage: "prepare", total: updateInfo.assetSize, bytes: 0, speed: 0 });
     setUpdateError(null);
+    const cleanup: Array<() => void> = [];
+    let sample = { at: performance.now(), bytes: 0, speed: 0 };
     try {
+      cleanup.push(await api.onDownloadProgress(event => {
+        if (event.taskId !== "slate-update" || event.done) return;
+        const bytes = event.downloadedBytes;
+        const at = performance.now();
+        if (bytes < sample.bytes) sample = { at, bytes, speed: 0 };
+        if (at - sample.at >= 400) {
+          sample = { at, bytes, speed: (bytes - sample.bytes) * 1000 / (at - sample.at) };
+        }
+        setProgress({ stage: "download", total: event.totalBytes, bytes, speed: sample.speed });
+      }));
+      cleanup.push(await listen<"verify" | "restart">("update-phase", ({ payload }) => {
+        setProgress(prev => prev && { ...prev, stage: payload, bytes: prev.total });
+      }));
       await api.downloadAndInstallUpdate(updateInfo.latestVersion);
     } catch (err) {
       setUpdateError(String(err));
-      setInstallingUpdate(false);
+      setProgress(null);
+    } finally {
+      cleanup.forEach(stop => stop());
     }
   };
 
@@ -97,6 +118,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="h-full overflow-y-auto px-8 py-6 animate-page-enter">
+      {progress && updateInfo && <UpdateDialog lang={config.language} info={updateInfo} progress={progress}/>}
       <div className="max-w-[920px] mx-auto flex flex-col gap-6 pb-8">
         <div className="flex items-center justify-between">
           <h1 className="text-[28px] leading-[1.15] font-medium text-[#ededed] tracking-[-0.015em]">

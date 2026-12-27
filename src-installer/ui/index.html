@@ -174,6 +174,25 @@
         justify-content: center;
       }
 
+      @media (prefers-reduced-motion: no-preference) {
+        .slate-cube {
+          animation: build-cube 340ms cubic-bezier(.22,1,.36,1) calc(var(--order) * 55ms) backwards;
+          transition: transform 240ms cubic-bezier(.22,1,.36,1);
+        }
+        .diorama-wrap:hover .slate-cube { transform: translateY(var(--lift)); }
+        .diorama-wrap[data-step="2"] .slate-cube:nth-child(n+5) { animation-name: install-cube; }
+        .diorama-wrap[data-step="3"] .slate-cube { animation-name: finish-cube; }
+        .tb-left path { transition: transform 200ms ease-out; }
+        .tb-left:hover path:first-child { transform: translateY(2px); }
+        .tb-left:hover path:last-child { transform: translateY(-2px); }
+      }
+      @keyframes build-cube {
+        from { opacity: 0; translate: 0 -12px; }
+        to { opacity: 1; translate: 0 0; }
+      }
+      @keyframes install-cube { 50% { translate: 0 -5px; } }
+      @keyframes finish-cube { 50% { translate: 0 -3px; } }
+
       .brand-row {
         display: flex;
         align-items: center;
@@ -552,7 +571,7 @@
           </svg>
           <strong data-tauri-drag-region>Slate</strong>
           <span data-tauri-drag-region>/</span>
-          <span id="tb-mode" class="mono" data-tauri-drag-region>Setup v0.3.4</span>
+          <span id="tb-mode" class="mono" data-tauri-drag-region>Setup v0.3.5</span>
         </div>
 
         <div class="tb-right">
@@ -581,27 +600,41 @@
             <div class="diorama-wrap">
               <svg width="152" height="106" viewBox="0 0 208 148" fill="none" aria-hidden="true">
                 <g stroke="rgba(237,237,237,0.08)" stroke-width="0.9" stroke-linejoin="round">
-                  <polygon points="104,40 123,51 104,62 85,51" fill="#3a3d40" />
-                  <polygon points="85,51 104,62 104,84 85,73" fill="#26282b" />
-                  <polygon points="123,51 104,62 104,84 123,73" fill="#1c1d20" />
-                  <polygon points="123,51 142,62 123,73 104,62" fill="#3a3d40" />
-                  <polygon points="104,62 123,73 123,95 104,84" fill="#26282b" />
-                  <polygon points="142,62 123,73 123,95 142,84" fill="#1c1d20" />
-                  <polygon points="85,51 104,62 85,73 66,62" fill="#3a3d40" />
-                  <polygon points="66,62 85,73 85,95 66,84" fill="#26282b" />
-                  <polygon points="104,62 85,73 85,95 104,84" fill="#1c1d20" />
-                  <polygon points="104,62 123,73 104,84 85,73" fill="#3a3d40" />
-                  <polygon points="85,73 104,84 104,106 85,95" fill="#26282b" />
-                  <polygon points="123,73 104,84 104,106 123,95" fill="#1c1d20" />
-                  <polygon points="123,29 142,40 123,51 104,40" fill="#52b788" />
-                  <polygon points="104,40 123,51 123,73 104,62" fill="#378a64" />
-                  <polygon points="142,40 123,51 123,73 142,62" fill="#266146" />
-                  <polygon points="104,40 123,51 104,62 85,51" fill="#52b788" />
-                  <polygon points="85,51 104,62 104,84 85,73" fill="#378a64" />
-                  <polygon points="123,51 104,62 104,84 123,73" fill="#266146" />
-                  <polygon points="123,7 142,18 123,29 104,18" fill="#52b788" />
-                  <polygon points="104,18 123,29 123,51 104,40" fill="#378a64" />
-                  <polygon points="142,18 123,29 123,51 142,40" fill="#266146" />
+                  <g class="slate-cube" style="--order:0;--lift:-1px">
+                    <polygon points="104,40 123,51 104,62 85,51" fill="#3a3d40" />
+                    <polygon points="85,51 104,62 104,84 85,73" fill="#26282b" />
+                    <polygon points="123,51 104,62 104,84 123,73" fill="#1c1d20" />
+                  </g>
+                  <g class="slate-cube" style="--order:1;--lift:-1px">
+                    <polygon points="123,51 142,62 123,73 104,62" fill="#3a3d40" />
+                    <polygon points="104,62 123,73 123,95 104,84" fill="#26282b" />
+                    <polygon points="142,62 123,73 123,95 142,84" fill="#1c1d20" />
+                  </g>
+                  <g class="slate-cube" style="--order:2;--lift:-1px">
+                    <polygon points="85,51 104,62 85,73 66,62" fill="#3a3d40" />
+                    <polygon points="66,62 85,73 85,95 66,84" fill="#26282b" />
+                    <polygon points="104,62 85,73 85,95 104,84" fill="#1c1d20" />
+                  </g>
+                  <g class="slate-cube" style="--order:3;--lift:-1px">
+                    <polygon points="104,62 123,73 104,84 85,73" fill="#3a3d40" />
+                    <polygon points="85,73 104,84 104,106 85,95" fill="#26282b" />
+                    <polygon points="123,73 104,84 104,106 123,95" fill="#1c1d20" />
+                  </g>
+                  <g class="slate-cube" style="--order:4;--lift:-4px">
+                    <polygon points="123,29 142,40 123,51 104,40" fill="#52b788" />
+                    <polygon points="104,40 123,51 123,73 104,62" fill="#378a64" />
+                    <polygon points="142,40 123,51 123,73 142,62" fill="#266146" />
+                  </g>
+                  <g class="slate-cube" style="--order:5;--lift:-4px">
+                    <polygon points="104,40 123,51 104,62 85,51" fill="#52b788" />
+                    <polygon points="85,51 104,62 104,84 85,73" fill="#378a64" />
+                    <polygon points="123,51 104,62 104,84 123,73" fill="#266146" />
+                  </g>
+                  <g class="slate-cube" style="--order:6;--lift:-7px">
+                    <polygon points="123,7 142,18 123,29 104,18" fill="#52b788" />
+                    <polygon points="104,18 123,29 123,51 104,40" fill="#378a64" />
+                    <polygon points="142,18 123,29 123,51 142,40" fill="#266146" />
+                  </g>
                 </g>
               </svg>
             </div>
@@ -630,7 +663,7 @@
           </div>
 
           <div class="rail-foot mono" id="rail-meta">
-            v0.3.4 · Windows x64
+            v0.3.5 · Windows x64
           </div>
         </aside>
 
@@ -900,7 +933,7 @@
       let lang = (navigator.language || "ru").toLowerCase().startsWith("en") ? "en" : "ru";
       let ctx = {
         mode: "install",
-        version: "0.3.4",
+        version: "0.3.5",
         defaultDir: "C:\\Users\\User\\AppData\\Local\\Slate",
         dataDir: "C:\\Users\\User\\AppData\\Roaming\\SlateLauncher",
         existingInstall: false,
@@ -915,6 +948,7 @@
       }
 
       function setStep(activeStep) {
+        document.querySelector(".diorama-wrap").dataset.step = String(activeStep);
         [1, 2, 3].forEach((n) => {
           const el = document.getElementById(`step-${n}`);
           el.classList.remove("active", "done");

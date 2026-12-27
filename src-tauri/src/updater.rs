@@ -1,11 +1,9 @@
-use crate::downloader::download_single_file;
+use crate::downloader::download_with_progress;
 use crate::models::{DownloadProgressEvent, UpdateInfo};
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 pub const GITHUB_REPO: &str = "mozrg/Slate";
@@ -164,34 +162,40 @@ pub async fn download_and_install_update(
         .tempdir_in(target.parent().unwrap())?;
     let dest = staging.path().join("new.exe");
     let helper = staging.path().join("Slate-Updater.exe");
-    let downloaded = Arc::new(AtomicU64::new(0));
-    let dl_clone = downloaded.clone();
-    let app_clone = app.clone();
-    let name_owned = PORTABLE.to_string();
-
-    let cb: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(move |n| {
-        let cur = dl_clone.fetch_add(n, Ordering::Relaxed) + n;
-        let _ = app_clone.emit(
-            "download-progress",
-            DownloadProgressEvent {
-                task_id: "slate-update".to_string(),
-                instance_id: None,
-                stage: "Slate update".to_string(),
-                completed_files: 0,
-                total_files: 1,
-                downloaded_bytes: cur,
-                total_bytes: expected_size.max(cur),
-                speed_bytes_per_sec: 0,
-                active_threads: 1,
-                message: name_owned.clone(),
-                done: false,
-            },
-        );
-    });
-
-    let size =
-        download_single_file(client, &asset.browser_download_url, &dest, None, Some(cb)).await?;
+    let mut last = None;
+    let size = download_with_progress(
+        client,
+        &asset.browser_download_url,
+        &dest,
+        None,
+        |_, cur| {
+            let now = std::time::Instant::now();
+            if cur != expected_size && last.is_some_and(|t| now.duration_since(t).as_millis() < 60)
+            {
+                return;
+            }
+            last = Some(now);
+            let _ = app.emit(
+                "download-progress",
+                DownloadProgressEvent {
+                    task_id: "slate-update".to_string(),
+                    instance_id: None,
+                    stage: "Slate update".to_string(),
+                    completed_files: 0,
+                    total_files: 1,
+                    downloaded_bytes: cur,
+                    total_bytes: expected_size,
+                    speed_bytes_per_sec: 0,
+                    active_threads: 1,
+                    message: PORTABLE.to_string(),
+                    done: false,
+                },
+            );
+        },
+    )
+    .await?;
     anyhow::ensure!(size == expected_size && size > 0, "Incomplete Slate update");
+    let _ = app.emit("update-phase", "verify");
     let bytes = tokio::fs::read(&dest).await?;
     anyhow::ensure!(
         hex::encode(Sha256::digest(&bytes)) == digest,
@@ -201,6 +205,9 @@ pub async fn download_and_install_update(
         &helper,
         include_bytes!(concat!(env!("OUT_DIR"), "/Slate-Updater.exe")),
     )?;
+    let _ = app.emit("update-phase", "restart");
+    // Let the webview paint the transition before the helper takes over.
+    tokio::time::sleep(std::time::Duration::from_millis(450)).await;
     std::process::Command::new(&helper).arg(&target).spawn()?;
     let _ = staging.keep();
 

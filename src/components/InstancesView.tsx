@@ -300,7 +300,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       <img
                         src={activeInstance.iconDataUrl}
                         alt=""
-                        className="w-11 h-11 rounded-[10px] object-cover border border-[rgba(237,237,237,0.12)] bg-[#141415] shrink-0"
+                        className="instance-icon w-11 h-11 rounded-[10px] object-cover border border-[rgba(237,237,237,0.12)] bg-[#141415] shrink-0"
                       />
                     )}
                     <div className="min-w-0">
