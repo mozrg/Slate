@@ -324,10 +324,7 @@ pub async fn launch_instance(
     if let Some(ref lp) = loader_profile {
         if let Some(ref args) = lp.arguments {
             for raw in collect_arguments(&args.jvm, custom_res) {
-                let sub = substitute_vars(&raw, &vars);
-                if !jvm_args.contains(&sub) {
-                    jvm_args.push(sub);
-                }
+                jvm_args.push(substitute_vars(&raw, &vars));
             }
         }
     }
