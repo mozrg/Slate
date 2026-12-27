@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import {CircleCheck, CircleAlert, X} from "lucide-react";
 import {listen as listenInvites} from "@tauri-apps/api/event";
 import { Downloads } from "./components/Downloads";
@@ -110,6 +111,12 @@ export const App: React.FC = () => {
     return ()=>{void off.then(f=>f()).catch(()=>{})}
   },[]);
   const [mini,setMini]=useState(false);
+  // Come online for saved friends as soon as Slate starts, on any page.
+  useEffect(()=>{
+    invoke<string[]>("social",{action:"list"})
+      .then(list=>list.length?invoke("social",{action:"copy"}):null)
+      .catch(()=>{});
+  },[]);
   const [notices, setNotices] = useState<ToastNotice[]>([]);
   const noticeId=useRef(0);
 
@@ -428,6 +435,18 @@ export const App: React.FC = () => {
     };
   }, [notify, refreshInstances]);
 
+  // Join and leave notices work on every page.
+  const roster = useRef<Map<number, string>>(new Map());
+  useEffect(() => {
+    const next = new Map((coopStatus?.players ?? []).filter(p => !p.host).map(p => [p.id, p.name]));
+    if (coopStatus?.mode === "host") {
+      for (const [id, name] of next) if (!roster.current.has(id)) notify(`${name}: подключение к комнате`);
+      for (const [id, name] of roster.current) if (!next.has(id)) notify(`${name} вышел из комнаты`);
+    }
+    roster.current = next;
+    if (coopStatus?.notice) notify(coopStatus.notice, "error");
+  }, [coopStatus, notify]);
+
   const activeInstance = useMemo(
     () =>
       instances.find((i) => i.id === activeInstanceId) ?? instances[0] ?? null,
@@ -670,6 +689,7 @@ export const App: React.FC = () => {
               status={coopStatus}
               detectedLanPort={detectedLanPort}
               activeInstance={activeInstance}
+              playerName={activeAccount?.username ?? "Player"}
               launch={handleLaunch}
               imported={async inst=>{await refreshInstances();setActiveInstanceId(inst.id);notify("Создана сборка "+inst.name)}}
               onStatusChanged={setCoopStatus}

@@ -1,7 +1,9 @@
+use tokio::io::AsyncReadExt as _;
 use crate::models::CoopStatus;
 use anyhow::{anyhow, Context, Result};
 use base64::Engine;
 use iroh::{endpoint::presets, Endpoint, EndpointAddr};
+use crate::models::PlayerInfo;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -27,7 +29,7 @@ impl From<AppHandle> for StatusSink {
     }
 }
 
-const SLATE_COOP_ALPN: &[u8] = b"slate-mc-coop/1";
+const SLATE_COOP_ALPN: &[u8] = b"slate-mc-coop/2";
 
 #[derive(Serialize, Deserialize)]
 struct InvitePayload {
@@ -35,7 +37,146 @@ struct InvitePayload {
     room_name: String,
 }
 
+const DATA: u8 = 1;
+const CONTROL: u8 = 2;
+
+struct Member {
+    info: PlayerInfo,
+    conn: Option<iroh::endpoint::Connection>,
+}
+
+#[derive(Default)]
+struct Room {
+    members: std::collections::BTreeMap<u64, Member>,
+    next_id: u64,
+    max: usize,
+    approval: bool,
+    pack: Option<String>,
+    /// Guest side: why the host closed the room.
+    notice: Option<String>,
+    last_bytes: (u64, u64),
+    speed: (u64, u64),
+}
+
+impl Room {
+    fn add(&mut self, name: &str, host: bool, pending: bool, conn: Option<iroh::endpoint::Connection>) -> u64 {
+        self.next_id += 1;
+        let name: String = name.chars().filter(|c| !c.is_control()).take(32).collect();
+        let info = PlayerInfo { id: self.next_id, name, host, pending, joined_at: chrono::Utc::now().timestamp(), ping: None, direct: None };
+        self.members.insert(self.next_id, Member { info, conn });
+        self.next_id
+    }
+    fn players(&self) -> Vec<PlayerInfo> {
+        self.members.values().map(|m| {
+            let mut p = m.info.clone();
+            if let Some(conn) = &m.conn {
+                if let Some(path) = conn.paths().iter().find(|path| path.is_selected()) {
+                    p.ping = Some(path.rtt().as_millis() as u32);
+                    p.direct = Some(!path.is_relay());
+                }
+            }
+            p
+        }).collect()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Hello {
+    name: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct RoomUpdate {
+    players: Vec<PlayerInfo>,
+    max: usize,
+    pack: Option<String>,
+}
+
+async fn read_line<R: tokio::io::AsyncRead + Unpin>(reader: &mut R) -> Result<String> {
+    let mut line = Vec::new();
+    loop {
+        let byte = reader.read_u8().await?;
+        if byte == b'\n' { break; }
+        line.push(byte);
+        anyhow::ensure!(line.len() < 65536, "message too long");
+    }
+    Ok(String::from_utf8(line)?)
+}
+
+/// Like `tokio::io::copy`, but counts while the connection is still open.
+async fn pump<R, W>(mut from: R, to: &mut W, total: Arc<AtomicU64>)
+where R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin {
+    let mut buf = vec![0u8; 16 * 1024];
+    while let Ok(n) = from.read(&mut buf).await {
+        if n == 0 || to.write_all(&buf[..n]).await.is_err() { break; }
+        total.fetch_add(n as u64, Ordering::Relaxed);
+    }
+}
+
+/// Host side of one guest: registration, roster updates and game streams.
+async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mutex<Room>>, target_port: u16,
+    streams: Arc<AtomicUsize>, sent: Arc<AtomicU64>, received: Arc<AtomicU64>) {
+    let hello = tokio::time::timeout(Duration::from_secs(10), async {
+        let (send, mut recv) = conn.accept_bi().await?;
+        anyhow::ensure!(recv.read_u8().await? == CONTROL, "control stream expected");
+        let hello: Hello = serde_json::from_str(&read_line(&mut recv).await?)?;
+        Ok::<_, anyhow::Error>((send, hello))
+    }).await;
+    let Ok(Ok((mut control, hello))) = hello else { return };
+    let id = {
+        let mut r = room.lock().unwrap();
+        // The host occupies one place too.
+        if r.members.len() >= r.max {
+            None
+        } else {
+            let pending = r.approval;
+            Some(r.add(&hello.name, false, pending, Some(conn.clone())))
+        }
+    };
+    let Some(id) = id else {
+        conn.close(2u32.into(), "В комнате нет мест".as_bytes());
+        return;
+    };
+    let updates = {
+        let room = room.clone();
+        tokio::spawn(async move {
+            loop {
+                let line = {
+                    let r = room.lock().unwrap();
+                    let update = RoomUpdate { players: r.players(), max: r.max, pack: r.pack.clone() };
+                    serde_json::to_string(&update).unwrap_or_default() + "\n"
+                };
+                if control.write_all(line.as_bytes()).await.is_err() { break; }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        })
+    };
+    while let Ok((mut quic_send, mut quic_recv)) = conn.accept_bi().await {
+        let approved = room.lock().unwrap().members.get(&id).is_some_and(|m| !m.info.pending);
+        let (streams, sent, received) = (streams.clone(), sent.clone(), received.clone());
+        tokio::spawn(async move {
+            if quic_recv.read_u8().await.ok() != Some(DATA) || !approved { return; }
+            let Ok(tcp) = TcpStream::connect(("127.0.0.1", target_port)).await else {
+                let _ = quic_send.finish();
+                return;
+            };
+            let _ = tcp.set_nodelay(true);
+            streams.fetch_add(1, Ordering::Relaxed);
+            let (tcp_r, mut tcp_w) = tcp.into_split();
+            tokio::join!(
+                async { pump(quic_recv, &mut tcp_w, received).await; let _ = tcp_w.shutdown().await; },
+                async { pump(tcp_r, &mut quic_send, sent).await; let _ = quic_send.finish(); },
+            );
+            streams.fetch_sub(1, Ordering::Relaxed);
+        });
+    }
+    updates.abort();
+    room.lock().unwrap().members.remove(&id);
+}
+
 struct ActiveSession {
+    room: Arc<std::sync::Mutex<Room>>,
+    roster: Option<Arc<std::sync::Mutex<RoomUpdate>>>,
     status: CoopStatus,
     stop_tx: Option<oneshot::Sender<()>>,
     peers: Arc<AtomicUsize>,
@@ -47,7 +188,28 @@ struct ActiveSession {
 impl ActiveSession {
     fn snapshot(&self) -> CoopStatus {
         let mut st = self.status.clone();
-        st.connected_peers = self.peers.load(Ordering::Relaxed);
+        if let Some(roster) = &self.roster {
+            let r = roster.lock().unwrap();
+            st.players = r.players.clone();
+            st.max_players = r.max;
+            st.pack = r.pack.clone();
+            let speed = self.room.lock().unwrap().speed;
+            (st.upload_speed, st.download_speed) = speed;
+            st.connected_peers = 1;
+            st.active_streams = self.streams.load(Ordering::Relaxed);
+            st.bytes_sent = self.bytes_sent.load(Ordering::Relaxed);
+            st.bytes_received = self.bytes_recv.load(Ordering::Relaxed);
+            return st;
+        }
+        {
+            let r = self.room.lock().unwrap();
+            st.players = r.players();
+            st.max_players = r.max;
+            st.pack = r.pack.clone();
+            st.upload_speed = r.speed.0;
+            st.download_speed = r.speed.1;
+        }
+        st.connected_peers = st.players.iter().filter(|p| !p.host && !p.pending).count();
         st.active_streams = self.streams.load(Ordering::Relaxed);
         st.bytes_sent = self.bytes_sent.load(Ordering::Relaxed);
         st.bytes_received = self.bytes_recv.load(Ordering::Relaxed);
@@ -74,6 +236,22 @@ impl CoopManager {
             .unwrap_or_default()
     }
 
+    pub async fn player(&self, id: u64, accept: bool) -> Result<()> {
+        let guard = self.session.lock().await;
+        let session = guard.as_ref().filter(|s| s.status.mode == "host").context("Комната не открыта")?;
+        let mut room = session.room.lock().unwrap();
+        let member = room.members.get_mut(&id).filter(|m| !m.info.host).context("Игрок уже вышел")?;
+        if accept {
+            member.info.pending = false;
+        } else {
+            if let Some(conn) = &member.conn {
+                conn.close(1u32.into(), "Хозяин отключил вас от комнаты".as_bytes());
+            }
+            room.members.remove(&id);
+        }
+        Ok(())
+    }
+
     pub async fn stop(&self, app: &StatusSink) -> CoopStatus {
         let mut guard = self.session.lock().await;
         if let Some(mut s) = guard.take() {
@@ -92,6 +270,10 @@ impl CoopManager {
         app: StatusSink,
         target_port: u16,
         room_name: String,
+        player_name: String,
+        max_players: usize,
+        approval: bool,
+        pack: Option<String>,
     ) -> Result<CoopStatus> {
         if target_port == 0 {
             return Err(anyhow!("Enter a valid local Minecraft port"));
@@ -126,6 +308,8 @@ impl CoopManager {
         let invite_code = format!("SLATE-{}", encoded);
 
         let peers = Arc::new(AtomicUsize::new(0));
+        let room = Arc::new(std::sync::Mutex::new(Room { max: max_players.clamp(2, 16), approval, pack, ..Room::default() }));
+        room.lock().unwrap().add(&player_name, true, false, None);
         let streams = Arc::new(AtomicUsize::new(0));
         let bytes_sent = Arc::new(AtomicU64::new(0));
         let bytes_recv = Arc::new(AtomicU64::new(0));
@@ -143,11 +327,14 @@ impl CoopManager {
             bytes_received: 0,
             relay_url,
             lan_broadcasting: false,
+            ..CoopStatus::default()
         };
 
         {
             let mut guard = self.session.lock().await;
             *guard = Some(ActiveSession {
+                room: room.clone(),
+                roster: None,
                 status: status.clone(),
                 stop_tx: Some(stop_tx),
                 peers: peers.clone(),
@@ -168,6 +355,12 @@ impl CoopManager {
                     _ = ticker.tick() => {
                         let guard = sessions.lock().await;
                         if let Some(s) = guard.as_ref().filter(|s| Arc::ptr_eq(&s.peers, &peers)) {
+                            {
+                                let mut r = s.room.lock().unwrap();
+                                let now = (s.bytes_sent.load(Ordering::Relaxed), s.bytes_recv.load(Ordering::Relaxed));
+                                r.speed = ((now.0 - r.last_bytes.0) * 2, (now.1 - r.last_bytes.1) * 2);
+                                r.last_bytes = now;
+                            }
                             (app.0)(&s.snapshot());
                         }
                     }
@@ -177,58 +370,11 @@ impl CoopManager {
                     }
                     incoming = endpoint.accept() => {
                         let Some(incoming) = incoming else { break };
-                        let peers_c = peers.clone();
-                        let streams_c = streams.clone();
-                        let sent_c = bytes_sent.clone();
-                        let recv_c = bytes_recv.clone();
-
+                        let (room, streams, sent, received) = (room.clone(), streams.clone(), bytes_sent.clone(), bytes_recv.clone());
                         tokio::spawn(async move {
-                            let Ok(conn) = incoming.await else { return };
-
-                            peers_c.fetch_add(1, Ordering::Relaxed);
-
-                            while let Ok((mut quic_send, mut quic_recv)) = conn.accept_bi().await {
-                                let streams_s = streams_c.clone();
-                                let sent_s = sent_c.clone();
-                                let recv_s = recv_c.clone();
-
-                                tokio::spawn(async move {
-                                    // Consume 1-byte stream wake handshake
-                                    let mut wake = [0u8; 1];
-                                    if quic_recv.read_exact(&mut wake).await.is_err() {
-                                        return;
-                                    }
-                                    let Ok(tcp) = TcpStream::connect(("127.0.0.1", target_port)).await else {
-                                        let _ = quic_send.finish();
-                                        return;
-                                    };
-                                    let _ = tcp.set_nodelay(true);
-
-                                    streams_s.fetch_add(1, Ordering::Relaxed);
-
-                                    let (mut tcp_r, mut tcp_w) = tcp.into_split();
-                                    let sent_a = sent_s.clone();
-                                    let recv_a = recv_s.clone();
-
-                                    let t1 = tokio::spawn(async move {
-                                        if let Ok(n) = tokio::io::copy(&mut quic_recv, &mut tcp_w).await {
-                                            recv_a.fetch_add(n, Ordering::Relaxed);
-                                        }
-                                        let _ = tcp_w.shutdown().await;
-                                    });
-                                    let t2 = tokio::spawn(async move {
-                                        if let Ok(n) = tokio::io::copy(&mut tcp_r, &mut quic_send).await {
-                                            sent_a.fetch_add(n, Ordering::Relaxed);
-                                        }
-                                        let _ = quic_send.finish();
-                                    });
-                                    let _ = tokio::join!(t1, t2);
-
-                                    streams_s.fetch_sub(1, Ordering::Relaxed);
-                                });
+                            if let Ok(conn) = incoming.await {
+                                serve_guest(conn, room, target_port, streams, sent, received).await;
                             }
-
-                            peers_c.fetch_sub(1, Ordering::Relaxed);
                         });
                     }
                 }
@@ -239,7 +385,7 @@ impl CoopManager {
     }
 
     /// Join a friend's room by invite code, bind a local TCP proxy, and announce it to Minecraft's LAN list.
-    pub async fn join_room(&self, app: StatusSink, invite_code: String) -> Result<CoopStatus> {
+    pub async fn join_room(&self, app: StatusSink, invite_code: String, player_name: String) -> Result<CoopStatus> {
         let clean = invite_code.trim();
         let b64 = clean
             .strip_prefix("SLATE-")
@@ -267,6 +413,31 @@ impl CoopManager {
         .map_err(|_| {
             anyhow!("Timed out connecting to host — check that the host room is active")
         })??;
+
+        let (mut control_send, mut control_recv) = conn.open_bi().await?;
+        let hello = serde_json::to_string(&Hello { name: player_name })? + "\n";
+        control_send.write_all(&[CONTROL]).await?;
+        control_send.write_all(hello.as_bytes()).await?;
+        // The first roster proves that the host let us in.
+        let first = tokio::time::timeout(Duration::from_secs(10), read_line(&mut control_recv)).await;
+        let Ok(Ok(first)) = first else {
+            return Err(match conn.close_reason() {
+                Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) => anyhow!(String::from_utf8_lossy(&c.reason).into_owned()),
+                _ => anyhow!("Комната не ответила. Обновите Slate у обоих игроков"),
+            });
+        };
+        let room = Arc::new(std::sync::Mutex::new(Room::default()));
+        let roster = Arc::new(std::sync::Mutex::new(serde_json::from_str::<RoomUpdate>(&first)?));
+        {
+            let (roster, mut recv) = (roster.clone(), control_recv);
+            tokio::spawn(async move {
+                while let Ok(line) = read_line(&mut recv).await {
+                    if let Ok(update) = serde_json::from_str(&line) {
+                        *roster.lock().unwrap() = update;
+                    }
+                }
+            });
+        }
 
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let local_port = listener.local_addr()?.port();
@@ -302,11 +473,14 @@ impl CoopManager {
             bytes_received: 0,
             relay_url,
             lan_broadcasting: lan_socket.is_some(),
+            ..CoopStatus::default()
         };
 
         {
             let mut guard = self.session.lock().await;
             *guard = Some(ActiveSession {
+                room: room.clone(),
+                roster: Some(roster.clone()),
                 status: status.clone(),
                 stop_tx: Some(stop_tx),
                 peers: peers.clone(),
@@ -344,11 +518,18 @@ impl CoopManager {
         let sessions = self.session.clone();
         let mut ticker = tokio::time::interval(Duration::from_millis(500));
         tokio::spawn(async move {
+            let _control = control_send;
             loop {
                 tokio::select! {
                     _ = ticker.tick() => {
                         let guard = sessions.lock().await;
                         if let Some(s) = guard.as_ref().filter(|s| Arc::ptr_eq(&s.peers, &peers)) {
+                            {
+                                let mut r = s.room.lock().unwrap();
+                                let now = (s.bytes_sent.load(Ordering::Relaxed), s.bytes_recv.load(Ordering::Relaxed));
+                                r.speed = ((now.0 - r.last_bytes.0) * 2, (now.1 - r.last_bytes.1) * 2);
+                                r.last_bytes = now;
+                            }
                             (app.0)(&s.snapshot());
                         }
                     }
@@ -362,7 +543,12 @@ impl CoopManager {
                         let mut guard = sessions.lock().await;
                         if guard.as_ref().is_some_and(|s| Arc::ptr_eq(&s.peers, &peers)) {
                             guard.take();
-                            (app.0)(&CoopStatus::default());
+                            let notice = match conn.close_reason() {
+                                Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code != 0u32.into() =>
+                                    Some(String::from_utf8_lossy(&c.reason).into_owned()),
+                                _ => Some("Комната закрыта".to_string()),
+                            };
+                            (app.0)(&CoopStatus { notice, ..CoopStatus::default() });
                         }
                         drop(guard);
                         let _ = lan_stop_tx.send(());
@@ -382,29 +568,17 @@ impl CoopManager {
                                 return;
                             };
                             // Send 1-byte wake byte so host accept_bi fires immediately
-                            if quic_send.write_all(&[1u8]).await.is_err() {
+                            if quic_send.write_all(&[DATA]).await.is_err() {
                                 return;
                             }
 
                             streams_s.fetch_add(1, Ordering::Relaxed);
 
-                            let (mut tcp_r, mut tcp_w) = tcp.into_split();
-                            let sent_a = sent_s.clone();
-                            let recv_a = recv_s.clone();
-
-                            let t1 = tokio::spawn(async move {
-                                if let Ok(n) = tokio::io::copy(&mut tcp_r, &mut quic_send).await {
-                                    sent_a.fetch_add(n, Ordering::Relaxed);
-                                }
-                                let _ = quic_send.finish();
-                            });
-                            let t2 = tokio::spawn(async move {
-                                if let Ok(n) = tokio::io::copy(&mut quic_recv, &mut tcp_w).await {
-                                    recv_a.fetch_add(n, Ordering::Relaxed);
-                                }
-                                let _ = tcp_w.shutdown().await;
-                            });
-                            let _ = tokio::join!(t1, t2);
+                            let (tcp_r, mut tcp_w) = tcp.into_split();
+                            tokio::join!(
+                                async { pump(tcp_r, &mut quic_send, sent_s).await; let _ = quic_send.finish(); },
+                                async { pump(quic_recv, &mut tcp_w, recv_s).await; let _ = tcp_w.shutdown().await; },
+                            );
 
                             streams_s.fetch_sub(1, Ordering::Relaxed);
                         });
@@ -419,22 +593,28 @@ impl CoopManager {
 
 #[tokio::test]
 async fn local_room_round_trip_and_host_disconnect() {
-    use tokio::io::AsyncReadExt;
+
     let sink = || StatusSink(Arc::new(|_| {}));
     tokio::time::timeout(Duration::from_secs(20), async {
         let game = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = CoopManager::new();
         let guest = CoopManager::new();
         let room = host
-            .start_host(sink(), game.local_addr().unwrap().port(), "Мир".into())
+            .start_host(sink(), game.local_addr().unwrap().port(), "Мир".into(), "Хост".into(), 4, true, None)
             .await
             .unwrap();
         let joined = guest
-            .join_room(sink(), room.invite_code.unwrap())
+            .join_room(sink(), room.invite_code.unwrap(), "Гость".into())
             .await
             .unwrap();
         assert_eq!(joined.room_name, "Мир");
         let port = joined.local_port.unwrap();
+        // Approval is on: the guest waits until the host lets them in.
+        let waiting = host.status().await.players;
+        assert_eq!(waiting.len(), 2);
+        assert!(waiting[1].pending);
+        host.player(waiting[1].id, true).await.unwrap();
+        assert_eq!(host.status().await.connected_peers, 1);
         for _ in 0..2 {
             let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             client.write_all(b"ping").await.unwrap();

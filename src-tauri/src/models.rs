@@ -511,6 +511,24 @@ pub struct CoopStatus {
     pub bytes_received: u64,
     pub relay_url: Option<String>,
     pub lan_broadcasting: bool,
+    pub players: Vec<PlayerInfo>,
+    pub max_players: usize,
+    pub upload_speed: u64,
+    pub download_speed: u64,
+    pub pack: Option<String>,
+    pub notice: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerInfo {
+    pub id: u64,
+    pub name: String,
+    pub host: bool,
+    pub pending: bool,
+    pub joined_at: i64,
+    pub ping: Option<u32>,
+    pub direct: Option<bool>,
 }
 
 impl Default for CoopStatus {
@@ -527,6 +545,12 @@ impl Default for CoopStatus {
             bytes_received: 0,
             relay_url: None,
             lan_broadcasting: false,
+            players: Vec::new(),
+            max_players: 0,
+            upload_speed: 0,
+            download_speed: 0,
+            pack: None,
+            notice: None,
         }
     }
 }

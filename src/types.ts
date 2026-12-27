@@ -257,4 +257,20 @@ export interface CoopStatus {
   bytesReceived: number;
   relayUrl: string | null;
   lanBroadcasting: boolean;
+  players?: CoopPlayer[];
+  maxPlayers?: number;
+  uploadSpeed?: number;
+  downloadSpeed?: number;
+  pack?: string | null;
+  notice?: string | null;
+}
+
+export interface CoopPlayer {
+  id: number;
+  name: string;
+  host: boolean;
+  pending: boolean;
+  joinedAt: number;
+  ping: number | null;
+  direct: boolean | null;
 }

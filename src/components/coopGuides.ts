@@ -1,0 +1,38 @@
+export const guides = {
+  ru: [
+    "Запустите одинаковые версии Minecraft Java, загрузчика и модов. У игроков должны быть разные имена.",
+    "Хозяин открывает одиночный мир. Нажмите Esc → Открыть для сети → Открыть мир для сети. Запомните порт из чата.",
+    "Вернитесь в Slate. В разделе «Создать комнату» сверьте «Локальный порт Minecraft» с числом из чата. Если порт отличается, введите его вручную. Нажмите «Открыть доступ друзьям».",
+    "Скопируйте весь код SLATE-… и отправьте другу лично. Оставьте мир и Slate открытыми.",
+    "Друг открывает «Совместная игра» в Slate, вставляет код в поле «Код приглашения» и нажимает «Подключиться».",
+    "Друг открывает «Сетевая игра» в Minecraft и выбирает мир Slate. Если мира нет, друг нажимает «Прямое подключение» и вставляет адрес из своего Slate.",
+    "Не получается? Проверьте порт в чате и версии модов. После повторного открытия мира создайте комнату заново и отправьте свежий код. Когда закончите, остановите сессию.",
+  ],
+  en: [
+    "Use matching Minecraft Java, loader and mod versions. Choose different player names.",
+    "Host: enter a single-player world. Press Esc → Open to LAN → Start LAN World. Note the port in chat.",
+    "Return to Slate, use the detected port or enter the one from chat, then start hosting.",
+    "Send the complete SLATE-… code privately. Keep Slate and the world open.",
+    "Friend: open Co-op in Slate, paste the invitation into the join panel and connect.",
+    "In Minecraft select Multiplayer → Slate world → Join Server. If missing, use Direct Connection with the address shown in the guest’s Slate.",
+    "Check the port and mod versions. Reopening the world requires a new room and code. Stop the session when done.",
+  ],
+  uk: [
+    "Запустіть однакові версії Minecraft Java, завантажувача та модів. Імена гравців мають відрізнятися.",
+    "Хазяїн відкриває одиночний світ. Esc → Відкрити для мережі → Запустити світ. Порт з’явиться в чаті.",
+    "Поверніться до Slate. Виберіть знайдений порт або введіть його з чату й відкрийте кімнату.",
+    "Надішліть другові весь код SLATE-… приватно. Не закривайте світ і Slate.",
+    "Друг відкриває спільну гру у Slate, вставляє код у форму приєднання та підключається.",
+    "У Minecraft виберіть мережеву гру та світ Slate. Якщо його немає, скористайтеся прямим підключенням за адресою зі Slate друга.",
+    "Перевірте порт і моди. Після перезапуску світу створіть кімнату й надішліть новий код. Після гри зупиніть сесію.",
+  ],
+  de: [
+    "Nutzt dieselbe Minecraft-Java-, Loader- und Mod-Version und verschiedene Spielernamen.",
+    "Host: Einzelspielerwelt öffnen. Esc → Im LAN öffnen → LAN-Welt starten. Port im Chat merken.",
+    "Zurück zu Slate wechseln, erkannten Port übernehmen oder aus dem Chat eingeben und Raum öffnen.",
+    "Den vollständigen SLATE-… Code privat senden. Welt und Slate offen lassen.",
+    "Gast: In Slate den Koop-Bereich öffnen, den Code einfügen und verbinden.",
+    "In Minecraft Mehrspieler → Slate-Welt → Beitreten wählen. Fehlt die Welt, über Direktverbindung die Adresse aus Slate auf dem Gast-PC verwenden.",
+    "Port und Mods prüfen. Nach einem Neustart der Welt einen neuen Raum und Code erstellen. Nach dem Spiel Sitzung beenden.",
+  ],
+};

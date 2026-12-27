@@ -851,10 +851,14 @@ pub async fn coop_start_host(
     state: State<'_, AppState>,
     target_port: u16,
     room_name: String,
+    player_name: String,
+    max_players: usize,
+    approval: bool,
+    pack: Option<String>,
 ) -> Result<CoopStatus, String> {
     state
         .coop
-        .start_host(app.into(), target_port, room_name)
+        .start_host(app.into(), target_port, room_name, player_name, max_players, approval, pack)
         .await
         .map_err(map_err)
 }
@@ -864,12 +868,18 @@ pub async fn coop_join_room(
     app: AppHandle,
     state: State<'_, AppState>,
     invite_code: String,
+    player_name: String,
 ) -> Result<CoopStatus, String> {
     state
         .coop
-        .join_room(app.into(), invite_code)
+        .join_room(app.into(), invite_code, player_name)
         .await
         .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn coop_player(state: State<'_, AppState>, id: u64, accept: bool) -> Result<(), String> {
+    state.coop.player(id, accept).await.map_err(map_err)
 }
 
 #[tauri::command]

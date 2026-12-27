@@ -124,6 +124,7 @@ pub fn run() {
             commands::coop_start_host,
             commands::coop_join_room,
             commands::coop_stop,
+            commands::coop_player,
             commands::get_app_version,
             commands::check_for_updates,
             commands::download_and_install_update,
