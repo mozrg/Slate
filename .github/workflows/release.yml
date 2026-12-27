@@ -19,6 +19,9 @@ jobs:
       SLATE_DISCORD_ID: ${{ vars.SLATE_DISCORD_ID }}
       CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
       CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
+      CARGO_INCREMENTAL: "1"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
     strategy:
       matrix:
         include:
@@ -55,15 +58,24 @@ jobs:
         id: cargo-cache
         uses: actions/cache@v4
         with:
-          key: slate-msvc-v1-${{ matrix.binary }}-${{ steps.deps.outputs.hash }}
+          key: slate-msvc-v2-${{ matrix.binary }}-${{ steps.deps.outputs.hash }}
           restore-keys: |
-            slate-msvc-v1-${{ matrix.binary }}-
+            slate-msvc-v2-${{ matrix.binary }}-
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             ${{ matrix.workspace }}/target/release/.fingerprint
             ${{ matrix.workspace }}/target/release/build
             ${{ matrix.workspace }}/target/release/deps
+
+      # Saved on every release, so the next one recompiles only what changed.
+      - name: Restore incremental build cache
+        uses: actions/cache@v4
+        with:
+          key: slate-incr-v1-${{ matrix.binary }}-${{ steps.deps.outputs.hash }}-${{ github.sha }}
+          restore-keys: |
+            slate-incr-v1-${{ matrix.binary }}-${{ steps.deps.outputs.hash }}-
+          path: ${{ matrix.workspace }}/target/release/incremental
 
       - name: Report Cargo cache hit
         run: |
@@ -116,7 +128,7 @@ jobs:
     permissions:
       contents: write
     needs: build-windows
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
