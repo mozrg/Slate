@@ -18,8 +18,7 @@
 .instance-page .library-add:hover {
   filter: brightness(0.91);
 }
-.library-switch,
-.instance-tabs {
+.library-switch {
   display: flex;
   gap: 4px;
 }
@@ -45,19 +44,105 @@
 }
 .instance-tools {
   min-width: 0;
+  background: var(--surface);
+  border-radius: var(--card-radius, 14px);
+  --inset: clamp(12px, 2cqw, 20px);
 }
 .instance-tabs {
-  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--inset);
+  gap: clamp(16px, 3cqw, 32px);
+  border-bottom: 1px solid var(--border-hairline);
 }
 .instance-tabs button {
-  flex: 1 0 auto;
-  min-width: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  white-space: nowrap;
+  transition: color calc(150ms * var(--motion-scale, 1)) ease;
+}
+.instance-tabs button:last-child {
+  margin-left: auto;
+}
+.instance-tabs button:focus-visible {
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+.instance-tabs button:hover,
+.instance-tabs button[aria-selected="true"] {
+  color: var(--custom-text, var(--text-primary));
+}
+.instance-tabs button[aria-selected="true"] svg {
+  color: var(--accent);
+}
+.instance-tabs button::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+  transform: scaleX(0);
+  transition: transform calc(190ms * var(--motion-scale, 1)) var(--ease-slate);
+}
+.instance-tabs button[aria-selected="true"]::after {
+  transform: scaleX(1);
 }
 .instance-panel {
-  background: var(--surface);
-  padding: 16px;
-  border-radius: var(--card-radius, 14px);
-  margin-top: 12px;
+  padding: 16px var(--inset);
+}
+.instance-content-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.instance-content-bar > :first-child {
+  flex-shrink: 0;
+}
+.instance-icon-action {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+.instance-icon-action:hover {
+  color: var(--text-primary);
+  background: var(--bg-raised-hover);
+}
+.instance-empty {
+  padding: 24px 0;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.instance-empty strong,
+.instance-backups h3 {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.instance-empty kbd {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+}
+.instance-backups {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+.instance-backups p {
+  margin-top: 4px;
+  color: var(--text-secondary);
 }
 .instance-panel input {
   min-height: 34px;
@@ -255,10 +340,6 @@
   cursor: grabbing;
 }
 @container (max-width:850px) {
-  .instance-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
   .library-list .library-card {
     gap: 12px;
     grid-template-columns: 104px minmax(0, 1fr) auto auto;
@@ -289,7 +370,21 @@
     display: none;
   }
   .instance-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    overflow-x: auto;
+  }
+  .instance-tabs button {
+    font-size: 13px;
+    height: 44px;
+  }
+  .instance-tabs button::after {
+    bottom: 0;
+  }
+  .instance-tabs svg {
+    display: none;
+  }
+  .instance-content-bar > :first-child {
+    width: 100%;
   }
   .instance-panel .flex.justify-between {
     flex-wrap: wrap;
@@ -305,10 +400,6 @@
 .instance-form .accent-swatch {
   flex-shrink: 0;
 }
-.instance-panel > p:only-child {
-  margin: 0;
-  line-height: 20px;
-}
 .instance-facts {
   display: grid;
   grid-template-columns: 0.65fr 1fr 1.4fr 1fr;
@@ -320,14 +411,15 @@
   white-space: nowrap;
   line-height: 22px;
 }
-.instance-actions button:not(:first-child) {
+.instance-actions > button:not(:first-child) {
+  height: 2.5rem;
   padding: 0 12px;
   color: var(--text-primary);
   background: var(--bg-raised);
   border: none;
   box-shadow: none;
 }
-.instance-actions button:not(:first-child):hover {
+.instance-actions > button:not(:first-child):hover {
   background: var(--bg-raised-hover);
 }
 .instance-actions svg {

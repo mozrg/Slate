@@ -22,7 +22,7 @@ type Action = keyof typeof choices;
 type World = { image?: string; name: string; date: number; size: number };
 
 export function Worlds({ instanceId }: { instanceId: string }) {
-  const [worlds, set] = useState<World[]>([]);
+  const [worlds, set] = useState<World[] | null>(null);
   const [error, fail] = useState("");
   useEffect(() => {
     invoke<World[]>("maintenance", { instanceId, action: "worlds" })
@@ -31,11 +31,13 @@ export function Worlds({ instanceId }: { instanceId: string }) {
   }, [instanceId]);
   return (
     <div className="space-y-2">
+      <h3 className="text-[14px] font-medium">Миры сборки</h3>
+      {worlds?.length === 0 && <p className="text-[var(--text-secondary)]">В этой сборке пока нет миров.</p>}
       {error ||
-        worlds.map((w) => (
+        worlds?.map((w) => (
           <div key={w.name} className="flex items-center gap-3">
             {w.image && <img className="rounded-lg size-10" src={w.image} alt="" />}
-            <b className="flex-1">{w.name}</b>
+            <b className="flex-1 truncate">{w.name}</b>
             <span>{new Date(w.date).toLocaleString()}</span>
             {formatBytes(w.size)}
           </div>
@@ -70,9 +72,12 @@ function WorldBackups({ instanceId }: { instanceId: string }) {
     }
   };
   return (
-    <div className="pt-3 border-t border-white/10 space-y-2 text-[13px]">
+    <div className="instance-backups space-y-2 text-[13px]">
       <div className="flex items-center gap-3">
-        <span className="flex-1">Копии миров (хранятся 3 последние)</span>
+        <div className="flex-1">
+          <h3>Сохранённые копии</h3>
+          <p>Хранятся три последние копии.</p>
+        </div>
         <button className={button} disabled={busy} onClick={() => run(null)}>Создать копию</button>
       </div>
       {list.map((name) => (
@@ -122,8 +127,10 @@ function subscribeCleanup(notify: () => void) {
   return () => { listeners.delete(notify); };
 }
 
+const cleanupSnapshot = () => cleanup;
+
 function AutoCleanup() {
-  const { checked, error } = useSyncExternalStore(subscribeCleanup, () => cleanup);
+  const { checked, error } = useSyncExternalStore(subscribeCleanup, cleanupSnapshot, cleanupSnapshot);
   return (
     <>
       <SlateCheckbox

@@ -2,12 +2,17 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 type Action = [string, () => void, boolean?];
-type Menu = { x: number; y: number; actions: Action[] };
+type Menu = { x: number; y: number; actions: Action[]; trigger?: HTMLElement };
 export function menu(e: React.MouseEvent, actions: Action[]) {
   e.preventDefault();
   e.stopPropagation();
+  const trigger = e.currentTarget instanceof HTMLButtonElement && e.currentTarget.ariaHasPopup === "menu"
+    ? e.currentTarget : undefined;
+  const rect = trigger?.getBoundingClientRect();
   window.dispatchEvent(
-    new CustomEvent<Menu>("slate-menu", { detail: { x: e.clientX, y: e.clientY, actions } }),
+    new CustomEvent<Menu>("slate-menu", {
+      detail: { x: rect?.left ?? e.clientX, y: rect ? rect.bottom + 5 : e.clientY, actions, trigger },
+    }),
   );
 }
 export function Overlays() {
@@ -83,6 +88,16 @@ export function Overlays() {
         >
           <div
             role="menu"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") popup.trigger?.focus({ preventScroll: true });
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
+                if (!items.length) return;
+                const index = items.indexOf(document.activeElement as HTMLButtonElement);
+                items[(index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+              }
+            }}
             className="absolute w-56 p-1.5 rounded-xl border border-white/10 bg-[var(--bg-card)] shadow-xl animate-popover-up"
             style={{
               left: Math.max(4, Math.min(innerWidth - 232, popup.x)),
@@ -99,6 +114,7 @@ export function Overlays() {
                 disabled={disabled}
                 onClick={() => {
                   set(undefined);
+                  popup.trigger?.focus({ preventScroll: true });
                   action();
                 }}
               >

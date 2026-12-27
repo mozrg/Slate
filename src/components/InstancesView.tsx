@@ -3,7 +3,7 @@ import { DependencyTree } from "./DependencyTree";
 import "./instances.css";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "../api";
-import { Skeleton, useSession, useScroll } from "./WorkspaceUI";
+import { menu, Skeleton, useSession, useScroll } from "./WorkspaceUI";
 import { ModList } from "./ModList";
 import { Cover, InstalledIcon } from "./Cover";
 import { ArrowLeft } from "lucide-react";
@@ -11,11 +11,13 @@ import { InstanceLibrary, Landscape } from "./InstanceLibrary";
 import type { InstanceTab } from "./InstanceTools";
 import { Minimize2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { InstanceTools } from "./InstanceTools";
+import { ExportDialog, instanceTab, InstanceTools } from "./InstanceTools";
 import React, { useRef, useState } from "react";
 import {
   Compass,
+  ChevronDown,
   FolderOpen,
+  GitFork,
   Link2,
   Package,
   Play,
@@ -195,7 +197,9 @@ function InstanceDetail({
   onBack,
   onOpenUrlImport,
 }: InstancesViewProps & { activeInstance: Instance }) {
-  const [tab, setTab] = useSession<InstanceTab>("instance.tab:" + activeInstance.id, "content");
+  const [savedTab, setTab] = useSession<InstanceTab>("instance.tab:" + activeInstance.id, "content");
+  const tab = instanceTab(savedTab);
+  const [exporting, setExporting] = useState(false);
   const [preview, setPreview] = useState<{ title: string; url: string } | null>(null);
   async function showShader(item: InstalledMod) {
     const request = generation.current;
@@ -564,13 +568,24 @@ function InstanceDetail({
                   <FolderOpen size={15} strokeWidth={1.5} />
                   <span>{t.common.openFolder}</span>
                 </button>}
-                <button type="button" className="instance-action" onClick={() => setComparing(activeInstance.id)}>Сравнить</button>
-                <button type="button" className="instance-action" onClick={async () => {
-                  try { await invoke("create_shortcut", { instanceId: activeInstance.id }); setUndoNote("Ярлык создан на рабочем столе"); }
-                  catch (e) { setUndoNote(String(e)); }
-                  setTimeout(() => setUndoNote(""), 4000);
-                }}>Ярлык</button>
-                <button type="button" className="instance-action" onClick={layout.open}>Настроить страницу</button>
+                <button type="button" className="instance-action" aria-haspopup="menu"
+                  onClick={(e) => menu(e, [
+                    ["Экспорт сборки (.mrpack)", () => setExporting(true)],
+                    ["Сравнить сборки", () => setComparing(activeInstance.id)],
+                    ["Создать ярлык", async () => {
+                      try {
+                        await invoke("create_shortcut", { instanceId: activeInstance.id });
+                        setUndoNote("Ярлык создан на рабочем столе");
+                      } catch (e) {
+                        setUndoNote(String(e));
+                      }
+                      setTimeout(() => setUndoNote(""), 4000);
+                    }],
+                    ["Настроить страницу", layout.open],
+                  ])}>
+                  Ещё <ChevronDown size={14} />
+                </button>
+                {exporting && <ExportDialog instance={activeInstance} close={() => setExporting(false)} />}
                 {layout.dialog}
                 {comparing === activeInstance.id && <CompareDialog instance={activeInstance} instances={instances} close={() => setComparing("")} />}
               </div>
@@ -631,6 +646,7 @@ function InstanceDetail({
           )}
         </section>
 
+        {undoNote && <p role="status" className="text-[13px] break-words">{undoNote}</p>}
         <InstanceTools
           key={`tools:${activeInstance.id}`}
           tab={tab}
@@ -647,42 +663,40 @@ function InstanceDetail({
         >
           {/* Installed Content Panel */}
           <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[14px] font-medium text-[#ededed]">{t.instances.installedContent}</h3>
-              {!!contentItems.length && <span className="text-[12px] text-[#85858b] font-mono-num">
+            <div className="instance-content-bar">
+              <SlateSegmented<ContentKind>
+                value={contentKind}
+                onChange={setContentKind}
+                options={[
+                  { value: "mod", label: t.instances.contentMods },
+                  { value: "resourcepack", label: t.instances.contentPacks },
+                  { value: "shader", label: t.instances.contentShaders },
+                ]}
+              />
+              {!!contentItems.length && <span className="text-[12px] text-[var(--text-secondary)] font-mono-num">
                 {contentItems.length} · {formatBytes(contentItems.reduce((sum, item) => sum + item.sizeBytes, 0))}
               </span>}
-              {contentKind === "mod" && !!contentItems.length && <button className="instance-action" onClick={() => setTreeFor(activeInstance.id)}>Зависимости</button>}
+              <div className="ml-auto flex items-center gap-1">
+                {contentKind === "mod" && <>
+                  {!!contentItems.length && <button className="instance-icon-action" title="Зависимости модов"
+                    aria-label="Зависимости модов" onClick={() => setTreeFor(activeInstance.id)}>
+                    <GitFork size={16} />
+                  </button>}
+                  <button className="instance-icon-action" title={t.instances.modFilesDir}
+                    aria-label={t.instances.modFilesDir} onClick={() => api.openFolder(`mods:${activeInstance.id}`)}>
+                    <FolderOpen size={16} />
+                  </button>
+                </>}
+                <button className="instance-action ml-1" aria-haspopup="menu" onClick={(e) => menu(e, [
+                  [t.instances.browseModsForInstance, onOpenBrowse],
+                  [t.instances.importFile, onImportFile],
+                  [t.import.addByUrl, onOpenUrlImport],
+                ])}>
+                  <Plus size={15} /> Добавить <ChevronDown size={14} />
+                </button>
+              </div>
               {treeFor === activeInstance.id && <DependencyTree instanceId={activeInstance.id} close={() => setTreeFor("")} />}
-              <button className="ml-auto instance-action" onClick={onImportFile}>
-                <Upload size={14} />
-                {t.instances.importFile}
-              </button>
-              <button className="instance-action" onClick={onOpenUrlImport}>
-                <Link2 size={14} />
-                {t.import.addByUrl}
-              </button>
-              <button
-                type="button"
-                onClick={() => api.openFolder(`mods:${activeInstance.id}`)}
-                className="text-[12px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1.5 t-fast cursor-pointer"
-              >
-                <FolderOpen size={14} strokeWidth={1.5} />
-                <span>{t.instances.modFilesDir}</span>
-              </button>
             </div>
-
-            {/* Animated Sliding Segmented Tabs */}
-            <SlateSegmented<ContentKind>
-              fullWidth
-              value={contentKind}
-              onChange={setContentKind}
-              options={[
-                { value: "mod", label: t.instances.contentMods },
-                { value: "resourcepack", label: t.instances.contentPacks },
-                { value: "shader", label: t.instances.contentShaders },
-              ]}
-            />
 
             {preview && contentKind === "shader" && (
               <div className="space-y-2 text-[13px] animate-page-enter">
@@ -697,7 +711,6 @@ function InstanceDetail({
                 )}
               </div>
             )}
-            {undoNote && <p role="status" className="text-[12px] text-[#4cc38a]">{undoNote}</p>}
             {/* Content list */}
             {fileError && (
               <p role="alert" className="text-sm text-red-400">
@@ -726,25 +739,13 @@ function InstanceDetail({
                 }}
               />
             ) : contentItems.length === 0 ? (
-              <div className="py-9 flex flex-col items-center gap-3 text-center">
-                <Package size={20} strokeWidth={1.5} className="text-[#85858b]" />
-                <p className="text-[13px] text-[#85858b]">{t.instances.noModsHint}</p>
-                <div className="flex items-center gap-2 flex-wrap justify-center">
-                  <button
-                    type="button"
-                    onClick={onOpenBrowse}
-                    className="h-8 px-3 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] border border-[rgba(237,237,237,0.08)] text-[12px] text-[#ededed] t-fast active:scale-[0.98] cursor-pointer"
-                  >
-                    {t.instances.browseModsForInstance}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onImportFile}
-                    className="h-8 px-3 rounded-[8px] bg-transparent hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[12px] text-[#a1a1a6] hover:text-[#ededed] t-fast cursor-pointer"
-                  >
-                    {t.instances.importFile}
-                  </button>
-                </div>
+              <div className="instance-empty">
+                <Package size={24} strokeWidth={1.5} />
+                <strong>{contentKind === "mod" ? t.instances.noModsHint
+                  : contentKind === "shader" ? "В сборке пока нет шейдеров" : "В сборке пока нет ресурспаков"}</strong>
+                <button type="button" onClick={onOpenBrowse} className="ui-btn">
+                  <Compass size={15} /> {t.instances.browseModsForInstance}
+                </button>
               </div>
             ) : (
               <div className="flex flex-col gap-1 max-h-[320px] overflow-y-auto pr-1">

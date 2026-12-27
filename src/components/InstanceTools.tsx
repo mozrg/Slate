@@ -1,11 +1,12 @@
 import { menu } from "./WorkspaceUI";
-import { SlateNavButton, SlateSpinner } from "./SlateUI";
+import { SlateSpinner } from "./SlateUI";
+import { SlateDialog } from "./Dialog";
 import { Maintenance, Worlds } from "./Maintenance";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Wrench,
-  ArchiveRestore,
+  Globe2,
   Package,
   Server,
   Images,
@@ -19,14 +20,56 @@ import type { Instance } from "../types";
 
 const btn = "ui-btn";
 const tabs = [
-  ["backups", "Миры", ArchiveRestore],
-  ["content", "Установленный контент", Package],
+  ["content", "Моды и ресурсы", Package],
+  ["backups", "Миры", Globe2],
   ["servers", "Серверы", Server],
   ["gallery", "Скриншоты", Images],
   ["maintenance", "Инструменты", Wrench],
-  ["export", "Экспорт", PackageOpen],
 ] as const;
 export type InstanceTab = (typeof tabs)[number][0];
+export function instanceTab(value: string): InstanceTab {
+  return tabs.find(([id]) => id === value)?.[0] ?? "content";
+}
+
+export function ExportDialog({ instance, close }: { instance: Instance; close: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [path, setPath] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      setPath(await invoke<string | null>("instance_tool", { instanceId: instance.id, action: "export" }));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <SlateDialog title="Экспорт сборки" close={() => { if (!busy) close(); }}>
+      <div className="flex items-center gap-2">
+        <PackageOpen size={17} className="shrink-0 text-[var(--accent)]" />
+        <strong className="truncate">{instance.name}</strong>
+      </div>
+      {path ? (
+        <p role="status" className="break-all">Сохранено в {path}</p>
+      ) : (
+        <>
+          <p>В архив войдут активные моды, ресурспаки и шейдеры в формате JAR и ZIP. Миры, аккаунты и настройки останутся на компьютере.</p>
+          <p className="text-[var(--text-secondary)]">Перед отправкой проверьте права на распространение файлов.</p>
+          {error && <p role="alert" className="break-words text-red-300">{error}</p>}
+        </>
+      )}
+      <div className="flex justify-end gap-2">
+        <button className="ui-btn" disabled={busy} onClick={close}>{path ? "Готово" : "Отмена"}</button>
+        {!path && <button autoFocus className="ui-btn-primary" disabled={busy} onClick={save}>
+          {busy && <SlateSpinner />} Сохранить .mrpack
+        </button>}
+      </div>
+    </SlateDialog>
+  );
+}
 type Status = { ms: number; online: number | null; max: number | null };
 
 function ServerRow({
@@ -150,6 +193,7 @@ export function InstanceTools({
   changed: () => void;
 }) {
   const instanceId = instance.id;
+  const prefix = useId();
   const key = "slate.servers." + instanceId;
   const [servers, setServers] = useState<string[]>(() => {
     try {
@@ -167,33 +211,34 @@ export function InstanceTools({
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState("");
   const [pending, setPending] = useState("");
-  async function run(action: string, name?: string) {
+  async function restore(name: string) {
     setError("");
     setMessage("");
     setBusy(true);
     try {
-      if (action === "export") {
-        const path = await invoke<string | null>("instance_tool", { instanceId, action });
-        if (path) setMessage("Сохранено в " + path);
-      } else {
-        setFiles(await invoke<string[]>("instance_tool", { instanceId, action, name }));
-        if (action === "restore") {
-          setMessage("Миры восстановлены");
-          setPending("");
-        }
-      }
+      setFiles(await invoke<string[]>("instance_tool", { instanceId, action: "restore", name }));
+      setMessage("Миры восстановлены");
+      setPending("");
     } catch (e) {
       setError(String(e));
     } finally {
       setBusy(false);
     }
   }
+  const [loading, setLoading] = useState(tab === "backups" || tab === "gallery");
   useEffect(() => {
-    if (tab === "backups" || tab === "gallery") void run(tab);
-  }, [tab]);
+    if (tab !== "backups" && tab !== "gallery") return;
+    let active = true;
+    invoke<string[]>("instance_tool", { instanceId, action: tab })
+      .then((list) => { if (active) setFiles(list); })
+      .catch((e) => { if (active) setError(String(e)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [instanceId, tab]);
   function select(next: InstanceTab) {
     if (tab === next) return;
     onTab(next);
+    setLoading(next === "backups" || next === "gallery");
     setMessage("");
     setError("");
     setFiles([]);
@@ -213,22 +258,40 @@ export function InstanceTools({
   }
   return (
     <section className="instance-tools text-[13px]">
-      <nav className="instance-tabs" aria-label="Разделы сборки">
-        {tabs.map(([id, label, Icon]) => (
-          <SlateNavButton
+      <div className="instance-tabs" role="tablist" aria-label="Разделы сборки">
+        {tabs.map(([id, label, Icon], index) => (
+          <button
             key={id}
-            tab
-            icon={Icon}
-            label={label}
-            active={tab === id}
+            id={prefix + id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            aria-controls={prefix + "panel"}
+            tabIndex={tab === id ? 0 : -1}
             disabled={busy}
             onClick={() => select(id)}
-          />
+            onKeyDown={(e) => {
+              const next = {
+                ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                ArrowRight: (index + 1) % tabs.length,
+                Home: 0,
+                End: tabs.length - 1,
+              }[e.key];
+              if (next === undefined) return;
+              e.preventDefault();
+              const target = tabs[next][0];
+              document.getElementById(prefix + target)?.focus({ preventScroll: true });
+              select(target);
+            }}
+          >
+            <Icon size={16} strokeWidth={1.6} aria-hidden />
+            {label}
+          </button>
         ))}
-      </nav>
-      {tab && (
-        <div key={tab} className="instance-panel animate-page-enter space-y-3">
-          {busy && (
+      </div>
+      <div id={prefix + "panel"} role="tabpanel" aria-labelledby={prefix + tab} className="instance-panel">
+        <div key={tab} className="animate-page-enter space-y-3">
+          {(busy || loading) && (
             <span role="status" aria-label="Выполняется">
               <SlateSpinner />
             </span>
@@ -254,7 +317,7 @@ export function InstanceTools({
                 }}
               >
                 <input
-                  className="bg-black/20 rounded-lg border border-white/10 px-3 flex-1"
+                  className="ui-input flex-1"
                   placeholder="mc.example.org:25565"
                   aria-label="Адрес сервера"
                   value={address}
@@ -262,7 +325,7 @@ export function InstanceTools({
                 />
                 <button className={btn}>Добавить сервер</button>
               </form>
-              {!servers.length && <p className="text-white/55">Здесь появятся серверы этой сборки.</p>}
+              {!servers.length && <p className="text-[var(--text-secondary)]">Добавьте адрес сервера, чтобы заходить на него прямо из сборки.</p>}
               {servers.map((address) => (
                 <ServerRow
                   key={address}
@@ -276,14 +339,14 @@ export function InstanceTools({
           )}
           {tab === "backups" && (
             <>
-              {!busy && <Worlds instanceId={instanceId} />}
-              <p className="text-white/60">
-                Slate хранит пять последних копий миров. Копии создаются перед запуском и изменением модов,
-                если миры изменились.
-              </p>
-              {!busy && !error && !files.length && <p>Пока нет копий.</p>}
+              {!busy && !loading && <Worlds instanceId={instanceId} />}
+              {!loading && !busy && <div className="instance-backups">
+                <h3>Автоматические копии</h3>
+                <p>Slate хранит пять последних копий. Если миры изменились, новая копия создаётся перед запуском игры или изменением модов.</p>
+              </div>}
+              {!busy && !loading && !error && !files.length && <p>Пока нет автоматических копий.</p>}
               {files.map((name) => (
-                <div key={name} className="flex gap-2 items-center">
+                <div key={name} className="flex flex-wrap gap-2 items-center">
                   <span className="mr-auto">{date(name)}</span>
                   {pending === name && (
                     <>
@@ -296,7 +359,7 @@ export function InstanceTools({
                   <button
                     className={btn}
                     disabled={disabled || busy}
-                    onClick={() => (pending === name ? run("restore", name) : setPending(name))}
+                    onClick={() => (pending === name ? restore(name) : setPending(name))}
                   >
                     {pending === name ? "Заменить" : "Восстановить"}
                   </button>
@@ -306,7 +369,13 @@ export function InstanceTools({
           )}
           {tab === "gallery" && (
             <>
-              {!busy && !error && !files.length && <p>Сделайте снимок в игре клавишей F2.</p>}
+              {!loading && !error && !files.length && (
+                <div className="instance-empty">
+                  <Images size={24} strokeWidth={1.5} />
+                  <strong>Пока нет скриншотов</strong>
+                  <p>Нажмите <kbd>F2</kbd> в игре, и снимок появится здесь.</p>
+                </div>
+              )}
               {zoom ? (
                 <div className="grid gap-2">
                   <button className={btn + " justify-self-start"} onClick={() => setZoom("")}>
@@ -344,24 +413,13 @@ export function InstanceTools({
               )}
             </>
           )}
-          {tab === "export" && (
-            <>
-              <p className="text-white/65">
-                В архив войдут активные JAR и ZIP из папок модов, ресурспаков и шейдеров без миров, аккаунтов
-                и настроек. Перед отправкой проверьте права на распространение файлов.
-              </p>
-              <button className={btn} disabled={busy} onClick={() => run("export")}>
-                Сохранить .mrpack
-              </button>
-            </>
-          )}
           {(error || message) && (
             <div role="status" className="break-all">
               {error ? <span className="text-red-300">{error}</span> : message}
             </div>
           )}
         </div>
-      )}
+      </div>
     </section>
   );
 }
