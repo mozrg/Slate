@@ -105,7 +105,7 @@ export function Appearance({ lang }: { lang: LanguageCode }) {
           {prefs.accent === color && <Check size={16}/>}
         </button>)}
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
-          className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 font-mono hover:bg-white/10 cursor-pointer">
+          className="ui-btn font-mono">
           <span className="size-4 rounded-full border border-white/20" style={{background:prefs.accent}}/> RGB
         </button>
       </div>
@@ -113,7 +113,7 @@ export function Appearance({ lang }: { lang: LanguageCode }) {
         <div className="grid gap-2 justify-items-center">
           <div className="h-14 w-24 rounded-lg border border-white/15" style={{background:prefs.accent}}/>
           <input aria-label="HEX" key={prefs.accent} defaultValue={prefs.accent} maxLength={7}
-            className="w-24 rounded-md text-center font-mono uppercase bg-white/5 py-1"
+            className="ui-input !w-24 text-center font-mono uppercase"
             onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}}
             onBlur={e=>{const hex=e.target.value.replace(/^#/,""); if(/^[0-9a-f]{6}$/i.test(hex))change({accent:"#"+hex.toLowerCase()}); else e.target.value=prefs.accent}}/>
         </div>
@@ -124,7 +124,7 @@ export function Appearance({ lang }: { lang: LanguageCode }) {
             style={{background:"linear-gradient(90deg,"+colorAt(i,0)+","+colorAt(i,255)+")"}}
             onChange={e=>change({accent:colorAt(i,+e.target.value)})}/>
           <input type="number" min={0} max={255} aria-label={"RGB " + "RGB"[i]} value={v}
-            className="w-16 rounded-md bg-white/5 py-1 text-center"
+            className="ui-input !w-16 text-center"
             onChange={e=>change({accent:colorAt(i,+e.target.value)})}/>
         </div>)}</div>
       </div>}

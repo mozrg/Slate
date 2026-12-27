@@ -1,3 +1,4 @@
+import { askConfirm } from "./Dialog";
 import { useSession, useScroll, Skeleton } from "./WorkspaceUI";
 import { enqueue, useJobs, Recommendations } from "./Downloads";
 import React, { useRef, useEffect, useMemo, useState } from "react";
@@ -118,7 +119,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
       }
       if (currentTarget.current !== activeInstance.id) return;
       if (
-        !confirm(
+        !(await askConfirm(
           "Добавить в очередь?\n" +
             list
               .map(
@@ -129,7 +130,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                   (v.requiredDependencies.length ? " · нужны " + v.requiredDependencies.join(", ") : ""),
               )
               .join("\n"),
-        )
+        ))
       )
         return;
       for (const { item, v } of list) void handleInstall(item, v.id);

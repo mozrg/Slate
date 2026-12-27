@@ -565,6 +565,11 @@ function InstanceDetail({
                   <span>{t.common.openFolder}</span>
                 </button>}
                 <button type="button" className="instance-action" onClick={() => setComparing(activeInstance.id)}>Сравнить</button>
+                <button type="button" className="instance-action" onClick={async () => {
+                  try { await invoke("create_shortcut", { instanceId: activeInstance.id }); setUndoNote("Ярлык создан на рабочем столе"); }
+                  catch (e) { setUndoNote(String(e)); }
+                  setTimeout(() => setUndoNote(""), 4000);
+                }}>Ярлык</button>
                 <button type="button" className="instance-action" onClick={layout.open}>Настроить страницу</button>
                 {layout.dialog}
                 {comparing === activeInstance.id && <CompareDialog instance={activeInstance} instances={instances} close={() => setComparing("")} />}

@@ -1,3 +1,5 @@
+import { askConfirm, ConfirmHost } from "./components/Dialog";
+import { LaunchStages } from "./components/LaunchStages";
 import { DuplicateDialog } from "./components/InstanceExtras";
 import { useNavHistory } from "./navHistory";
 import {SidebarGrip} from "./components/Appearance"
@@ -509,6 +511,7 @@ export const App: React.FC = () => {
         await api.launchInstance(inst.id, activeAccount.id, server, mode);
         if(mode==="repair"){ setPreparingId(null); notify("Клиент, библиотеки и ресурсы проверены"); }
       } catch (err) {
+        window.dispatchEvent(new Event("slate-launch-failed"));
         setPreparingId(null);
         setActiveDownload(null);
         notify(String(err), "error");
@@ -604,7 +607,7 @@ export const App: React.FC = () => {
 
   const handleDelete = async (inst: Instance) => {
     try {
-      if(!confirm("Удалить сборку «"+inst.name+"» вместе с её файлами?"))return;
+      if(!await askConfirm("Удалить сборку «"+inst.name+"» вместе с её файлами?","Удалить",true))return;
       await api.deleteInstance(inst.id);
       setDetailId(current=>current===inst.id?null:current);
       await refreshInstances();
@@ -612,6 +615,15 @@ export const App: React.FC = () => {
       notify(String(err), "error");
     }
   };
+
+  // Started from a desktop shortcut: launch that instance once everything is loaded.
+  const [requested, setRequested] = useState<string | null>(null);
+  useEffect(() => { invoke<string | null>("take_launch_request").then(setRequested).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!requested || splashVisible) return;
+    const found = instances.find(i => i.id === requested);
+    if (found) { setRequested(null); setDetailId(found.id); void handleSelectInstance(found.id); void handleLaunch(found); }
+  }, [requested, splashVisible, instances]);
 
   const showPlace = useCallback((place: { page: string; detail: string | null }) => {
     setDetailId(place.detail);
@@ -855,6 +867,8 @@ export const App: React.FC = () => {
       {duplicating && <DuplicateDialog instance={duplicating} notify={notify} close={() => setDuplicating(null)}
         done={async copy => { await refreshInstances(); setActiveInstanceId(copy.id); setDetailId(null); }} />}
 
+      <ConfirmHost />
+      <LaunchStages instances={instances} />
       <ModHelper ref={modHelper} instances={instances} launch={handleLaunch} notify={notify} />
 
       {editingInstance && (

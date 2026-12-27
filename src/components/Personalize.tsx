@@ -6,8 +6,7 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { SlateSelect, SlateSlider } from "./SlateUI";
 import { Maximize2, Play, Square, LoaderCircle, Minus, X } from "lucide-react";
 
-const btn =
-  "inline-flex items-center gap-2 text-[13px] px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 aria-pressed:text-[var(--accent)] cursor-pointer";
+const btn = "ui-btn";
 const defaults = {
   dim: 55,
   blur: 2,
@@ -179,7 +178,7 @@ export function ThemeOptions() {
               {["Фон", "Карточки", "Текст", "Кнопки"][i]}
               <input
                 aria-label={field}
-                className="font-mono rounded-md p-1 bg-white/5 w-24"
+                className="ui-input !w-24 font-mono"
                 placeholder="#rrggbb"
                 maxLength={7}
                 key={field + prefs[field]}

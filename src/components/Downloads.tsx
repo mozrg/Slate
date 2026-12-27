@@ -103,7 +103,7 @@ export function Downloads() {
         )}
       </div>
       <button
-        className="bg-white/10 px-2 py-1 rounded-lg cursor-pointer"
+        className="ui-btn"
         onClick={async () => {
           const next = !paused;
           await invoke("mod_transfer", { paused: next });
@@ -157,7 +157,7 @@ export function Recommendations({ instance, done }: { instance: Instance; done: 
     <div className="flex items-center flex-wrap gap-2 text-[13px]">
       {choices.length > 0 && (
         <button
-          className="cursor-pointer rounded-lg bg-white/5 px-3 py-2"
+          className="ui-btn"
           onClick={async () => {
             try {
               fail("");
@@ -184,7 +184,7 @@ export function Recommendations({ instance, done }: { instance: Instance; done: 
       )}
       {available.length > 1 && (
         <button
-          className="cursor-pointer rounded-lg bg-white/10 px-3 py-2"
+          className="ui-btn"
           onClick={() => available.forEach(install)}
         >
           Установить все · {available.length}
@@ -194,7 +194,7 @@ export function Recommendations({ instance, done }: { instance: Instance; done: 
         <button
           disabled={jobs.some((job) => job.id === instance.id + projectId)}
           key={projectId}
-          className="cursor-pointer rounded-lg bg-white/10 px-3 py-2"
+          className="ui-btn"
           onClick={() => {
             install(projectId);
           }}

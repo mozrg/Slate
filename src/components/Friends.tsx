@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-export const btn = "px-3 py-2 rounded-lg text-[13px] bg-white/5 hover:bg-white/10 disabled:opacity-40 cursor-pointer";
-export const primary = "px-4 py-2 rounded-lg text-[13px] font-medium bg-[#ededed] hover:bg-white text-[#141415] disabled:opacity-40 cursor-pointer";
-export const field = "px-3 py-2 rounded-lg border border-white/10 bg-black/20 text-[13px] min-w-0 w-full";
-export const card = "rounded-[14px] bg-[#19191b] border border-white/10 p-5 space-y-3";
+export const btn = "ui-btn";
+export const primary = "ui-btn-primary";
+export const field = "ui-input";
+export const card = "ui-card space-y-3";
 
 interface State { state: "online" | "playing" | "hosting" | "offline"; detail?: string; instance?:string; mc?:string; since?:number; code?: string }
 interface Props { hosting: boolean; canJoin: boolean; join: (code: string) => void }

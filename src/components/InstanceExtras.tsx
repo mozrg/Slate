@@ -1,31 +1,16 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState, } from "react";
+import { SlateDialog } from "./Dialog";
+import { SlateCheckbox, SlateSelect } from "./SlateUI";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "../api";
 import { compareContent } from "../compare";
 import type { ContentKind, Instance } from "../types";
 
-const button = "rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15 disabled:opacity-40 cursor-pointer";
-
-function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [close]);
-  return createPortal(
-    <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-6" onClick={close}>
-      <div role="dialog" aria-label={title} onClick={e => e.stopPropagation()}
-        className="w-full max-w-lg max-h-[80vh] overflow-auto space-y-3 rounded-xl bg-[#19191b] border border-white/10 p-5 text-[13px] text-[#ededed]">
-        <div className="flex items-center gap-3"><strong className="mr-auto">{title}</strong>
-          <button className="cursor-pointer" aria-label="Закрыть" onClick={close}>✕</button></div>
-        {children}
-      </div>
-    </div>, document.body);
-}
+const button = "ui-btn";
+const Dialog = SlateDialog;
 
 const Check = ({ label, checked, toggle }: { label: string; checked: boolean; toggle: () => void }) =>
-  <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={checked} onChange={toggle} />{label}</label>;
+  <SlateCheckbox className="flex w-full" checked={checked} onChange={toggle} label={label} />;
 const flip = (list: string[], id: string) => list.includes(id) ? list.filter(x => x !== id) : [...list, id];
 
 const PARTS: [string, string, string[]][] = [
@@ -56,7 +41,7 @@ export function DuplicateDialog({ instance, close, done, notify }: {
     }
   };
   return <Dialog title="Дублировать сборку" close={close}>
-    <input className="w-full px-3 py-2 rounded-lg bg-black/20 border border-white/10" value={name} maxLength={64} onChange={e => setName(e.target.value)} />
+    <input className="ui-input" value={name} maxLength={64} onChange={e => setName(e.target.value)} />
     <p className="text-white/60">Что перенести:</p>
     {PARTS.map(([id, label]) => <Check key={id} label={label} checked={!off.includes(id)} toggle={() => setOff(flip(off, id))} />)}
     <button className={button} disabled={busy || !name.trim()} onClick={copy}>{busy ? "Копируем…" : "Создать копию"}</button>
@@ -88,9 +73,7 @@ export function CompareDialog({ instance, instances, close }: { instance: Instan
   const settings = ([["Minecraft", "mcVersion"], ["Загрузчик", "loader"], ["Версия загрузчика", "loaderVersion"], ["Память, МБ", "memoryMb"]] as const)
     .filter(([, key]) => instance[key] !== other[key]);
   return <Dialog title="Сравнить сборки" close={close}>
-    <select className="w-full px-3 py-2 rounded-lg bg-[#232325] border border-white/10" value={otherId} onChange={e => setOther(e.target.value)}>
-      {others.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
-    </select>
+    <SlateSelect value={otherId} onChange={setOther} options={others.map(i => ({ value: i.id, label: i.name }))} />
     {settings.map(([label, key]) => <p key={key}>{label}: {String(instance[key] ?? "—")} → {String(other[key] ?? "—")}</p>)}
     {error && <p className="text-red-400">{error}</p>}
     {!result && !error && <p>Сравниваем…</p>}

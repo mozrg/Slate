@@ -1,3 +1,4 @@
+import { askConfirm } from "./Dialog";
 import {useSession,useScroll} from "./WorkspaceUI"
 import { cause, cleanLog, diagnosis,repair } from "../diagnostics";
 import { invoke } from "@tauri-apps/api/core";
@@ -65,7 +66,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     save(true)
     try{
       if(fix==="dependencies"){
-        if(!confirm("Установить недостающие зависимости активных модов с Modrinth?"))return
+        if(!await askConfirm("Установить недостающие зависимости активных модов с Modrinth?","Установить"))return
         const res=await invoke<{added:number}>("fix_dependencies",{instanceId})
         feedback(res.added?"Установлено зависимостей: "+res.added:"Подходящих зависимостей не найдено.")
       }else{
@@ -74,7 +75,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
         if(!current)throw Error("Проверьте настройки сборки")
         const mb=Math.floor(Math.min(8192,current+1024,available-1024,total/2)/256)*256
         if(mb<=current)throw Error("Недостаточно свободной памяти для безопасного увеличения лимита.")
-        if(!confirm("Изменить лимит с "+current+" до "+mb+" МБ?"))return
+        if(!await askConfirm("Изменить лимит с "+current+" до "+mb+" МБ?","Изменить"))return
         await invoke("maintenance",{instanceId,action:"setMemory",name:String(mb)})
         feedback("Новый лимит — "+mb+" МБ. Перезапустите игру.")
       }
@@ -120,7 +121,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
             ["Папка crash-reports", () => onOpenReports(lastStatus.instanceId)],
             [copied ? "Скопировано" : "Скопировать лог", () => handleCopy(crash)],
           ] as [string, () => void][]).map(([label, action]) =>
-            <button key={label} className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15 cursor-pointer" onClick={action}>{label}</button>)}
+            <button key={label} className="ui-btn" onClick={action}>{label}</button>)}
         </div>
       </aside>}
       {/* Header */}

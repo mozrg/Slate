@@ -1,3 +1,4 @@
+import { SlateDialog } from "./Dialog";
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { baseName, narrow, nextRound, problems, type ModInfo } from "../bisect";
@@ -21,7 +22,7 @@ const load = (): Search | null => {
 const graph = (instanceId: string) => invoke<ModInfo[]>("mod_graph", { instanceId });
 const apply = (instanceId: string, enabled: string[], backupWorlds = false) =>
   invoke("set_enabled_mods", { instanceId, enabled, backupWorlds });
-const button = "rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15 disabled:opacity-40 cursor-pointer";
+const button = "ui-btn";
 
 export const ModHelper = forwardRef<ModHelperHandle, Props>(({ instances, launch, notify }, ref) => {
   const [search, setSearch] = useState<Search | null>(load);
@@ -79,18 +80,15 @@ export const ModHelper = forwardRef<ModHelperHandle, Props>(({ instances, launch
   const close = (go: boolean) => { warning?.answer(go); setWarning(null); };
 
   return <>
-    {warning && <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-6">
-      <div className="w-full max-w-lg rounded-xl bg-[#19191b] border border-white/10 p-5 text-[13px] text-[#ededed]">
-        <strong>Сборка может не запуститься</strong>
-        <ul className="my-3 max-h-60 overflow-auto space-y-1 text-white/70 break-all">
-          {warning.list.map(item => <li key={item}>{item}</li>)}
-        </ul>
-        <div className="flex justify-end gap-2">
-          <button className={button} onClick={() => close(false)}>Отмена</button>
-          <button className={button} onClick={() => close(true)}>Всё равно запустить</button>
-        </div>
+    {warning && <SlateDialog title="Сборка может не запуститься" close={() => close(false)}>
+      <ul className="max-h-60 overflow-auto space-y-1 text-white/70 break-all">
+        {warning.list.map(item => <li key={item}>{item}</li>)}
+      </ul>
+      <div className="flex justify-end gap-2">
+        <button className={button} onClick={() => close(false)}>Отмена</button>
+        <button className="ui-btn-primary" onClick={() => close(true)}>Всё равно запустить</button>
       </div>
-    </div>}
+    </SlateDialog>}
     {search && <div className="fixed bottom-4 right-4 z-40 w-[380px] rounded-xl bg-[#19191b] border border-white/15 p-4 text-[12px] text-[#ededed] shadow-xl">
       <strong>Поиск проблемного мода{instance ? ` · ${instance.name}` : ""}</strong>
       {search.done ? <p className="mt-2 text-white/70 break-all">

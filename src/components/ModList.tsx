@@ -1,3 +1,4 @@
+import { askConfirm } from "./Dialog";
 import { api, isTauri } from "../api";
 import { InstalledIcon } from "./Cover";
 import React, { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -160,9 +161,9 @@ export function ModList({
     reconcile = useRef(false);
   const latest = useRef(items);
   latest.current = items;
-  function change(rows: Mod[], remove = false) {
+  async function change(rows: Mod[], remove = false) {
     if (disabled || !rows.length || busy || rows.some((m) => pending.has(name(m)))) return;
-    if (remove && !confirm("Переместить в корзину модов: " + rows.length + "?")) return;
+    if (remove && !(await askConfirm("Переместить в корзину модов: " + rows.length + "?", "В корзину", true))) return;
     const keys = new Set(rows.map(name));
     setPending((p) => new Set([...p, ...keys]));
     tell("");
@@ -282,8 +283,8 @@ export function ModList({
         ["Обновить", () => check(true, [m]), fixed || disabled || busy],
         [
           "Откатить версию",
-          () => {
-            if (confirm("Вернуть предыдущую версию " + m.name + "?")) void check(true, [m], m.fileName);
+          async () => {
+            if (await askConfirm("Вернуть предыдущую версию " + m.name + "?", "Вернуть")) void check(true, [m], m.fileName);
           },
           fixed || disabled || busy || d?.rollback === false,
         ],

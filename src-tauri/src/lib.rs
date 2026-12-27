@@ -15,6 +15,7 @@ mod launcher;
 mod loaders;
 mod models;
 mod modcheck;
+mod shortcut;
 mod mod_icon;
 mod mods;
 mod mojang;
@@ -95,6 +96,8 @@ pub fn run() {
             commands::detect_java_runtimes,
             commands::download_java_runtime,
             modcheck::mod_graph,
+            shortcut::create_shortcut,
+            shortcut::take_launch_request,
             curse::curseforge_description,
             modcheck::set_enabled_mods,
             modcheck::world_backups,

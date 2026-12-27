@@ -10,8 +10,7 @@ type Props = {
   launch: (instance: Instance, server?: string, mode?: string) => void;
   changed: () => void;
 };
-const button =
-  "px-3 py-2 text-[13px] rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-40 cursor-pointer aria-pressed:text-[var(--accent)]";
+const button = "ui-btn";
 const choices = {
   memory: "Память",
   history: "Откат модов",

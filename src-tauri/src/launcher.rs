@@ -57,9 +57,11 @@ pub async fn launch_instance(
     let inst_id = instance.id.clone();
     emit_status(&app, &inst_id, "preparing", None, None, Some("Resolving version profile".into()));
 
+    emit_stage(&app, &inst_id, 0);
     // 1. Fetch Vanilla version profile
     let vanilla_profile = fetch_vanilla_profile(&client, &storage, &instance.mc_version).await?;
 
+    emit_stage(&app, &inst_id, 1);
     // 2. Select appropriate Java runtime
     let req_java = required_java_major(
         &instance.mc_version,
@@ -92,6 +94,7 @@ pub async fn launch_instance(
         let _=std::fs::write(marker,"1");
     }
 
+    emit_stage(&app, &inst_id, 2);
     // 3. Ensure vanilla client JAR is downloaded BEFORE running Forge/NeoForge patchers
     let vanilla_client_path = storage
         .versions_dir()
@@ -142,6 +145,7 @@ pub async fn launch_instance(
         None
     };
 
+    emit_stage(&app, &inst_id, 3);
     // 5. Collect libraries (loader libraries override vanilla on same group:artifact)
     let mut all_downloads: Vec<DownloadItem> = Vec::new();
 
@@ -191,6 +195,7 @@ pub async fn launch_instance(
         .await?;
     }
 
+    emit_stage(&app, &inst_id, 4);
     // 6. Extract native libraries (and prepare modern MC 26.x native workdirs)
     if mode.as_deref()==Some("repair") {
         emit_status(&app, &inst_id, "stopped", None, None, None);
@@ -418,6 +423,7 @@ pub async fn launch_instance(
         }
     }
 
+    emit_stage(&app, &inst_id, 5);
     // 9. Spawn Minecraft process!
     let mut cmd = Command::new(&java_path);
     cmd.env_remove("CURSEFORGE_API_KEY").current_dir(&inst_dir)
@@ -624,6 +630,10 @@ fn detect_log_level(line: &str) -> &'static str {
     } else {
         "INFO"
     }
+}
+
+fn emit_stage(app: &AppHandle, instance_id: &str, stage: u8) {
+    let _ = app.emit("launch-stage", serde_json::json!({ "instanceId": instance_id, "stage": stage }));
 }
 
 fn emit_log(app: &AppHandle, instance_id: &str, level: &str, line: String) {

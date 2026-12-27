@@ -395,3 +395,18 @@ main button[class~="bg-white/5"]:is([aria-expanded=true],[aria-pressed=true]) {b
 @media(prefers-reduced-motion:no-preference){
  html:not([data-motion="off"]) main button:not(:disabled):hover > svg:not(.animate-slate-spin){scale:1.07;transition:scale calc(180ms * var(--motion-scale, 1)) var(--ease-slate)}
 }
+
+/* ── One look for every button, field and dialog ─────────────────────────── */
+.ui-btn, .ui-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px;
+  padding: 0 12px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.ui-btn { background: var(--bg-raised); color: var(--text-primary); }
+.ui-btn:hover:enabled { background: var(--bg-raised-hover); }
+.ui-btn[aria-pressed="true"] { color: var(--accent); }
+.ui-btn-primary { background: var(--custom-button, #ededed); color: #141415; font-weight: 500; }
+.ui-btn-primary:hover:enabled { filter: brightness(1.08); }
+.ui-btn-danger { background: #e5484d; color: #fff; }
+.ui-btn:disabled, .ui-btn-primary:disabled { opacity: .45; cursor: default; }
+.ui-input { width: 100%; min-width: 0; min-height: 36px; padding: 6px 12px; border-radius: 8px; font-size: 13px;
+  background: #141415; border: 1px solid rgba(237,237,237,.1); color: var(--text-primary); }
+.ui-input:focus { border-color: rgba(237,237,237,.25); }
+.ui-card { border-radius: var(--card-radius, 14px); background: var(--bg-card, #19191b); border: 1px solid rgba(237,237,237,.08); padding: 20px; }

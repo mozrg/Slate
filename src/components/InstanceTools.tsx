@@ -17,8 +17,7 @@ import {
 } from "lucide-react";
 import type { Instance } from "../types";
 
-const btn =
-  "inline-flex items-center gap-2 text-[13px] px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 disabled:opacity-45 disabled:cursor-default cursor-pointer t-fast";
+const btn = "ui-btn";
 const tabs = [
   ["backups", "Миры", ArchiveRestore],
   ["content", "Установленный контент", Package],
