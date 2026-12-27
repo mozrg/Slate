@@ -7,12 +7,24 @@ export function cleanLog(log: string) {
 /** The line that most likely names the reason, without the log prefix. */
 export function cause(log: string) {
   const lines = log.split("\n");
-  const hit = lines.find(l => /Caused by:/.test(l))
+  const hit = [...lines].reverse().find(l => /Caused by:/.test(l))
     ?? lines.find(l => /Exception in thread|Could not find or load main class|[\w.]+(?:Exception|Error):/.test(l));
   return hit ? cleanLog(hit.trim()).slice(0, 300) : null;
 }
 
+export function repair(log:string){
+  if(/OutOfMemoryError: (?:Java heap space|GC overhead limit exceeded)/i.test(log))return "heap"
+  if(/missing (?:mandatory |required )?dependenc|requires [^\n]*(?:missing|not installed)/i.test(log))return "dependencies"
+  return null
+}
+
 export function diagnosis(log: string) {
+  const missing=log.split("\n").find(l=>/requires .*(?:missing|not installed)|missing (?:mandatory |required )?dependenc/i.test(l))
+  if(missing)return "Не хватает зависимости. "+cleanLog(missing.trim()).slice(0,240)
+  const java=/class file version (\d+)\.\d+.*recognizes class file versions up to (\d+)/i.exec(log)
+  if(java)return "Нужна Java "+(Number(java[1])-44)+" или новее. Используется Java "+(Number(java[2])-44)+"."
+  if(repair(log)==="heap")return "Исчерпан лимит памяти Java для игры."
+
   if (/ResolutionException|export package .* to module/i.test(log))
     return "Два файла содержат одни и те же классы. Проверьте дубли модов или найдите виновника кнопкой ниже.";
   if (/Could not find or load main class/i.test(log))

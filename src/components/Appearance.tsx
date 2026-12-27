@@ -21,13 +21,13 @@ const names = {
 };
 export const appearanceLabel = (lang: LanguageCode) => names[lang][0];
 const key = "slate.appearance.v1";
-const defaults = { theme: "Graphite" as keyof typeof palettes, accent: accents[0], width: 252, motion: true, radius: 14 };
+const defaults = { theme: "Graphite" as keyof typeof palettes, accent: accents[0], width: 252, strength:1, motion: true, radius: 14 };
 function readAppearance() {
   try {
     const value = JSON.parse(localStorage.getItem(key) || "null");
     if (value && Object.hasOwn(palettes, value.theme) && /^#[0-9a-f]{6}$/i.test(value.accent)
       && value.width >= 212 && value.width <= 280 && value.radius >= 0 && value.radius <= 24
-      && typeof value.motion === "boolean") return value as typeof defaults;
+      && typeof value.motion === "boolean") return {...defaults,...value} as typeof defaults;
   } catch { /* Invalid preferences fall back to Slate defaults. */ }
   return defaults;
 }
@@ -40,15 +40,29 @@ export function applyAppearance(value = readAppearance()) {
   root.style.setProperty("--accent", value.accent);
   root.style.setProperty("--sidebar-width", value.width + "px");
   root.style.setProperty("--card-radius", value.radius + "px");
+  root.dataset.strength=String(value.strength);root.style.setProperty("--motion-scale",String(value.strength));
   root.dataset.motion = value.motion ? "on" : "off";
 }
 
+export function SidebarGrip(){
+  const move=(width:number)=>{
+    const prefs={...readAppearance(),width:Math.max(212,Math.min(280,Math.round(width)))}
+    applyAppearance(prefs);localStorage.setItem(key,JSON.stringify(prefs));window.dispatchEvent(new Event("sidebar-resize"))
+  }
+  return <div role="separator" aria-orientation="vertical" aria-label="Ширина боковой панели" tabIndex={0}
+    className="relative -mx-1 w-2 z-20 touch-none shrink-0 cursor-col-resize hover:bg-white/10"
+    onDoubleClick={()=>move(252)}
+    onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)}
+    onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))move(e.clientX)}}
+    onKeyDown={e=>{if(["ArrowLeft","ArrowRight"].includes(e.key))move(readAppearance().width+(e.key==="ArrowLeft"?-4:4))}}/>
+}
 export function Appearance({ lang }: { lang: LanguageCode }) {
   const [savingPresence, setSavingPresence] = useState(false);
   const [presence,setPresence]=useState<{available:boolean,enabled:boolean}>();
   useEffect(()=>{invoke<{available:boolean,enabled:boolean}>("discord").then(setPresence).catch(()=>{})},[]);
   const [expanded, setExpanded] = useState(false);
   const [prefs, setPrefs] = useState(readAppearance);
+  useEffect(()=>{const update=()=>setPrefs(readAppearance());window.addEventListener("sidebar-resize",update);return ()=>window.removeEventListener("sidebar-resize",update)},[]);
   const [title, theme, accent, width, motion, reset, radius] = names[lang];
   const rgb = [1,3,5].map(i => parseInt(prefs.accent.slice(i, i+2),16));
   const colorAt = (index: number, value: number) => "#" + rgb.map((v,i) =>
@@ -118,6 +132,7 @@ export function Appearance({ lang }: { lang: LanguageCode }) {
         <div>{width} · {prefs.width} px<SlateSlider min={212} max={280} step={4} value={prefs.width} onChange={width => change({width})}/></div>
         <div>{radius} · {prefs.radius} px<SlateSlider min={0} max={24} step={2} value={prefs.radius} onChange={radius => change({radius})}/></div>
       </div>
+      {prefs.motion&&<div>{motion} · {Math.round(prefs.strength*100)}%<SlateSlider min={25} max={150} step={25} value={prefs.strength*100} onChange={v=>change({strength:v/100})}/></div>}
       <div className="flex items-center justify-between">{motion}<SlateSwitch checked={prefs.motion} ariaLabel={motion} onChange={motion => change({motion})}/></div>
       {presence?.available&&<div className="flex items-center justify-between">Discord · показывать сборку и время игры
         <SlateSwitch checked={presence.enabled} ariaLabel="Discord" disabled={savingPresence} onChange={enabled => {

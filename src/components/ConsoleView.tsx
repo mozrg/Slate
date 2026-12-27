@@ -1,4 +1,5 @@
-import { cause, cleanLog, diagnosis } from "../diagnostics";
+import {useSession,useScroll} from "./WorkspaceUI"
+import { cause, cleanLog, diagnosis,repair } from "../diagnostics";
 import { invoke } from "@tauri-apps/api/core";
 import { suspects, type ModInfo } from "../bisect";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -8,6 +9,7 @@ import type { LocaleStrings } from "../i18n";
 import { SlateCheckbox, SlateSegmented } from "./SlateUI";
 
 interface ConsoleViewProps {
+  instances:Instance[];refresh:()=>void;
   t: LocaleStrings;
   logs: GameLogEvent[];
   lastStatus: GameStatusEvent | null;
@@ -22,7 +24,7 @@ interface ConsoleViewProps {
 type LogLevelFilter = "ALL" | "INFO" | "WARN" | "ERROR";
 
 export const ConsoleView: React.FC<ConsoleViewProps> = ({
-  t,
+  t,instances,refresh,
   logs,
   lastStatus,
   runningInstance,
@@ -32,11 +34,11 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   onFindMod,
   onOpenReports,
 }) => {
-  const [filterText, setFilterText] = useState("");
-  const [levelFilter, setLevelFilter] = useState<LogLevelFilter>("ALL");
-  const [autoScroll, setAutoScroll] = useState(true);
+  const [filterText, setFilterText] = useSession("log.search","");
+  const [levelFilter, setLevelFilter] = useSession<LogLevelFilter>("log.level","ALL");
+  const [autoScroll, setAutoScroll] = useSession("log.auto",true);
   const [copied, setCopied] = useState(false);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useScroll("log.scroll");
 
   const filtered = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -51,19 +53,44 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     if (autoScroll && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [filtered.length, autoScroll]);
+  }, [filtered, autoScroll]);
 
   const crash = lastStatus?.status === "crashed" ? logs.filter(l=>l.instanceId===lastStatus.instanceId) : null;
+  const [report,setReport]=useState(""),[result,feedback]=useState(""),[saving,save]=useState(false)
+  const text=report+"\n"+(crash?.map(l=>l.line).join("\n")||"")
+  const fix=repair(text)
+  async function applyFix(){
+    if(!crashedId||!fix)return
+    const instanceId=crashedId
+    save(true)
+    try{
+      if(fix==="dependencies"){
+        if(!confirm("Установить недостающие зависимости активных модов с Modrinth?"))return
+        const res=await invoke<{added:number}>("fix_dependencies",{instanceId})
+        feedback(res.added?"Установлено зависимостей: "+res.added:"Подходящих зависимостей не найдено.")
+      }else{
+        const current=instances.find(i=>i.id===instanceId)?.memoryMb
+        const {available,total}=await invoke<{available:number,total:number}>("maintenance",{instanceId,action:"memory"})
+        if(!current)throw Error("Проверьте настройки сборки")
+        const mb=Math.floor(Math.min(8192,current+1024,available-1024,total/2)/256)*256
+        if(mb<=current)throw Error("Недостаточно свободной памяти для безопасного увеличения лимита.")
+        if(!confirm("Изменить лимит с "+current+" до "+mb+" МБ?"))return
+        await invoke("maintenance",{instanceId,action:"setMemory",name:String(mb)})
+        feedback("Новый лимит — "+mb+" МБ. Перезапустите игру.")
+      }
+      refresh()
+    }catch(e){feedback(String(e))}finally{save(false)}
+  }
   const [blamed, setBlamed] = useState<string[]>([]);
   const crashedId = lastStatus?.status === "crashed" ? lastStatus.instanceId : null;
   useEffect(() => {
-    setBlamed([]);
+    setBlamed([]);setReport("");feedback("");
     if (!crashedId) return;
     let current = true;
     Promise.all([
       invoke<string | null>("crash_report", { instanceId: crashedId }),
-      invoke<ModInfo[]>("mod_graph", { instanceId: crashedId }),
-    ]).then(([report, mods]) => { if (current && report) setBlamed(suspects(report, mods)); })
+      invoke<ModInfo[]>("mod_graph", { instanceId: crashedId }).catch(()=>[]),
+    ]).then(([report, mods]) => { if (current && report){setReport(report);setBlamed(suspects(report, mods))} })
       .catch(() => {});
     return () => { current = false; };
   }, [crashedId]);
@@ -80,10 +107,12 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     <div className="h-full flex flex-col px-8 py-6 gap-4 overflow-hidden animate-page-enter">
       {crash && lastStatus && <aside className="rounded-xl border border-red-400/25 bg-red-400/5 p-4 text-sm shrink-0">
         <strong>Minecraft завершился с ошибкой {lastStatus.exitCode}</strong>
-        <p className="mt-1 text-white/70">{diagnosis(crash.map(l=>l.line).join("\n"))}</p>
-        {cause(crash.map(l=>l.line).join("\n")) && <p className="mt-1 font-mono-num text-[11px] text-red-300 break-all select-text">{cause(crash.map(l=>l.line).join("\n"))}</p>}
+        <p className="mt-1 text-white/70">{diagnosis(text)}</p>
+        {cause(text) && <p className="mt-1 font-mono-num text-[11px] text-red-300 break-all select-text">{cause(text)}</p>}
         {blamed.length > 0 && <p className="mt-2 break-all">В crash-report упоминаются: <strong>{blamed.join(", ")}</strong>. Это подсказка, а не точный приговор.</p>}
         <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
+          {fix&&<button disabled={saving} className="rounded-lg bg-[var(--accent)] text-black px-3 py-1.5" onClick={applyFix}>{saving?"Проверка…":fix==="heap"?"Увеличить лимит памяти":"Установить зависимости"}</button>}
+          {result&&<p role="status">{result}</p>}
           {([
             ["Java и память", () => onSettings(lastStatus.instanceId)],
             ["Запустить без модов", () => onSafeLaunch(lastStatus.instanceId)],

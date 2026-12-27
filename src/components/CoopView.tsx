@@ -22,21 +22,29 @@ interface Props {
 interface Match { name: string; count: number; changes: string[] }
 type Tab = "room" | "friends" | "packs" | "help";
 
-const exchange = <T,>(instanceId: string, action: string, code?: string) => invoke<T>("exchange", { instanceId, action, code });
+const exchange = <T,>(instanceId: string, action: string, code?: string) => invoke<T>("exchange", { instanceId, action, code,required:JSON.parse(localStorage.getItem("required:"+instanceId)||"[]") });
 const minutes = (from: number) => {
   const m = Math.max(0, Math.floor((Date.now() / 1000 - from) / 60));
   return m < 1 ? "только что" : m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`;
 };
 const quality = (p: CoopPlayer) =>
-  p.ping === null ? "" : `${p.ping} мс · ${p.direct ? "напрямую" : "через ретранслятор"}`;
+  p.ping === null ? "" : `${p.ping} мс · ${p.ping<80?"отлично":p.ping<160?"нормально":"высокая задержка"} · ${p.direct ? "напрямую" : "через ретранслятор"}`;
 
 export const CoopView: React.FC<Props> = ({ t, lang, status, detectedLanPort, activeInstance, playerName, launch, imported, onStatusChanged }) => {
   const [tab, setTab] = useState<Tab>("room");
+  type SavedRoom={name:string,id:string,places:number,approval:boolean}
+  const [rooms,saveRooms]=useState<SavedRoom[]>(()=>JSON.parse(localStorage.getItem("slate.rooms")||"[]"))
+  const [permanent,keep]=useState(false)
+  const [preview,review]=useState<{code:string,pack?:string,warning:string}>()
   const [port, setPort] = useState(detectedLanPort ?? 25565);
   const [roomName, setRoomName] = useState(activeInstance?.name ?? "Slate World");
   const [places, setPlaces] = useState(8);
   const [approval, setApproval] = useState(false);
   const [code, setCode] = useState("");
+  const [savedInvites,remember]=useState<{name:string,code:string}[]>(()=>JSON.parse(localStorage.getItem("roomInvites")||"[]"))
+  function saveInvites(next:typeof savedInvites){
+    remember(next);localStorage.setItem("roomInvites",JSON.stringify(next))
+  }
   const [packCode, setPackCode] = useState("");
   const [match, setMatch] = useState<Match | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,13 +56,13 @@ export const CoopView: React.FC<Props> = ({ t, lang, status, detectedLanPort, ac
       const value = sessionStorage.getItem("slate.invitation");
       if (!value) return;
       sessionStorage.removeItem("slate.invitation");
-      setCode(JSON.parse(value).code);
+      const incoming=JSON.parse(value).code;setCode(incoming);if(status.mode!=="host"&&status.mode!=="guest")join(incoming);
       setTab("room");
     };
     take();
     window.addEventListener("slate-invitation", take);
     return () => window.removeEventListener("slate-invitation", take);
-  }, []);
+  }, [status.mode,activeInstance?.id,playerName]);
   // A guest sees right away how their pack differs from the host's.
   useEffect(() => {
     setMatch(null);
@@ -74,11 +82,23 @@ export const CoopView: React.FC<Props> = ({ t, lang, status, detectedLanPort, ac
   const host = () => run(async () => {
     // Without a pack code the room still works, guests just get no comparison.
     const pack = activeInstance ? await exchange<string>(activeInstance.id, "copy").catch(() => null) : null;
-    onStatusChanged(await api.coopStartHost(port, roomName, playerName, places, approval, pack));
+    const room={name:roomName,id:rooms.find(r=>r.name===roomName)?.id??crypto.randomUUID(),places,approval}
+    onStatusChanged(await api.coopStartHost(port, roomName, playerName, places, approval, pack,permanent?room.id:undefined));
+    if(permanent){const next=[room,...rooms.filter(r=>r.id!==room.id)];localStorage.setItem("slate.rooms",JSON.stringify(next));saveRooms(next)}
   });
   const join = (value: string) => {
     setTab("room");
-    void run(async () => onStatusChanged(await api.coopJoinRoom(value.trim(), playerName)));
+    setCode(value);review(undefined)
+    void run(async () => {
+      let pack:string|null=null
+      try{
+        pack=await invoke<string|null>("room_preview",{code:value})
+        if(!activeInstance||!pack){review({code:value,warning:"У комнаты или игрока нет данных о сборке."});return}
+        const diff=await exchange<Match>(activeInstance.id,"compare",pack)
+        if(diff.changes.length){review({code:value,pack,warning:diff.changes.join("\n")});return}
+      }catch{review({code:value,warning:"Проверка недоступна. Убедитесь, что версии игры и моды совпадают."});return}
+      onStatusChanged(await api.coopJoinRoom(value.trim(),playerName))
+    });
   };
   const player = (id: number, accept: boolean) => run(async () => { await invoke("coop_player", { id, accept }); });
 
@@ -111,6 +131,8 @@ export const CoopView: React.FC<Props> = ({ t, lang, status, detectedLanPort, ac
           <div className="grid gap-4 md:grid-cols-2">
             <section className={card}>
               <strong>{t.coop.hostTitle}</strong>
+              {rooms.map(r=><div key={r.id} className="flex items-center gap-2"><button className={btn} onClick={()=>{keep(true);setRoomName(r.name);setPlaces(r.places);setApproval(r.approval)}}>{r.name} · {r.places}</button><button onClick={()=>{const next=rooms.filter(x=>x.id!==r.id);saveRooms(next);localStorage.setItem("slate.rooms",JSON.stringify(next))}}>Забыть</button></div>)}
+              <SlateCheckbox checked={permanent} onChange={keep} label="Постоянная комната · сохранить адрес и настройки"/>
               <p className="text-white/60">Сначала в игре: Esc → Открыть для сети. Порт подставится сам.</p>
               <SlateNumberStepper value={port} min={1} max={65535} step={1} onChange={setPort} />
               <input className={field} value={roomName} maxLength={48} onChange={e => setRoomName(e.target.value)} />
@@ -121,6 +143,13 @@ export const CoopView: React.FC<Props> = ({ t, lang, status, detectedLanPort, ac
             </section>
             <section className={card}>
               <strong>{t.coop.joinTitle}</strong>
+              {savedInvites.map(invite=><div key={invite.code} className="flex items-center gap-2">
+                <button className={btn} disabled={busy} onClick={()=>join(invite.code)}>{invite.name}</button>
+                <button onClick={()=>saveInvites(savedInvites.filter(i=>i.code!==invite.code))}>Забыть</button>
+              </div>)}
+              {preview&&preview.code===code&&<div className="space-y-2"><strong>Проверка совместимости</strong><p className="max-h-40 overflow-auto whitespace-pre-line text-orange-200">{preview.warning}</p>
+              <button disabled={busy} className={btn} onClick={()=>run(async()=>onStatusChanged(await api.coopJoinRoom(code,playerName)))}>Войти всё равно</button>
+              {preview.pack&&activeInstance&&<button disabled={busy} className={btn} onClick={()=>{setPackCode(preview.pack!);setMatch(null);setTab("packs")}}>Сравнить и установить отдельно</button>}</div>}
               <p className="text-white/60">Вставьте код приглашения или зайдите к другу из раздела «Друзья».</p>
               <textarea className={field + " h-28"} placeholder="SLATE-…" value={code} onChange={e => setCode(e.target.value)} />
               <button className={primary + " w-full"} disabled={busy || !code.trim()}
@@ -136,6 +165,7 @@ export const CoopView: React.FC<Props> = ({ t, lang, status, detectedLanPort, ac
                 <h2 className="text-[20px] font-medium">{status.roomName}</h2>
                 <span className="text-[#4cc38a]">{hosting ? t.coop.activeHost : t.coop.activeGuest}</span>
               </div>
+              {!hosting&&status.inviteCode&&!savedInvites.some(i=>i.code===status.inviteCode)&&<button className={btn} onClick={()=>saveInvites([{name:status.roomName||"Slate",code:status.inviteCode!},...savedInvites])}>Запомнить комнату</button>}
               {hosting && status.inviteCode && <button className={primary} onClick={() => copy(status.inviteCode!, "Приглашение скопировано")}>Скопировать приглашение</button>}
               {!hosting && status.localPort && activeInstance && !activeInstance.isRunning &&
                 <button className={primary} disabled={me?.pending} onClick={() => launch(activeInstance, "127.0.0.1:" + status.localPort)}>Войти в мир</button>}
@@ -179,10 +209,14 @@ export const CoopView: React.FC<Props> = ({ t, lang, status, detectedLanPort, ac
             await navigator.clipboard.writeText(await exchange<string>(activeInstance.id, "copy"));
             tell("Код сборки скопирован");
           })}>Скопировать код сборки</button>
+          <button disabled={busy} className={btn} onClick={()=>run(async()=>{
+            const token=await invoke<string>("social",{action:"share",code:await exchange<string>(activeInstance.id,"copy")})
+            await navigator.clipboard.writeText(token);tell("Код "+token+" скопирован · для друзей, пока вы в сети, до 30 минут. Новый код заменяет прежний.")
+          })}>Короткий код для друзей</button>
           <textarea className={field + " h-20"} placeholder="Код сборки SLATE-PACK-…" value={packCode}
             onChange={e => { setPackCode(e.target.value); setMatch(null); }} />
           <div className="flex gap-2 flex-wrap">
-            <button className={btn} disabled={busy || !packCode.trim()} onClick={() => run(async () => setMatch(await exchange<Match>(activeInstance.id, "compare", packCode.trim())))}>Сравнить</button>
+            <button className={btn} disabled={busy || !packCode.trim()} onClick={() => run(async () => {const full=packCode.trim().length===10?await invoke<string>("social",{action:"resolve",code:packCode.trim()}):packCode.trim();setPackCode(full);setMatch(await exchange<Match>(activeInstance.id,"compare",full))})}>Сравнить</button>
             {match && <button className={primary} disabled={busy} onClick={() => run(async () => imported(await exchange<Instance>(activeInstance.id, "import", packCode.trim())))}>
               Создать сборку «{match.name}» ({match.count})
             </button>}

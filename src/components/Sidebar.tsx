@@ -1,3 +1,4 @@
+import {menu} from "./WorkspaceUI"
 import React, { useState } from "react";
 import {
   Check,
@@ -17,6 +18,7 @@ import { PlayerHead, SlateMark } from "./SlateVisuals";
 import { loaderDotColor } from "../utils/format";
 
 interface SidebarProps {
+  edit:(i:Instance)=>void; duplicate:(i:Instance)=>void; remove:(i:Instance)=>void;
   t: LocaleStrings;
   appVersion: string;
   activePage: NavPage;
@@ -35,7 +37,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-  t,
+  t,edit,duplicate,remove,
   appVersion,
   activePage,
   onNavigate,
@@ -217,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   activePage === "instances" && inst.id === activeInstanceId;
                 return (
                   <button
-                    key={inst.id}
+                    key={inst.id} onContextMenu={e=>menu(e,[["Изменить",()=>edit(inst)],[t.common.duplicate,()=>duplicate(inst)],[t.common.delete,()=>remove(inst),inst.isRunning]])}
                     type="button"
                     onClick={() => {
                       onSelectInstance(inst.id);

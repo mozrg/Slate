@@ -39,6 +39,23 @@ struct InvitePayload {
 
 const DATA: u8 = 1;
 const CONTROL: u8 = 2;
+const PREVIEW: u8 = 3;
+
+#[tauri::command]
+pub async fn room_preview(code:String)->Result<Option<String>,String>{
+    tokio::time::timeout(Duration::from_secs(12), async {
+        anyhow::ensure!(code.len()<16384);
+        let b64=code.trim().strip_prefix("SLATE-").context("Проверьте код приглашения")?;
+        let payload:InvitePayload=serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(b64)?)?;
+        let endpoint=Endpoint::bind(Network).await?;
+        let conn=endpoint.connect(payload.addr,SLATE_COOP_ALPN).await?;
+        let (mut tx,mut rx)=conn.open_bi().await?;
+        tx.write_all(&[PREVIEW]).await?;
+        tx.finish()?;
+        Ok::<Option<String>,anyhow::Error>(serde_json::from_slice(&rx.read_to_end(310000).await?)?)
+    }).await.map_err(|_|"Комната не ответила".to_string())?.map_err(|e|e.to_string())
+}
+
 
 struct Member {
     info: PlayerInfo,
@@ -52,8 +69,6 @@ struct Room {
     max: usize,
     approval: bool,
     pack: Option<String>,
-    /// Guest side: why the host closed the room.
-    notice: Option<String>,
     last_bytes: (u64, u64),
     speed: (u64, u64),
 }
@@ -98,7 +113,7 @@ async fn read_line<R: tokio::io::AsyncRead + Unpin>(reader: &mut R) -> Result<St
         let byte = reader.read_u8().await?;
         if byte == b'\n' { break; }
         line.push(byte);
-        anyhow::ensure!(line.len() < 65536, "message too long");
+        anyhow::ensure!(line.len() < 320000, "message too long");
     }
     Ok(String::from_utf8(line)?)
 }
@@ -117,8 +132,16 @@ where R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin {
 async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mutex<Room>>, target_port: u16,
     streams: Arc<AtomicUsize>, sent: Arc<AtomicU64>, received: Arc<AtomicU64>) {
     let hello = tokio::time::timeout(Duration::from_secs(10), async {
-        let (send, mut recv) = conn.accept_bi().await?;
-        anyhow::ensure!(recv.read_u8().await? == CONTROL, "control stream expected");
+        let (mut send, mut recv) = conn.accept_bi().await?;
+        let request=recv.read_u8().await?;
+        if request==PREVIEW {
+            let bytes=serde_json::to_vec(&room.lock().unwrap().pack)?;
+            send.write_all(&bytes).await?;
+            send.finish()?;
+            let _=send.stopped().await;
+            anyhow::bail!("preview complete")
+        }
+        anyhow::ensure!(request == CONTROL, "control stream expected");
         let hello: Hello = serde_json::from_str(&read_line(&mut recv).await?)?;
         Ok::<_, anyhow::Error>((send, hello))
     }).await;
@@ -274,6 +297,7 @@ impl CoopManager {
         max_players: usize,
         approval: bool,
         pack: Option<String>,
+        key: Option<iroh::SecretKey>,
     ) -> Result<CoopStatus> {
         if target_port == 0 {
             return Err(anyhow!("Enter a valid local Minecraft port"));
@@ -287,6 +311,7 @@ impl CoopManager {
         };
 
         let endpoint = Endpoint::builder(Network)
+            .secret_key(key.unwrap_or_else(iroh::SecretKey::generate))
             .alpns(vec![SLATE_COOP_ALPN.to_vec()])
             .bind()
             .await
@@ -564,7 +589,7 @@ impl CoopManager {
                         let recv_s = bytes_recv.clone();
 
                         tokio::spawn(async move {
-                            let Ok((mut quic_send, mut quic_recv)) = conn_c.open_bi().await else {
+                            let Ok((mut quic_send, quic_recv)) = conn_c.open_bi().await else {
                                 return;
                             };
                             // Send 1-byte wake byte so host accept_bi fires immediately
@@ -600,9 +625,11 @@ async fn local_room_round_trip_and_host_disconnect() {
         let host = CoopManager::new();
         let guest = CoopManager::new();
         let room = host
-            .start_host(sink(), game.local_addr().unwrap().port(), "Мир".into(), "Хост".into(), 4, true, None)
+            .start_host(sink(), game.local_addr().unwrap().port(), "Мир".into(), "Хост".into(), 4, true, Some("SLATE-PACK-test".into()), None)
             .await
             .unwrap();
+        assert_eq!(room_preview(room.invite_code.clone().unwrap()).await.unwrap().as_deref(),Some("SLATE-PACK-test"));
+        assert_eq!(host.status().await.players.len(),1);
         let joined = guest
             .join_room(sink(), room.invite_code.unwrap(), "Гость".into())
             .await

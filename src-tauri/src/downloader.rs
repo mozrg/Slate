@@ -78,16 +78,40 @@ pub async fn download_single_file(
         if let Some(cb) = &on_bytes {
             cb(delta);
         }
-    }).await
+    })
+    .await
 }
 
 use std::sync::atomic::{AtomicBool, Ordering as TransferOrder};
 static MOD_BYTES: AtomicU64 = AtomicU64::new(0);
 static MOD_PAUSED: AtomicBool = AtomicBool::new(false);
 tokio::task_local! {pub static MOD_QUEUE: bool;}
+tokio::task_local! {static BATCH_PAUSED: Arc<AtomicBool>;}
+type Pauses = std::collections::HashMap<String, Arc<AtomicBool>>;
+static PAUSES: std::sync::LazyLock<std::sync::Mutex<Pauses>> =
+    std::sync::LazyLock::new(Default::default);
 #[tauri::command]
-pub fn mod_transfer(paused:Option<bool>)->u64 {
-    if let Some(value)=paused { MOD_PAUSED.store(value,TransferOrder::Relaxed); }
+pub fn pause_batch(task_id: String, paused: bool) -> bool {
+    if let Some(flag) = PAUSES.lock().unwrap().get(&task_id) {
+        flag.store(paused, Ordering::Relaxed);
+        return true;
+    }
+    false
+}
+async fn wait_for_resume() {
+    while BATCH_PAUSED
+        .try_with(|v| v.load(Ordering::Relaxed))
+        .unwrap_or(false)
+        || (MOD_QUEUE.try_with(|v| *v).unwrap_or_default() && MOD_PAUSED.load(Ordering::Relaxed))
+    {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+}
+#[tauri::command]
+pub fn mod_transfer(paused: Option<bool>) -> u64 {
+    if let Some(value) = paused {
+        MOD_PAUSED.store(value, TransferOrder::Relaxed);
+    }
     MOD_BYTES.load(TransferOrder::Relaxed)
 }
 
@@ -106,13 +130,12 @@ pub async fn download_with_progress(
 
     let mut last_err = None;
     for attempt in 0..3 {
+        wait_for_resume().await;
         let res = client.get(url).send().await;
         match res {
             Ok(resp) if resp.status().is_success() => {
-                let tmp_path = dest.with_extension(format!(
-                    "part.{}",
-                    uuid::Uuid::new_v4().simple()
-                ));
+                let tmp_path =
+                    dest.with_extension(format!("part.{}", uuid::Uuid::new_v4().simple()));
                 let mut file = fs::File::create(&tmp_path).await?;
                 let mut stream = resp.bytes_stream();
                 let mut hasher = Sha1::new();
@@ -122,11 +145,9 @@ pub async fn download_with_progress(
                 while let Some(chunk_res) = stream.next().await {
                     match chunk_res {
                         Ok(chunk) => {
-                            if MOD_QUEUE.try_with(|v|*v).unwrap_or_default() {
-                                while MOD_PAUSED.load(TransferOrder::Relaxed) {
-                                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                                }
-                                MOD_BYTES.fetch_add(chunk.len() as u64,TransferOrder::Relaxed);
+                            wait_for_resume().await;
+                            if MOD_QUEUE.try_with(|v| *v).unwrap_or_default() {
+                                MOD_BYTES.fetch_add(chunk.len() as u64, TransferOrder::Relaxed);
                             }
                             if expected_sha1.is_some() {
                                 hasher.update(&chunk);
@@ -228,6 +249,11 @@ pub async fn download_batch(
         return Ok(());
     }
 
+    let pause = Arc::new(AtomicBool::new(false));
+    PAUSES
+        .lock()
+        .unwrap()
+        .insert(task_id.to_owned(), pause.clone());
     let total_files = pending.len();
     let total_bytes: u64 = pending.iter().map(|i| i.size).sum();
     let completed = Arc::new(AtomicUsize::new(0));
@@ -298,7 +324,8 @@ pub async fn download_batch(
         let downloaded_bytes = downloaded_bytes.clone();
         let active_threads = active_threads.clone();
 
-        handles.push(tokio::spawn(async move {
+        let flag = pause.clone();
+        handles.push(tokio::spawn(BATCH_PAUSED.scope(flag, async move {
             let _permit = sem.acquire_owned().await?;
             active_threads.fetch_add(1, Ordering::Relaxed);
             let bytes_counter = downloaded_bytes.clone();
@@ -318,7 +345,7 @@ pub async fn download_batch(
                 completed.fetch_add(1, Ordering::Relaxed);
             }
             result
-        }));
+        })));
     }
 
     let mut first_error = None;
@@ -338,6 +365,7 @@ pub async fn download_batch(
         }
     }
 
+    PAUSES.lock().unwrap().remove(task_id);
     stop_flag.store(1, Ordering::Relaxed);
     let _ = reporter.await;
 
@@ -365,4 +393,26 @@ pub async fn download_batch(
     }
 
     Ok(())
+}
+
+#[tokio::test]
+async fn pause_is_scoped_to_one_batch() {
+    let flag = Arc::new(AtomicBool::new(false));
+    PAUSES.lock().unwrap().insert("test".into(), flag.clone());
+    assert!(pause_batch("test".into(), true));
+    assert!(!pause_batch("missing".into(), true));
+    BATCH_PAUSED
+        .scope(flag, async {
+            assert!(
+                tokio::time::timeout(Duration::from_millis(20), wait_for_resume())
+                    .await
+                    .is_err()
+            );
+            assert!(pause_batch("test".into(), false));
+            tokio::time::timeout(Duration::from_secs(1), wait_for_resume())
+                .await
+                .unwrap();
+        })
+        .await;
+    PAUSES.lock().unwrap().remove("test");
 }

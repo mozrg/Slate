@@ -1,3 +1,4 @@
+mod watch;
 mod friends;
 mod presence;
 mod exchange;
@@ -106,6 +107,10 @@ pub fn run() {
             friends::social,
             mods::extra::fix_dependencies,
             downloader::mod_transfer,
+            downloader::pause_batch,
+            commands::change_mods,
+            watch::observe_mods,
+            multiplayer::room_preview,
             servers::server_status,
             commands::stop_instance,
             commands::search_mods,

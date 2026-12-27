@@ -44,6 +44,7 @@ struct ModrinthHit {
 
 #[derive(Clone, Deserialize)]
 struct ModrinthVersion {
+    changelog: Option<String>,
     id: String,
     project_id: String,
     name: String,
@@ -741,22 +742,31 @@ pub fn list_installed_content(
     instance_id: &str,
     content_kind: ContentKind,
 ) -> Result<Vec<InstalledMod>> {
-    let dir = storage
-        .instance_dir(instance_id)
-        .join(content_kind.folder_name());
+    installed_files(storage,instance_id,content_kind,None)
+}
+
+pub(crate) fn installed_files(storage:&Storage,instance_id:&str,content_kind:ContentKind,changes:Option<&[String]>)->Result<Vec<InstalledMod>>{
+    let dir=storage.instance_dir(instance_id).join(content_kind.folder_name());
     if !dir.exists() {
         return Ok(Vec::new());
     }
 
     let meta_store = storage.load_mods_meta(instance_id);
     let mut items = Vec::new();
-
-    for entry in std::fs::read_dir(&dir)?.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let file_name = entry.file_name().to_string_lossy().to_string();
+    let cache_path=storage.instance_dir(instance_id).join(".slate-jar-index.json");
+    type Index = HashMap<String,(u64,u128,String,String)>;
+    let cached:Index=if content_kind==ContentKind::Mod {
+        std::fs::read(&cache_path).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }else{Index::new()};
+    let mut index=if changes.is_some(){cached.clone()}else{Index::new()};
+    let names=if let Some(files)=changes{files.to_vec()}else{
+        std::fs::read_dir(&dir)?.flatten().map(|e|e.file_name().to_string_lossy().to_string()).collect()
+    };
+    for file_name in names {
+        if !crate::workshop::valid(&file_name){continue}
+        let path=dir.join(&file_name);
+        let Ok(metadata)=path.symlink_metadata() else{continue};
+        if !metadata.is_file(){continue}
         let lower = file_name.to_lowercase();
         let (enabled, base_name) = if lower.ends_with(".disabled") {
             (false, file_name.trim_end_matches(".disabled").to_string())
@@ -775,7 +785,7 @@ pub fn list_installed_content(
             continue;
         }
 
-        let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        let size_bytes = metadata.len();
         if let Some(meta) = meta_store
             .items
             .get(&base_name)
@@ -795,8 +805,13 @@ pub fn list_installed_content(
             });
         } else {
             let (jar_name, jar_ver) = if content_kind == ContentKind::Mod {
-                inspect_jar_metadata(&path)
-                    .unwrap_or_else(|| (base_name.trim_end_matches(".jar").to_string(), "local".into()))
+                let stamp=metadata.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+                let pair=cached.get(&base_name).filter(|(size,time,_,_)|*size==size_bytes && *time==stamp)
+                    .map(|(_,_,name,ver)|(name.clone(),ver.clone()))
+                    .or_else(||inspect_jar_metadata(&path))
+                    .unwrap_or_else(|| (base_name.trim_end_matches(".jar").to_string(), "local".into()));
+                index.insert(base_name.clone(),(size_bytes,stamp,pair.0.clone(),pair.1.clone()));
+                pair
             } else {
                 (
                     base_name.trim_end_matches(".zip").to_string(),
@@ -818,7 +833,8 @@ pub fn list_installed_content(
         }
     }
 
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    if index!=cached { let _=crate::storage::atomic_write(&cache_path,&serde_json::to_vec(&index)?); }
+    items.sort_by_cached_key(|a| a.name.to_lowercase());
     Ok(items)
 }
 
@@ -954,6 +970,26 @@ pub fn delete_installed_content(
     store.items.remove(file_name);
     store.items.remove(base);
     storage.save_mods_meta(instance_id, &store)?;
+    Ok(())
+}
+
+#[test]
+fn incremental_index_handles_renames_and_deletions() -> Result<()> {
+    let temp=tempfile::tempdir()?;
+    let storage=Storage{base_dir:temp.path().into()};
+    let dir=storage.instance_dir("dev").join("mods");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("a.jar"),b"a")?;
+    std::fs::write(dir.join("b.jar"),b"b")?;
+    let all=list_installed_content(&storage,"dev",ContentKind::Mod)?;
+    assert_eq!(all.len(),2);
+    let disabled=toggle_installed_content(&storage,"dev",ContentKind::Mod,"a.jar")?;
+    let delta=installed_files(&storage,"dev",ContentKind::Mod,Some(&["a.jar".into(),disabled.clone()]))?;
+    assert_eq!(delta.len(),1);
+    assert!(!delta[0].enabled);
+    std::fs::remove_file(dir.join(&disabled))?;
+    assert!(installed_files(&storage,"dev",ContentKind::Mod,Some(&[disabled]))?.is_empty());
+    assert_eq!(list_installed_content(&storage,"dev",ContentKind::Mod)?.len(),1);
     Ok(())
 }
 

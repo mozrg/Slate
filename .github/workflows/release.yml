@@ -20,7 +20,7 @@ jobs:
       CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
-      CARGO_INCREMENTAL: "1"
+      CARGO_INCREMENTAL: ${{ matrix.workspace == 'src-tauri' && '1' || '0' }}
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
     strategy:
       matrix:
@@ -70,6 +70,7 @@ jobs:
 
       # Saved on every release, so the next one recompiles only what changed.
       - name: Restore incremental build cache
+        if: matrix.workspace == 'src-tauri'
         uses: actions/cache@v4
         with:
           key: slate-incr-v1-${{ matrix.binary }}-${{ steps.deps.outputs.hash }}-${{ github.sha }}
@@ -82,17 +83,20 @@ jobs:
           "Cargo cache hit = ${{ steps.cargo-cache.outputs.cache-hit == 'true' }}" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Restore frontend dependencies
+        id: frontend-cache
         if: matrix.workspace == 'src-tauri'
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: slate-bun-windows-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          key: slate-bun-windows-v2-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
 
       - name: Build Slate launcher
         if: matrix.workspace == 'src-tauri'
         run: |
-          bun install --frozen-lockfile
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ('${{ steps.frontend-cache.outputs.cache-hit }}' -ne 'true') {
+            bun install --frozen-lockfile
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           # Types are already checked by release.mjs before the release commit.
           bun run vite build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -107,7 +111,7 @@ jobs:
       - name: Build installer
         if: matrix.workspace == 'src-installer'
         working-directory: src-installer
-        run: cargo build --release --locked
+        run: cargo build --release --locked --config 'profile.release.package.slate-setup.opt-level=0'
 
       - uses: actions/upload-artifact@v4
         with:

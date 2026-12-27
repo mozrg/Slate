@@ -1,3 +1,6 @@
+import {SidebarGrip} from "./components/Appearance"
+import {BatchControl} from "./components/Downloads"
+import {Overlays} from "./components/WorkspaceUI"
 import { invoke } from "@tauri-apps/api/core";
 import {CircleCheck, CircleAlert, X} from "lucide-react";
 import {listen as listenInvites} from "@tauri-apps/api/event";
@@ -67,7 +70,12 @@ export const App: React.FC = () => {
   const [appVersion, setAppVersion] = useState("0.3.0");
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
-  const [instances, setInstances] = useState<Instance[]>([]);
+  const [rawInstances, setInstances] = useState<Instance[]>([]);
+  const [order,reorder]=useState<string[]>(()=>JSON.parse(localStorage.getItem("instanceOrder")||"[]"))
+  const instances=useMemo(()=>{
+    const rank=new Map(order.map((id,i)=>[id,i]))
+    return [...rawInstances].sort((a,b)=>(rank.get(a.id)??order.length)-(rank.get(b.id)??order.length))
+  },[rawInstances,order])
   const [accounts, setAccounts] = useState<PublicAccount[]>([]);
   const [javaRuntimes, setJavaRuntimes] = useState<JavaRuntime[]>([]);
 
@@ -95,9 +103,17 @@ export const App: React.FC = () => {
 
   const [activeInstanceId, setActiveInstanceId] = useState<string | null>(null);
   const [preparingId, setPreparingId] = useState<string | null>(null);
+  const [batches,setBatches]=useState<string[]>([])
   const [activeDownload, setActiveDownload] =
     useState<DownloadProgressEvent | null>(null);
-  const [logs, setLogs] = useState<GameLogEvent[]>([]);
+  const history=useRef<GameLogEvent[]>([])
+  const consoleActive=useRef(false)
+  consoleActive.current=activePage==="console"
+  const [,renderLogs]=useState(0)
+  const setLogs=useCallback((update:React.SetStateAction<GameLogEvent[]>)=>{
+    history.current=typeof update==="function"?update(history.current):update
+    if(consoleActive.current)renderLogs(v=>v+1)
+  },[])
   const [lastStatus, setLastStatus] = useState<GameStatusEvent | null>(null);
   const [unreadErrors, setUnreadErrors] = useState(0);
 
@@ -365,21 +381,22 @@ export const App: React.FC = () => {
     api
       .onDownloadProgress((ev) => {
         if(ev.done && ev.totalFiles>0 && !ev.taskId.startsWith("launch-") && ev.taskId!=="slate-update")notify("Загрузка завершена · "+ev.stage);
+        if(/^(client|libs|assets|modpack|mrpack)-/.test(ev.taskId))setBatches(ids=>ev.done?ids.filter(id=>id!==ev.taskId):ids.includes(ev.taskId)?ids:[...ids,ev.taskId])
         if (ev.taskId !== "slate-update") setActiveDownload(ev.done ? null : ev);
       })
       .then((u) => {
         unsubDownload = u;
       });
 
+    let pendingLogs:GameLogEvent[]=[]
+    const flush=()=>{if(!pendingLogs.length)return;const batch=pendingLogs;pendingLogs=[]
+      setLogs(prev=>prev.concat(batch).slice(-1200))
+      const errors=batch.filter(l=>l.level==="ERROR").length;if(errors)setUnreadErrors(n=>n+errors)
+    }
+    const logTimer=setInterval(flush,180)
     api
       .onGameLog((ev) => {
-        setLogs((prev) => {
-          const next = prev.length > 2000 ? prev.slice(-1600) : prev;
-          return [...next, ev];
-        });
-        if (ev.level === "ERROR") {
-          setUnreadErrors((n) => n + 1);
-        }
+        pendingLogs.push(ev);if(pendingLogs.length>=512)flush()
       })
       .then((u) => {
         unsubLog = u;
@@ -387,7 +404,7 @@ export const App: React.FC = () => {
 
     api
       .onGameStatus((ev) => {
-        setLastStatus(ev);
+        flush();setLastStatus(ev);
         if (ev.status === "running") {
           setPreparingId(null);
           setInstances((prev) =>
@@ -427,7 +444,7 @@ export const App: React.FC = () => {
       });
 
     return () => {
-      unsubDownload?.();
+      clearInterval(logTimer);unsubDownload?.();
       unsubLog?.();
       unsubStatus?.();
       unsubLan?.();
@@ -615,7 +632,7 @@ export const App: React.FC = () => {
         restore={()=>{setMini(false);void compact(false).catch(e=>notify(String(e),"error"))}}
         start={handleLaunch} stop={handleStop} preparing={preparingId}/>}
       <div className="flex-1 flex min-h-0 overflow-hidden" style={{display:mini?"none":undefined}}>
-        <Sidebar
+        <Sidebar edit={setEditingInstance} duplicate={handleDuplicate} remove={handleDelete}
           t={t}
           appVersion={appVersion}
           activePage={activePage}
@@ -633,11 +650,12 @@ export const App: React.FC = () => {
           unreadErrors={unreadErrors}
         />
 
+        <SidebarGrip/>
         <main className="flex-1 min-w-0 bg-[#141415] overflow-hidden relative">
-          <Wallpaper/>
+          {!runningInstance&&<Wallpaper/>}<Overlays/>
           {activePage === "instances" && (
             <InstancesView
-              key="instances"
+              key="instances" onReorder={reorder}
               t={t}
               lang={lang}
               instances={instances}
@@ -709,9 +727,9 @@ export const App: React.FC = () => {
 
           {activePage === "console" && (
             <ConsoleView
-              key="console"
+              key="console" instances={instances} refresh={refreshInstances}
               t={t}
-              logs={logs}
+              logs={history.current}
               lastStatus={lastStatus}
               runningInstance={runningInstance}
               onClear={() => setLogs([])}
@@ -747,10 +765,11 @@ export const App: React.FC = () => {
           sessionStorage.setItem("slate.invitation",JSON.stringify(invite));
           setActivePage("coop");window.dispatchEvent(new Event("slate-invitation"));setInvite(undefined);
           if(mini){setMini(false);void compact(false)}
-        }}>Открыть</button>
+        }}>Принять</button>
         <button onClick={()=>setInvite(undefined)}>Отклонить</button>
       </aside>}
       <div className="fixed bottom-5 right-6 z-40 flex flex-col gap-2 items-end pointer-events-none" aria-live="polite">
+        {batches.map(id=><BatchControl key={id} taskId={id}/>)}
         <Downloads/>
         {notices.slice(mini?-1:-3).map(notice=><div key={notice.id} role="status"
           className="pointer-events-auto flex items-center gap-3 max-w-[390px] px-4 py-3 bg-[#19191b] rounded-xl border border-white/10 shadow-xl animate-toast-in text-[13px]">

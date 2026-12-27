@@ -671,7 +671,7 @@ export const api = {
     return invoke("coop_get_status");
   },
 
-  async coopStartHost(targetPort: number, roomName: string, playerName: string, maxPlayers: number, approval: boolean, pack: string | null): Promise<CoopStatus> {
+  async coopStartHost(targetPort: number, roomName: string, playerName: string, maxPlayers: number, approval: boolean, pack: string | null,roomId?:string): Promise<CoopStatus> {
     if (!isTauri()) {
       previewState.coop = {
         mode: "host",
@@ -688,7 +688,7 @@ export const api = {
       };
       return { ...previewState.coop };
     }
-    return invoke("coop_start_host", { targetPort, roomName, playerName, maxPlayers, approval, pack });
+    return invoke("coop_start_host", { targetPort, roomName, playerName, maxPlayers, approval, pack,roomId });
   },
 
   async coopJoinRoom(inviteCode: string, playerName: string): Promise<CoopStatus> {

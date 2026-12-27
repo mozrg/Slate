@@ -59,7 +59,7 @@ export const SlateCheckbox: React.FC<SlateCheckboxProps> = ({
     <span
       className={`w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 t-fast group-active:scale-[0.92] ${
         checked
-          ? "bg-[#4cc38a] border-[#4cc38a]"
+          ? "bg-[var(--accent)] border-[var(--accent)]"
           : "bg-[#141415] border-[rgba(237,237,237,0.16)] group-hover:border-[rgba(237,237,237,0.3)]"
       }`}
     >
@@ -111,7 +111,7 @@ export const SlateSwitch: React.FC<SlateSwitchProps> = ({
     onClick={() => !disabled && onChange(!checked)}
     className={`relative w-9 h-5 rounded-full border p-0.5 shrink-0 t-fast active:scale-[0.96] cursor-pointer disabled:opacity-45 ${
       checked
-        ? "bg-[#4cc38a] border-[#4cc38a]"
+        ? "bg-[var(--accent)] border-[var(--accent)]"
         : "bg-[#232325] border-[rgba(237,237,237,0.12)] hover:border-[rgba(237,237,237,0.2)]"
     }`}
   >

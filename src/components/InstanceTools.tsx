@@ -1,3 +1,4 @@
+import {menu,pins} from "./WorkspaceUI"
 import { SlateSpinner } from "./SlateUI";
 import { Maintenance, Worlds } from "./Maintenance";
 import { useState, useEffect } from "react";
@@ -27,7 +28,7 @@ function ServerRow({address,remove,join,disabled}:{address:string,remove:()=>voi
     invoke<Status>("server_status",{server:address}).then(s=>{if(active)setStatus(s)}).catch(()=>{if(active)setStatus(null)});
     return ()=>{active=false};
   },[address,revision]);
-  return <div className="flex items-center gap-2 py-2 border-t border-white/5">
+  return <div onContextMenu={e=>menu(e,[["Подключиться",join,disabled],["Скопировать адрес",()=>navigator.clipboard.writeText(address)],["Обновить пинг",()=>retry(revision+1)],["Удалить сервер",remove]])} className="flex items-center gap-2 py-2 border-t border-white/5">
     <strong className="flex-1 truncate">{address}</strong>
     <span className="text-white/60 tabular-nums">{status===undefined?"Проверяем…":status===null?"Нет ответа": (status.online??"–")+" / "+(status.max??"–")+" · "+status.ms+" мс"}</span>
     <button className={btn} aria-label="Обновить пинг" disabled={status===undefined} onClick={()=>retry(revision+1)}><RefreshCw size={14}/></button>
@@ -74,7 +75,7 @@ export function InstanceTools({instance,disabled,launch,changed}:{instance:Insta
     try {
       if(action==="check"||action==="apply"){
         const apply=action==="apply";
-        const result=await invoke<Changes>("mod_updates",{instanceId,apply});
+        const result=await invoke<Changes>("mod_updates",{instanceId,apply,pinned:pins(instanceId)});
         if(apply){changed();setUpdates(undefined);setMessage("Обновлено модов: "+result.changes.length)}
         else setUpdates(result);
       }else if(action==="export"){

@@ -1,6 +1,6 @@
 [package]
 name = "slate-launcher"
-version = "0.3.18"
+version = "0.3.19"
 description = "Fast Minecraft launcher with offline and Microsoft accounts, skins, Modrinth/GitHub mods, smart pack import, and built-in P2P multiplayer"
 authors = ["Slate"]
 edition = "2021"
@@ -39,6 +39,9 @@ regex = "1"
 rfd = "0.15"
 socket2 = "0.6"
 iroh = "1.7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem","Win32_System_IO","Win32_System_Threading"] }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

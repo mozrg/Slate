@@ -6,14 +6,14 @@ export const primary = "px-4 py-2 rounded-lg text-[13px] font-medium bg-[#ededed
 export const field = "px-3 py-2 rounded-lg border border-white/10 bg-black/20 text-[13px] min-w-0 w-full";
 export const card = "rounded-[14px] bg-[#19191b] border border-white/10 p-5 space-y-3";
 
-interface State { state: "online" | "playing" | "hosting" | "offline"; detail?: string; code?: string }
+interface State { state: "online" | "playing" | "hosting" | "offline"; detail?: string; instance?:string; mc?:string; since?:number; code?: string }
 interface Props { hosting: boolean; canJoin: boolean; join: (code: string) => void }
 
 const social = <T,>(action: string, name?: string, code?: string) => invoke<T>("social", { action, name, code });
 const label = (s?: State) =>
   !s ? "Проверяем…"
   : s.state === "hosting" ? `Открыл комнату «${s.detail}»`
-  : s.state === "playing" ? `Играет: ${s.detail}`
+  : s.state === "playing" ? "Играет"
   : s.state === "online" ? "В лаунчере" : "Не в сети";
 
 export function Friends({ hosting, canJoin, join }: Props) {
@@ -50,7 +50,7 @@ export function Friends({ hosting, canJoin, join }: Props) {
         return <div key={n} className="flex items-center gap-3 flex-wrap">
           <span className={`size-2 rounded-full ${s && s.state !== "offline" ? "bg-[#4cc38a]" : "bg-white/20"}`} />
           <b>{n}</b>
-          <span className="mr-auto text-white/60">{label(s)}</span>
+          <span className="mr-auto text-white/60">{label(s)}{s?.instance&&" · "+s.instance+" · MC "+s.mc+(s.since?" · "+Math.max(0,Math.floor((Date.now()/1000-s.since)/60))+" мин":"")}</span>
           {s?.state === "hosting" && s.code && <button className={primary} disabled={!canJoin} onClick={() => join(s.code!)}>Присоединиться</button>}
           {hosting && s && s.state !== "offline" && <button className={btn} onClick={() => run(async () => { await social("invite", n); tell("Приглашение доставлено"); })}>Пригласить</button>}
           <button className={btn} onClick={() => run(async () => { await social("remove", n); await load(); })}>Удалить</button>

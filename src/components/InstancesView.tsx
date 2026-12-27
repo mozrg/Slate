@@ -1,3 +1,9 @@
+import {listen} from "@tauri-apps/api/event"
+import {isTauri} from "../api"
+import {menu,Skeleton,useSession,useScroll} from "./WorkspaceUI"
+import {ModList} from "./ModList"
+import {Cover} from "./Cover"
+import {GripVertical} from "lucide-react"
 import { Minimize2 } from "lucide-react";
 import {invoke} from "@tauri-apps/api/core";
 import { InstanceTools } from "./InstanceTools";
@@ -37,6 +43,7 @@ import {
 } from "../utils/format";
 
 interface InstancesViewProps {
+  onReorder:(ids:string[])=>void;
   t: LocaleStrings;
   lang: string;
   instances: Instance[];
@@ -59,7 +66,7 @@ interface InstancesViewProps {
 }
 
 export const InstancesView: React.FC<InstancesViewProps> = ({
-  t,
+  t,onReorder,
   lang,
   instances,
   activeInstance,
@@ -92,7 +99,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     }catch(e){if(request===generation.current)setFileError(String(e))}
   }
   const [revision, refreshFiles] = useState(0);
-  const [contentKind, setContentKind] = useState<ContentKind>("mod");
+  const [contentKind, setContentKind] = useSession<ContentKind>("contentKind","mod");
   const cache=useRef(new Map<string, {items: InstalledMod[], count:number, at:number}>());
   const cacheKey=activeInstance?.id+":"+contentKind;
   const [,redraw]=useState(0);
@@ -103,6 +110,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   const [fileError, setFileError] = useState("");
   const generation = useRef(0);
 
+  const page=useScroll("instances:"+activeInstance?.id,!loadingContent)
+  const ordered=instances
+  function move(id:string,target:string){
+    const ids=ordered.map(i=>i.id),at=ids.indexOf(target)
+    if(at<0||id===target)return
+    ids.splice(ids.indexOf(id),1);ids.splice(at,0,id);onReorder(ids);localStorage.setItem("instanceOrder",JSON.stringify(ids))
+  }
   React.useLayoutEffect(() => {
     const current=++generation.current;
     setPreview(null);setBusyFiles(new Map());setFileError("");
@@ -113,12 +127,36 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     api.listInstalledContent(activeInstance.id,contentKind)
       .then(items=>{
         if(current!==generation.current)return;
+        const prior=new Map(saved?.items.map(m=>[m.fileName,m]))
+        items=items.sort((a,b)=>a.name.localeCompare(b.name)).map(m=>{const old=prior.get(m.fileName);return old&&JSON.stringify(m)===JSON.stringify(old)?old:m})
         cache.current.set(cacheKey,{items,count:activeInstance.modCount,at:Date.now()});
         redraw(v=>v+1);
       }).catch(e=>{if(current===generation.current)setFileError(String(e))})
       .finally(()=>{if(current===generation.current)setLoadingContent(false)});
     return ()=>{generation.current++};
   },[cacheKey,activeInstance?.modCount,revision]);
+  React.useEffect(()=>{
+    if(!isTauri()||!activeInstance||contentKind!=="mod")return
+    const id=activeInstance.id
+    let disposed=false
+    const off=listen<{id:string,names:string[]|null,items:InstalledMod[]}>("mod-delta",({payload})=>{
+      const saved=cache.current.get(cacheKey)
+      if(disposed||payload.id!==id||!saved)return
+      const prior=new Map(saved.items.map(m=>[m.fileName,m]))
+      const names=new Set(payload.names)
+      const all=payload.names?saved.items.filter(m=>!names.has(m.fileName)):[]
+      for(const row of payload.items){
+        const old=prior.get(row.fileName)
+        all.push(old&&JSON.stringify(old)===JSON.stringify(row)?old:row)
+      }
+      const next=all.sort((a,b)=>a.name.localeCompare(b.name))
+      if(next.length===saved.items.length&&next.every((m,i)=>saved.items[i]===m))return
+      saved.items=next;saved.at=Date.now();saved.count=next.length;redraw(v=>v+1)
+    })
+    const errors=listen<string>("mod-watch-error",e=>{if(!disposed)setFileError(e.payload)})
+    off.then(()=>{if(!disposed)return invoke("observe_mods",{instanceId:id})}).catch(e=>setFileError(String(e)))
+    return ()=>{disposed=true;const saved=cache.current.get(cacheKey);if(saved)saved.at=0;void off.then(f=>f());void errors.then(f=>f());void invoke("observe_mods",{instanceId:null})}
+  },[cacheKey])
   function setContentItems(change:(prev:InstalledMod[])=>InstalledMod[]){
     const saved=cache.current.get(cacheKey);
     if(saved){saved.items=change(saved.items);redraw(v=>v+1)}
@@ -201,7 +239,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       : 0;
 
   return (
-    <div className="h-full overflow-y-auto px-8 py-6 animate-page-enter">
+    <div ref={page} className="h-full overflow-y-auto px-8 py-6 animate-page-enter">
       <div className="max-w-[1360px] mx-auto flex flex-col gap-6">
         {/* Page header */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -281,7 +319,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             <section
               className="rounded-[16px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] overflow-hidden animate-slate-enter"
             >
-              <div className="p-6 flex items-center justify-between gap-6">
+              <div className="p-6 flex max-lg:flex-col max-lg:items-stretch items-center justify-between gap-6">
                 <div className="flex-1 min-w-0 flex flex-col gap-5">
                   {/* Meta status line */}
                   <div className="flex items-center gap-2.5 text-[12px] font-mono-num">
@@ -350,7 +388,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                         {t.instances.modsCount}
                       </span>
                       <span className="text-[18px] leading-6 font-medium font-mono-num text-[#ededed]">
-                        {activeInstance.modCount}
+                        {cache.current.get(activeInstance.id+":mod")?.items.length??activeInstance.modCount}
                       </span>
                     </div>
                     <div className="flex flex-col gap-1">
@@ -453,12 +491,12 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 </div>
 
                 {/* Right Material Moment */}
-                <div className="hidden lg:flex flex-col items-end justify-between self-stretch shrink-0">
-                  <InstanceDiorama
+                <div className="flex flex-col max-lg:flex-row items-end justify-between self-stretch shrink-0 gap-2">
+                  <Cover key={activeInstance.id} id={activeInstance.id}><InstanceDiorama
                     loader={activeInstance.loader}
                     isRunning={activeInstance.isRunning}
                     accentColor={activeInstance.accentColor}
-                  />
+                  /></Cover>
                   {activeAccount && (
                     <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] bg-[#141415] border border-[rgba(237,237,237,0.08)]">
                       <PlayerHead
@@ -536,14 +574,15 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  {instances.map((inst, idx) => {
+                  {ordered.map((inst, idx) => {
                     const selected = inst.id === activeInstance.id;
                     const dotColor = inst.isRunning
                       ? "#4cc38a"
                       : inst.accentColor || loaderDotColor(inst.loader);
                     return (
                       <div
-                        key={inst.id}
+                        key={inst.id} data-instance={inst.id}
+                        onContextMenu={e=>menu(e,[["Изменить",()=>onOpenEdit(inst)],["Дублировать",()=>onDuplicate(inst)],["Открыть моды",()=>api.openFolder("mods:"+inst.id)],[t.common.delete,()=>onDelete(inst),inst.isRunning]])}
                         style={{ "--stagger-i": idx } as React.CSSProperties}
                         onClick={() => onSelectInstance(inst.id)}
                         role="button"
@@ -561,6 +600,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
+                          <button aria-label="Переместить сборку" className="cursor-grab touch-none text-white/40 hover:text-white" onClick={e=>e.stopPropagation()} onPointerDown={e=>{e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){const target=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>("[data-instance]")?.dataset.instance;if(target)move(inst.id,target)}}}><GripVertical size={15}/></button>
                           {inst.iconDataUrl ? (
                             <img
                               src={inst.iconDataUrl}
@@ -588,7 +628,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="font-mono-num text-[12px] text-[#85858b] group-hover:hidden">
-                            {inst.modCount}
+                            {cache.current.get(inst.id+":mod")?.items.length??inst.modCount}
                           </span>
                           <div
                             className="hidden group-hover:flex items-center gap-1"
@@ -661,10 +701,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 {/* Content list */}
                 {fileError && <p role="alert" className="text-sm text-red-400">{fileError}</p>}
                 {loadingContent ? (
-                  <div className="py-10 flex items-center justify-center gap-2 text-[13px] text-[#85858b]">
-                    <SlateSpinner size={15} />
-                    <span>{t.common.loading}</span>
-                  </div>
+                  <Skeleton/>
+                ) : contentKind==="mod" && (contentItems.length || cache.current.get(cacheKey)?.count) ? (
+                  <ModList key={cacheKey} id={activeInstance.id} items={contentItems} replace={items=>{setContentItems(()=>items)}}
+                    changed={(force)=>{const s=cache.current.get(cacheKey);if(s){s.at=force?0:Date.now();s.count=s.items.length}if(force)refreshFiles(v=>v+1);if(force||s?.count!==activeInstance.modCount)onModsChanged()}}/>
                 ) : contentItems.length === 0 ? (
                   <div className="py-9 flex flex-col items-center gap-3 text-center">
                     <Package

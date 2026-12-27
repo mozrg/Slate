@@ -50,6 +50,13 @@ async function drain() {
     running = false;
   }
 }
+export function BatchControl({taskId}:{taskId:string}){
+ const [paused,set]=useState(false)
+ if(!/^(client|libs|assets|modpack|mrpack)-/.test(taskId))return null
+ return <button className="pointer-events-auto px-3 py-2 bg-[var(--bg-raised)] text-[13px] rounded-lg" onClick={async()=>{
+   if(await invoke<boolean>("pause_batch",{taskId,paused:!paused}))set(!paused)
+ }}>{paused?"Продолжить":"Пауза"} · {({client:"Minecraft",libs:"Библиотеки",assets:"Ресурсы",modpack:"Сборка",mrpack:"Импорт"} as Record<string,string>)[taskId.split("-")[0]]}</button>
+}
 export function Downloads() {
   const queue = useJobs();
   const [speed, set] = useState(0);
@@ -89,7 +96,7 @@ export function Downloads() {
           <ol className="max-h-40 overflow-auto">
             {queue.slice(1).map((j) => (
               <li key={j.id} className="truncate py-1 text-white/70">
-                {j.title}
+                {j.title} <button aria-label="Убрать из очереди" onClick={()=>{if(jobs[0]!==j){jobs=jobs.filter(item=>item!==j);publish()}}}>×</button>
               </li>
             ))}
           </ol>

@@ -362,6 +362,9 @@ pub async fn mod_updates(
     state: tauri::State<'_, AppState>,
     instance_id: String,
     apply: bool,
+    selected: Option<Vec<String>>,
+    pinned: Option<Vec<String>>,
+    rollback: Option<String>,
 ) -> Result<Value, String> {
     let id = &instance_id;
     let _guard = if apply {
@@ -370,12 +373,37 @@ pub async fn mod_updates(
         crate::workshop::lock(id)?
     };
     async {
-        let (known, newer, unknown) = inventory(&state.client, &state.storage, id, true).await?;
+        let (known, mut newer, unknown) = inventory(&state.client, &state.storage, id, rollback.is_none()).await?;
+        let instance=state.storage.load_instance(id)?;
+        let history=state.storage.instance_dir(id).join(".slate-versions.json");
+        let mut previous:HashMap<String,(String,String)>=fs::read(&history).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let base=|pid:&String| known[pid].0.trim_end_matches(".disabled").to_owned();
+        let pinned=pinned.unwrap_or_default();
+        let allowed=|pid:&String| !pinned.contains(&base(pid)) && !pinned.contains(pid);
+        if let Some(file)=rollback {
+            let (pid,(_,current))=known.iter().find(|(_, (n,_))| *n==file).context("Мод не найден")?;
+            ensure!(allowed(pid),"Сначала снимите фиксацию версии");
+            let (_,vid)=previous.get(pid).filter(|(now,_)|*now==current.id).context("Нет предыдущей версии")?;
+            ensure!(vid.bytes().all(|c|c.is_ascii_alphanumeric()));
+            let v=state.client.get(format!("https://api.modrinth.com/v2/version/{vid}")).send().await?.error_for_status()?.json::<ModrinthVersion>().await?;
+            ensure!(v.project_id==*pid && v.id==*vid);
+            newer=vec![v];
+        }
+        newer.retain(|v|allowed(&v.project_id) && selected.as_ref().is_none_or(|names|names.contains(&known[&v.project_id].0)));
+        let details=known.iter().map(|(pid,(file,v))|{
+            let next=newer.iter().find(|n|n.project_id==*pid);
+            json!({"file":file,"id":pid,"version":v.version_number,"next":next.map(|n|&n.version_number),
+                "notes":next.and_then(|n|n.changelog.as_deref()).map(|s|s.chars().take(5000).collect::<String>()),
+                "rollback":previous.get(pid).is_some_and(|(now,_)|*now==v.id),
+                "incompatible":!v.game_versions.contains(&instance.mc_version)||!v.loaders.iter().any(|l|l==instance.loader.as_str())||
+                known.values().any(|(n,b)|!n.ends_with(".disabled") && b.project_id!=*pid && (conflicts(v,b)||conflicts(b,v)))})
+        }).collect::<Vec<_>>();
         let changes: Vec<_> = newer
             .iter()
             .map(|v| format!("{} → {}", known[&v.project_id].0, v.version_number))
             .collect();
         if apply && !newer.is_empty() {
+            for n in &newer {previous.insert(n.project_id.clone(),(n.id.clone(),known[&n.project_id].1.id.clone()));}
             install(
                 &state.client,
                 &state.storage,
@@ -386,8 +414,9 @@ pub async fn mod_updates(
                 Default::default(),
             )
             .await?;
+            crate::storage::atomic_write(&history,&serde_json::to_vec(&previous)?)?;
         }
-        Ok::<_, anyhow::Error>(json!({"changes":changes,"unknown":unknown}))
+        Ok::<_, anyhow::Error>(json!({"changes":changes,"unknown":unknown,"details":details}))
     }
     .await
     .map_err(|e| format!("{e:#}"))

@@ -725,12 +725,29 @@ pub async fn install_modpack(
 }
 
 #[tauri::command]
-pub fn list_installed_content(
+pub async fn list_installed_content(
     state: State<'_, AppState>,
     instance_id: String,
     content_kind: ContentKind,
 ) -> Result<Vec<InstalledMod>, String> {
-    mods::list_installed_content(&state.storage, &instance_id, content_kind).map_err(map_err)
+    let storage=state.storage.clone();
+    tokio::task::spawn_blocking(move||mods::list_installed_content(&storage,&instance_id,content_kind))
+        .await.map_err(|e|e.to_string())?.map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn change_mods(state:State<'_,AppState>, instance_id:String, files:Vec<String>, remove:bool)->Result<Vec<String>,String>{
+    let guard=crate::maintenance::before_mod_change(&state,&instance_id).await?;
+    let storage=state.storage.clone();
+    tokio::task::spawn_blocking(move||{
+        let _guard=guard;
+        files.into_iter().filter_map(|file|{
+            if !file.trim_end_matches(".disabled").to_lowercase().ends_with(".jar"){return Some(file)}
+            let result=if remove {mods::delete_installed_content(&storage,&instance_id,ContentKind::Mod,&file)}
+                else {mods::toggle_installed_content(&storage,&instance_id,ContentKind::Mod,&file).map(drop)};
+            result.err().map(|e|format!("{file}: {e}"))
+        }).collect()
+    }).await.map_err(|e|e.to_string())
 }
 
 #[tauri::command]
@@ -855,10 +872,17 @@ pub async fn coop_start_host(
     max_players: usize,
     approval: bool,
     pack: Option<String>,
+    room_id: Option<String>,
 ) -> Result<CoopStatus, String> {
+    let key=if let Some(id)=room_id {
+        let room=uuid::Uuid::parse_str(&id).map_err(|e|e.to_string())?;
+        let dir=state.storage.base_dir.join("rooms").join(room.to_string());
+        std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+        Some(crate::friends::secret(&dir).map_err(map_err)?)
+    }else{None};
     state
         .coop
-        .start_host(app.into(), target_port, room_name, player_name, max_players, approval, pack)
+        .start_host(app.into(), target_port, room_name, player_name, max_players, approval, pack,key)
         .await
         .map_err(map_err)
 }

@@ -18,28 +18,50 @@ struct Pack {
     loader: ModLoader,
     version: Option<String>,
     mods: BTreeMap<String, String>,
+    #[serde(default)]
+    sides: BTreeMap<String, String>,
     memory: u32,
     #[serde(default)]
     resolution: Option<(u32, u32)>,
 }
+fn fabric_side(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
+    let data: Value =
+        serde_json::from_reader(zip.by_name("fabric.mod.json").ok()?.take(1024 * 1024)).ok()?;
+    match data["environment"].as_str()? {
+        "client" => Some("Клиентский".into()),
+        "server" => Some("Только сервер".into()),
+        _ => None,
+    }
+}
 fn scan(s: &Storage, id: &str) -> Result<Pack> {
     let i = s.load_instance(id)?;
     let mut mods = BTreeMap::new();
-    for f in fs::read_dir(s.instance_dir(id).join("mods"))? {
-        let f = f?;
-        let name = f.file_name().to_string_lossy().to_string();
-        if !f.file_type()?.is_file() || !name.to_lowercase().ends_with(".jar") {
-            continue;
+    let mut sides = BTreeMap::new();
+    let folder = s.instance_dir(id).join("mods");
+    if folder.is_dir() {
+        for f in fs::read_dir(folder)? {
+            let f = f?;
+            let name = f.file_name().to_string_lossy().to_string();
+            if !f.file_type()?.is_file() || !name.to_lowercase().ends_with(".jar") {
+                continue;
+            }
+            let mut sha = Sha1::new();
+            std::io::copy(&mut fs::File::open(f.path())?, &mut sha)?;
+            let hash = format!("{:x}", sha.finalize());
+            if let Some(side) = fabric_side(&f.path()) {
+                sides.insert(hash.clone(), side);
+            }
+            let prev = mods.insert(hash, name);
+            ensure!(
+                prev.is_none(),
+                "В сборке повторяются одинаковые файлы модов"
+            )
         }
-        let mut sha = Sha1::new();
-        std::io::copy(&mut fs::File::open(f.path())?, &mut sha)?;
-        let prev = mods.insert(format!("{:x}", sha.finalize()), name);
-        ensure!(
-            prev.is_none(),
-            "В сборке повторяются одинаковые файлы модов"
-        )
     }
     Ok(Pack {
+        sides,
         name: i.name,
         mc: i.mc_version,
         loader: i.loader,
@@ -89,7 +111,12 @@ fn compare(local: &Pack, other: &Pack) -> Value {
     }
     for (h, n) in &other.mods {
         if !local.mods.contains_key(h) {
-            differences.push(format!("Отсутствует: {n}"))
+            let side = other
+                .sides
+                .get(h)
+                .map(String::as_str)
+                .unwrap_or("Сторона неизвестна");
+            differences.push(format!("Отсутствует: {n} · {side}"))
         }
     }
     for (h, n) in &local.mods {
@@ -188,6 +215,7 @@ pub async fn exchange(
     instance_id: String,
     action: String,
     code: Option<String>,
+    required: Option<Vec<String>>,
 ) -> Result<Value, String> {
     let _guard = crate::workshop::lock(&instance_id)?;
     async {
@@ -197,7 +225,14 @@ pub async fn exchange(
             ));
         }
         let store = state.storage.clone();
-        let p = tokio::task::spawn_blocking(move || scan(&store, &instance_id)).await??;
+        let mut p = tokio::task::spawn_blocking(move || scan(&store, &instance_id)).await??;
+        if let Some(files) = required {
+            for (h, n) in &p.mods {
+                if files.contains(n) {
+                    p.sides.insert(h.clone(), "Обязательный для сервера".into());
+                }
+            }
+        }
         if action == "copy" {
             return Ok(json!(format!(
                 "SLATE-PACK-{}",

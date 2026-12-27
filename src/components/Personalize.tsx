@@ -45,7 +45,7 @@ async function media(id: string, value?: File | null): Promise<File | undefined>
     db.close();
   }
 }
-function useMedia(id: string) {
+export function useMedia(id: string) {
   const [asset, set] = useState<{ url: string; video: boolean }>();
   useEffect(() => {
     let active = true,
@@ -74,7 +74,7 @@ function useMedia(id: string) {
   }, [id]);
   return asset;
 }
-function Picker({ id, video = false }: { id: string; video?: boolean }) {
+export function Picker({ id, video = false }: { id: string; video?: boolean }) {
   const [error, set] = useState("");
   async function save(file: File | null) {
     try {
@@ -89,7 +89,7 @@ function Picker({ id, video = false }: { id: string; video?: boolean }) {
   return (
     <div className="flex items-center gap-2">
       <label className={btn}>
-        {"Фон · фото или видео"}
+        {video?"Фон · фото или видео":"Обложка"}
         <input
           type="file"
           className="hidden"

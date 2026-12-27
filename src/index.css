@@ -81,19 +81,19 @@
 /* ── Unified Slate Motion System (single ease-out curve, compositor properties only) ── */
 .t-fast {
   transition-property: color, background-color, border-color, opacity, transform;
-  transition-duration: 150ms;
+  transition-duration: calc(150ms * var(--motion-scale, 1));
   transition-timing-function: var(--ease-slate);
 }
 
 .t-smooth {
   transition-property: color, background-color, border-color, opacity, transform;
-  transition-duration: 240ms;
+  transition-duration: calc(240ms * var(--motion-scale, 1));
   transition-timing-function: var(--ease-slate);
 }
 
 .t-panel {
   transition-property: opacity, transform;
-  transition-duration: 280ms;
+  transition-duration: calc(280ms * var(--motion-scale, 1));
   transition-timing-function: var(--ease-slate);
 }
 
@@ -201,35 +201,35 @@
 }
 
 .animate-slate-enter {
-  animation: slate-page-enter 280ms var(--ease-slate) both;
+  animation: slate-page-enter calc(280ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-page-enter {
-  animation: slate-page-enter 260ms var(--ease-slate) both;
+  animation: slate-page-enter calc(260ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-backdrop-in {
-  animation: slate-backdrop-in 180ms var(--ease-slate) both;
+  animation: slate-backdrop-in calc(180ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-modal-in {
-  animation: slate-modal-in 240ms var(--ease-slate) both;
+  animation: slate-modal-in calc(240ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-drawer-right {
-  animation: slate-drawer-right 240ms var(--ease-slate) both;
+  animation: slate-drawer-right calc(240ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-popover-in {
-  animation: slate-popover-in 160ms var(--ease-slate) both;
+  animation: slate-popover-in calc(160ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-popover-up {
-  animation: slate-popover-up 160ms var(--ease-slate) both;
+  animation: slate-popover-up calc(160ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-toast-in {
-  animation: slate-toast-in 220ms var(--ease-slate) both;
+  animation: slate-toast-in calc(220ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-slate-spin {
@@ -240,7 +240,7 @@ main [role="switch"]:disabled { opacity: 1; cursor: progress; }
 .slate-tick {
   stroke-dasharray: 12;
   stroke-dashoffset: 12;
-  transition: stroke-dashoffset 160ms var(--ease-slate);
+  transition: stroke-dashoffset calc(160ms * var(--motion-scale, 1)) var(--ease-slate);
 }
 [role="checkbox"][aria-checked="true"] .slate-tick { stroke-dashoffset: 0; }
 
@@ -251,8 +251,8 @@ main [role="switch"]:disabled { opacity: 1; cursor: progress; }
   cursor: pointer;
   opacity: .78;
   box-shadow: inset 0 0 0 1px #ffffff18, 0 0 0 0 transparent;
-  transition: background-color 180ms, opacity 150ms, box-shadow 180ms var(--ease-slate),
-              transform 180ms var(--ease-slate);
+  transition: background-color calc(180ms * var(--motion-scale, 1)), opacity calc(150ms * var(--motion-scale, 1)), box-shadow calc(180ms * var(--motion-scale, 1)) var(--ease-slate),
+              transform calc(180ms * var(--motion-scale, 1)) var(--ease-slate);
 }
 .accent-swatch:is(:hover, :focus-visible, [aria-pressed="true"]) { opacity: 1; }
 .accent-swatch[aria-pressed="true"] {
@@ -264,16 +264,16 @@ main [role="switch"]:disabled { opacity: 1; cursor: progress; }
 }
 
 .animate-stagger {
-  animation: slate-page-enter 260ms var(--ease-slate) both;
+  animation: slate-page-enter calc(260ms * var(--motion-scale, 1)) var(--ease-slate) both;
   animation-delay: calc(min(var(--stagger-i, 0), 5) * 35ms);
 }
 
 .animate-slab-top {
-  animation: slate-splash-slab-top 420ms var(--ease-slate) both;
+  animation: slate-splash-slab-top calc(420ms * var(--motion-scale, 1)) var(--ease-slate) both;
 }
 
 .animate-slab-bottom {
-  animation: slate-splash-slab-bottom 420ms var(--ease-slate) 80ms both;
+  animation: slate-splash-slab-bottom calc(420ms * var(--motion-scale, 1)) var(--ease-slate) calc(80ms * var(--motion-scale, 1)) both;
 }
 
 /* Custom graphite scrollbars */
@@ -318,7 +318,7 @@ aside[class~="w-[252px]"] { width: var(--sidebar-width, 252px); }
 :where(button, a, summary, input, textarea, select, [role="button"], [role="option"], [role="slider"]),
 .t-fast {
   transition-property: background-color, border-color, color, opacity, transform, scale, box-shadow;
-  transition-duration: 160ms;
+  transition-duration: calc(160ms * var(--motion-scale, 1));
   transition-timing-function: var(--ease-slate);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -327,7 +327,7 @@ aside[class~="w-[252px]"] { width: var(--sidebar-width, 252px); }
   }
   .slate-mark path, .instance-icon, .instance-diorama g,
   :is(button, [role="button"]) svg:not(.animate-slate-spin) {
-    transition: transform 230ms var(--ease-slate);
+    transition: transform calc(230ms * var(--motion-scale, 1)) var(--ease-slate);
     transform-origin: center;
     transform-box: fill-box;
   }
@@ -339,7 +339,7 @@ aside[class~="w-[252px]"] { width: var(--sidebar-width, 252px); }
     transform: translateY(-1px);
   }
   main section, details[open] > ol, [role="alert"] {
-    animation: slate-reveal 220ms var(--ease-slate);
+    animation: slate-reveal calc(220ms * var(--motion-scale, 1)) var(--ease-slate);
   }
 }
 @keyframes slate-reveal {
@@ -374,14 +374,14 @@ html[data-wallpaper="on"] main section[class~="bg-[#19191b]"],html[data-wallpape
 .mini-control:hover { color:var(--text-primary);background:var(--bg-raised-hover) }
 main details > summary { list-style:none; display:flex; align-items:center; gap:8px; }
 main details > summary::-webkit-details-marker {display:none}
-main details > summary::before { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); transition:transform 180ms var(--ease-slate); }
+main details > summary::before { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); transition:transform calc(180ms * var(--motion-scale, 1)) var(--ease-slate); }
 main details[open] > summary::before {transform:rotate(45deg)}
-main details[open] > :not(summary) { animation:slate-reveal 200ms var(--ease-slate) }
+main details[open] > :not(summary) { animation:slate-reveal calc(200ms * var(--motion-scale, 1)) var(--ease-slate) }
 main :is(input,textarea):focus-visible {outline-color:var(--accent)}
 main :is(button,summary):not(:disabled){cursor:pointer}
 main button[class~="bg-white/5"] { background:var(--bg-raised);border:1px solid var(--border-hairline) }
 main button[class~="bg-white/5"]:hover {background:var(--bg-raised-hover)}
 main button[class~="bg-white/5"]:is([aria-expanded=true],[aria-pressed=true]) {background:color-mix(in srgb,var(--accent) 12%,var(--bg-raised));color:var(--accent)}
 @media(prefers-reduced-motion:no-preference){
- html:not([data-motion="off"]) main button:not(:disabled):hover > svg:not(.animate-slate-spin){scale:1.07;transition:scale 180ms var(--ease-slate)}
+ html:not([data-motion="off"]) main button:not(:disabled):hover > svg:not(.animate-slate-spin){scale:1.07;transition:scale calc(180ms * var(--motion-scale, 1)) var(--ease-slate)}
 }

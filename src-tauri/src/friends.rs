@@ -17,6 +17,7 @@ type Contacts = Arc<Mutex<HashMap<String, EndpointAddr>>>;
 pub struct Social {
     endpoint: Mutex<Option<Endpoint>>,
     contacts: Contacts,
+    share:Arc<Mutex<Option<(String,String,std::time::Instant)>>>,
 }
 fn decode(code: &str) -> Result<EndpointAddr> {
     ensure!(code.len() < 8192);
@@ -30,7 +31,7 @@ fn decode(code: &str) -> Result<EndpointAddr> {
 }
 type StatusFn = Arc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = Value> + Send>> + Send + Sync>;
 
-fn secret(dir: &Path) -> Result<iroh::SecretKey> {
+pub(crate) fn secret(dir: &Path) -> Result<iroh::SecretKey> {
     let path = dir.join("friend.key");
     if let Some(bytes) = std::fs::read(&path).ok().and_then(|b| <[u8; 32]>::try_from(b).ok()) {
         return Ok(iroh::SecretKey::from_bytes(&bytes));
@@ -71,11 +72,13 @@ impl Social {
         *guard = Some(ep.clone());
         let listener = ep.clone();
         let contacts = self.contacts.clone();
+        let share=self.share.clone();
         tokio::spawn(async move {
             while let Some(incoming) = listener.accept().await {
                 let contacts = contacts.clone();
                 let invite = invite.clone();
                 let status = status.clone();
+                let share=share.clone();
                 tokio::spawn(async move {
                     let _ = timeout(Duration::from_secs(12), async move {
                         let conn = incoming.await?;
@@ -91,6 +94,13 @@ impl Social {
                         };
                         let (mut tx, mut rx) = conn.accept_bi().await?;
                         let msg = rx.read_to_end(16384).await?;
+                        if let Some(token)=msg.strip_prefix(b"pack:"){
+                            let data=share.lock().await.as_ref().filter(|(k,_,at)|k.as_bytes()==token && at.elapsed()<Duration::from_secs(1800)).map(|(_,v,_)|v.clone());
+                            tx.write_all(&serde_json::to_vec(&data)?).await?;
+                            tx.finish()?;
+                            let _=tx.stopped().await;
+                            return Ok(())
+                        }
                         if msg != b"ping" {
                             let code = String::from_utf8(msg)?;
                             ensure!(
@@ -150,14 +160,15 @@ pub async fn social(
             Box::pin(async move {
                 let state = app.state::<AppState>();
                 let room = state.coop.status().await;
-                if room.mode == "host" {
-                    return json!({"state":"hosting","detail":room.room_name,"code":room.invite_code});
+                let playing=state.running.lock().await.keys().next().cloned();
+                let mut status=if room.mode=="host"{json!({"state":"hosting","detail":room.room_name,"code":room.invite_code})}else{json!({"state":"online"})};
+                if let Some(i)=playing.and_then(|id|state.storage.load_instance(&id).ok()){
+                    if room.mode!="host"{status["state"]=json!("playing")}
+                    status["instance"]=json!(i.name);
+                    status["mc"]=json!(i.mc_version);
+                    status["since"]=json!(i.last_played);
                 }
-                let playing = state.running.lock().await.keys().next().cloned();
-                match playing.and_then(|id| state.storage.load_instance(&id).ok()) {
-                    Some(instance) => json!({"state":"playing","detail":instance.name}),
-                    None => json!({"state":"online"}),
-                }
+                status
             })
         });
         let ep = service
@@ -165,6 +176,27 @@ pub async fn social(
                 let _ = app.emit("friend-invite", payload);
             }), status)
             .await?;
+        if action=="share" {
+            let data=code.context("Нет сборки")?;
+            ensure!(data.starts_with("SLATE-PACK-") && data.len()<300000,"Слишком большая сборка");
+            let token=uuid::Uuid::new_v4().simple().to_string()[..10].to_uppercase();
+            *service.share.lock().await=Some((token.clone(),data,std::time::Instant::now()));
+            return Ok(json!(token))
+        }
+        if action=="resolve" {
+            let token=code.unwrap_or_default().trim().to_uppercase();
+            ensure!(token.len()==10 && token.bytes().all(|b|b.is_ascii_hexdigit()),"Проверьте код");
+            let peers=service.contacts.lock().await.values().cloned().collect::<Vec<_>>();
+            use futures_util::StreamExt;
+            let mut replies=futures_util::stream::iter(peers.into_iter().map(|target|{
+                let ep=ep.clone();let msg=format!("pack:{token}");
+                async move {deliver(&ep,target,&msg).await}
+            })).buffer_unordered(5);
+            while let Some(answer)=replies.next().await {
+                if let Ok(v @ Value::String(_))=answer{return Ok(v)}
+            }
+            anyhow::bail!("Код истёк или друг не в сети")
+        }
         if action == "copy" {
             return Ok(json!(format!(
                 "SLATE-ID-{}",
@@ -209,7 +241,7 @@ async fn deliver(ep: &Endpoint, target: EndpointAddr, msg: &str) -> Result<Value
         let (mut tx, mut rx) = conn.open_bi().await?;
         tx.write_all(msg.as_bytes()).await?;
         tx.finish()?;
-        Ok::<_, anyhow::Error>(serde_json::from_slice::<Value>(&rx.read_to_end(8192).await?)?)
+        Ok::<_, anyhow::Error>(serde_json::from_slice::<Value>(&rx.read_to_end(310000).await?)?)
     })
     .await
     .context("Друг не в сети")?
@@ -238,6 +270,9 @@ async fn local_friend_presence_and_invitation() -> Result<()> {
     ))?;
     assert_eq!(deliver(&second, addr.clone(), "ping").await?["state"], "online");
     assert!(inbox.try_recv().is_err());
+    *receiver.share.lock().await=Some(("ABC1234567".into(),"SLATE-PACK-demo".into(),std::time::Instant::now()));
+    assert_eq!(deliver(&second,addr.clone(),"pack:ABC1234567").await?,"SLATE-PACK-demo");
+    assert!(deliver(&second,addr.clone(),"pack:0000000000").await?.is_null());
     deliver(&second, addr, "SLATE-test").await?;
     assert_eq!(
         inbox.try_recv()?,

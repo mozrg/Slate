@@ -1,3 +1,4 @@
+import {useSession,useScroll,Skeleton} from "./WorkspaceUI"
 import {enqueue, useJobs, Translation, Recommendations} from "./Downloads";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -54,11 +55,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   const jobs=useJobs();
   const currentTarget=React.useRef(activeInstance?.id);
   currentTarget.current=activeInstance?.id;
-  const [source, setSource] = useState<"modrinth" | "github" | "curseforge">("modrinth");
-  const [contentKind, setContentKind] = useState<ContentKind>("mod");
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("relevance");
-  const [matchInstance, setMatchInstance] = useState(true);
+  const [source, setSource] = useSession<"modrinth" | "github" | "curseforge">("browse.source","modrinth");
+  const [contentKind, setContentKind] = useSession<ContentKind>("browse.contentKind","mod");
+  const [query, setQuery] = useSession("browse.query","");
+  const [sort, setSort] = useSession("browse.sort","relevance");
+  const [matchInstance, setMatchInstance] = useSession("browse.matchInstance",true);
   const [items, setItems] = useState<ModSearchItem[]>([]);
   const [totalHits, setTotalHits] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -70,6 +71,35 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   const [versions, setVersions] = useState<ModVersionFile[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
 
+  const scroller=useScroll("browse.scroll",!!items.length)
+  const [basket,choose]=useState<ModSearchItem[]>([])
+  const [planning,plan]=useState(false)
+  const [deps,setDeps]=useState<Record<string,string>>({})
+  useEffect(()=>{choose([])},[activeInstance?.id,contentKind,source])
+  useEffect(()=>{
+    const ids=[...new Set(versions.slice(0,20).flatMap(v=>v.requiredDependencies))].filter(id=>/^[a-zA-Z0-9]+$/.test(id)).slice(0,60)
+    if(!ids.length||source!=="modrinth")return
+    const controller=new AbortController()
+    fetch("https://api.modrinth.com/v2/projects?ids="+encodeURIComponent(JSON.stringify(ids)),{signal:controller.signal})
+      .then(r=>r.json()).then((rows:{id:string,title:string}[])=>setDeps(Object.fromEntries(rows.map(r=>[r.id,r.title])))).catch(()=>{})
+    return ()=>controller.abort()
+  },[versions,source])
+  async function addBasket(){
+    if(!activeInstance)return
+    plan(true)
+    try{
+      const list=[]
+      for(const item of basket){
+        const [v]=await api.getModVersions({source:item.source,projectId:item.id,mcVersion:activeInstance.mcVersion,loader:activeInstance.loader})
+        if(!v)throw Error("Нет совместимой версии для "+item.title)
+        list.push({item,v})
+      }
+      if(currentTarget.current!==activeInstance.id)return
+      if(!confirm("Добавить в очередь?\n"+list.map(({item,v})=>item.title+" · "+formatBytes(v.fileSize)+(v.requiredDependencies.length?" · нужны "+v.requiredDependencies.join(", "):"")).join("\n")))return
+      for(const {item,v} of list)void handleInstall(item,v.id)
+      choose([])
+    }catch(e){setError(String(e))}finally{plan(false)}
+  }
   const instanceOptions = useMemo(
     () =>
       instances.map((i) => ({
@@ -239,7 +269,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
 
   return (
     <div className="h-full flex overflow-hidden animate-page-enter">
-      <div className="flex-1 overflow-y-auto px-8 py-6">
+      <div ref={scroller} className="flex-1 overflow-y-auto px-8 py-6">
         <div className="max-w-[1360px] mx-auto flex flex-col gap-5">
           {/* Header + Source Switcher */}
           <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -345,7 +375,11 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
             <span>{t.browse.dependenciesNotice}</span>
           </div>
 
-          {error ? (
+          {!!basket.length&&<div className="sticky top-0 z-10 rounded-xl bg-[var(--bg-raised)] p-3 flex justify-between text-[13px]">
+            <button disabled={planning} onClick={addBasket}>{planning?"Проверка…":"Добавить в очередь · "+basket.length}</button>
+            <button disabled={planning} onClick={()=>choose([])}>Очистить</button>
+          </div>}
+          {loading&&!items.length?<Skeleton/>:error ? (
             <div className="p-4 rounded-[10px] bg-[#e5484d]/10 border border-[#e5484d]/25 text-[13px] text-[#e5484d]">
               {error}
             </div>
@@ -376,6 +410,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                         : "bg-[#19191b] border-[rgba(237,237,237,0.08)] hover:border-[rgba(237,237,237,0.16)]"
                     }`}
                   >
+                    {contentKind==="mod"&&activeInstance&&!isInstalled&&!isInstalling&&<div onClick={e=>e.stopPropagation()}><SlateCheckbox label={<span className="sr-only">{item.title}</span>} disabled={planning} checked={basket.some(m=>m.id===item.id)} onChange={v=>choose(p=>v?[...p,item]:p.filter(m=>m.id!==item.id))}/></div>}
                     {item.iconUrl ? (
                       <img
                         src={item.iconUrl}
@@ -433,7 +468,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                             isInstalling ||
                             (item.contentKind !== "modpack" && !activeInstance)
                           }
-                          onClick={() => handleInstall(item)}
+                          onClick={() => item.contentKind==="mod"?setSelectedItem(item):handleInstall(item)}
                           className="h-9 w-[124px] justify-center rounded-[8px] bg-[#232325] hover:bg-[#ededed] hover:text-[#141415] disabled:opacity-40 border border-[rgba(237,237,237,0.1)] text-[13px] font-medium text-[#ededed] inline-flex items-center gap-1.5 t-fast active:scale-[0.97] cursor-pointer"
                         >
                           {isInstalling ? (
@@ -446,7 +481,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                               ? t.common.installing
                               : item.contentKind === "modpack"
                                 ? t.browse.installAsInstance
-                                : t.common.install}
+                                : item.contentKind==="mod"?"Версии":t.common.install}
                           </span>
                         </button>
                       )}
@@ -553,11 +588,12 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                         <div className="font-mono-num text-[11px] text-[#85858b] truncate">
                           {formatBytes(ver.fileSize)} ·{" "}
                           {formatShortDate(ver.publishedAt, lang)}
+                          {!!ver.requiredDependencies.length&&<p className="whitespace-normal break-words">Нужны: {ver.requiredDependencies.map(id=>deps[id]||id).join(", ")}</p>}
                         </div>
                       </div>
                       <button
                         type="button"
-                        disabled={installingId === ver.id}
+                        disabled={installingId === ver.id||jobs.some(j=>j.id===activeInstance?.id+":"+selectedItem.source+":"+selectedItem.id)}
                         onClick={() => handleInstall(selectedItem, ver.id)}
                         className="h-7 px-2.5 rounded-[6px] bg-[#232325] hover:bg-[#ededed] hover:text-[#141415] text-[12px] text-[#ededed] shrink-0 t-fast active:scale-[0.96] cursor-pointer"
                       >
