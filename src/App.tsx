@@ -1,3 +1,4 @@
+import { useNavHistory } from "./navHistory";
 import {SidebarGrip} from "./components/Appearance"
 import {BatchControl} from "./components/Downloads"
 import {Overlays} from "./components/WorkspaceUI"
@@ -66,11 +67,13 @@ const IDLE_COOP: CoopStatus = {
 
 export const App: React.FC = () => {
   const [updateShortcut, setUpdateShortcut] = useState(0);
-  const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("slate.sidebar.hidden") === "1");
-  const toggleSidebar = useCallback(() => setSidebarHidden((value) => !value), []);
-  useEffect(() => {
-    localStorage.setItem("slate.sidebar.hidden", sidebarHidden ? "1" : "0");
-  }, [sidebarHidden]);
+  const [sidebar, setSidebar] = useState<"full" | "icons" | "hidden">(() => {
+    const saved = localStorage.getItem("slate.sidebar.mode");
+    if (saved === "full" || saved === "icons" || saved === "hidden") return saved;
+    return localStorage.getItem("slate.sidebar.hidden") === "1" ? "hidden" : "full";
+  });
+  const toggleSidebar = useCallback(() => setSidebar(v => v === "full" ? "icons" : v === "icons" ? "hidden" : "full"), []);
+  useEffect(() => localStorage.setItem("slate.sidebar.mode", sidebar), [sidebar]);
   const [detailId,setDetailId]=useState<string|null>(null);
   const [activePage, setActivePage] = useState<NavPage>("instances");
   const [appVersion, setAppVersion] = useState("0.3.0");
@@ -616,6 +619,14 @@ export const App: React.FC = () => {
     }
   };
 
+  const showPlace = useCallback((place: { page: string; detail: string | null }) => {
+    setDetailId(place.detail);
+    setActivePage(place.page as NavPage);
+    if (place.page === "console") setUnreadErrors(0);
+  }, []);
+  const nav = useNavHistory({ page: activePage, detail: detailId }, showPlace,
+    mini || paletteOpen || createModalOpen || urlImportOpen || Boolean(editingInstance) || Boolean(pendingImportFiles));
+
   const handleNavigate = (page: NavPage, instanceId?:string) => {
     if(page==="instances")setDetailId(instanceId??null);
     setActivePage(page);
@@ -633,7 +644,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {!mini && <TitleBar sidebarHidden={sidebarHidden} onToggleSidebar={toggleSidebar}
+      {!mini && <TitleBar sidebar={sidebar} onToggleSidebar={toggleSidebar} nav={nav}
         t={t}
         activePage={activePage}
         runningInstance={runningInstance}
@@ -648,7 +659,7 @@ export const App: React.FC = () => {
         restore={()=>{setMini(false);void compact(false).catch(e=>notify(String(e),"error"))}}
         start={handleLaunch} stop={handleStop} preparing={preparingId}/>}
       <div className="flex-1 flex min-h-0 overflow-hidden" style={{display:mini?"none":undefined}}>
-        {!sidebarHidden&&<>
+        <div className="sidebar-shell" data-sidebar={sidebar} inert={sidebar === "hidden"}>
         <Sidebar edit={setEditingInstance} duplicate={handleDuplicate} remove={handleDelete}
           t={t}
           appVersion={appVersion}
@@ -666,9 +677,8 @@ export const App: React.FC = () => {
           coopPeers={coopStatus.connectedPeers}
           unreadErrors={unreadErrors}
         />
-
-        <SidebarGrip/>
-        </>}
+        </div>
+        {sidebar === "full" && <SidebarGrip/>}
         <main className="flex-1 min-w-0 bg-[#141415] overflow-hidden relative">
           {!runningInstance&&<Wallpaper/>}<Overlays/>
           {activePage === "instances" && (

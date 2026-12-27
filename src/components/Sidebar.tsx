@@ -136,16 +136,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside id="slate-sidebar" className="w-[252px] shrink-0 bg-[#0f0f10] border-r border-[rgba(237,237,237,0.08)] flex flex-col select-none">
+    <aside id="slate-sidebar" className="w-full min-h-0 bg-[#0f0f10] border-r border-[rgba(237,237,237,0.08)] flex flex-col select-none">
       {/* Brand header */}
       <div className="px-4 pt-4 pb-3 flex items-center justify-between">
         <div className="slate-brand flex items-center gap-2.5">
           <SlateMark size={20} />
-          <span className="text-[16px] leading-none font-medium text-[#ededed]">
+          <span className="side-text text-[16px] leading-none font-medium text-[#ededed]">
             Slate
           </span>
         </div>
-        <span className="font-mono-num text-[11px] text-[#85858b]">
+        <span className="side-text font-mono-num text-[11px] text-[#85858b]">
           {appVersion}
         </span>
       </div>
@@ -159,9 +159,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <span className="flex items-center gap-2">
             <Search size={15} strokeWidth={1.5} className="text-[#85858b]" />
-            <span>{t.nav.searchShortcut}</span>
+            <span className="side-text">{t.nav.searchShortcut}</span>
           </span>
-          <span className="flex items-center gap-1">
+          <span className="side-text flex items-center gap-1">
             <kbd className="font-mono-num text-[11px] leading-4 px-1.5 py-0.5 rounded-[4px] bg-[#232325] text-[#85858b] border border-[rgba(237,237,237,0.08)]">
               Ctrl
             </kbd>
@@ -174,7 +174,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Scrollable navigation + pinned instances */}
       <div className="flex-1 overflow-y-auto px-3 pb-4">
-        <div className="pt-5 pb-2 px-2 text-[12px] leading-4 text-[#85858b]">
+        <div className="side-text pt-5 pb-2 px-2 text-[12px] leading-4 text-[#85858b]">
           {t.nav.workspace}
         </div>
         <nav className="flex flex-col gap-1">
@@ -193,7 +193,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Pinned / Quick instances */}
         {instances.length > 0 && (
           <>
-            <div className="pt-6 pb-2 px-2 text-[12px] leading-4 text-[#85858b]">
+            <div className="side-text pt-6 pb-2 px-2 text-[12px] leading-4 text-[#85858b]">
               {t.nav.pinnedInstances}
             </div>
             <div className="flex flex-col gap-1">
@@ -203,7 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 return (
                   <button
                     key={inst.id} onContextMenu={e=>menu(e,[["Изменить",()=>edit(inst)],[t.common.duplicate,()=>duplicate(inst)],[t.common.delete,()=>remove(inst),inst.isRunning]])}
-                    type="button"
+                    type="button" title={inst.name}
                     onClick={() => {
                       onSelectInstance(inst.id);
                       onNavigate("instances",inst.id);
@@ -225,9 +225,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           }}
                         />
                       </span>
-                      <span className="truncate">{inst.name}</span>
+                      <span className="side-text truncate">{inst.name}</span>
                     </span>
-                    <span className="font-mono-num text-[11px] text-[#85858b] shrink-0">
+                    <span className="side-text font-mono-num text-[11px] text-[#85858b] shrink-0">
                       {inst.mcVersion}
                     </span>
                   </button>
@@ -241,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Bottom account switcher */}
       <div ref={accountPanel} className="relative p-3 border-t border-[rgba(237,237,237,0.08)]">
         {accountMenuOpen && (
-          <div className="absolute bottom-[68px] left-3 right-3 rounded-[12px] bg-[#19191b] border border-[rgba(237,237,237,0.12)] p-1.5 z-40 shadow-[0_12px_32px_rgba(0,0,0,0.5)] animate-popover-up">
+          <div className="account-menu absolute bottom-[68px] left-3 right-3 rounded-[12px] bg-[#19191b] border border-[rgba(237,237,237,0.12)] p-1.5 z-40 shadow-[0_12px_32px_rgba(0,0,0,0.5)] animate-popover-up">
             {accounts.map((acc) => {
               const isCurrent = acc.id === activeAccount?.id;
               return (
@@ -321,7 +321,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <User size={15} strokeWidth={1.5} className="text-[#85858b]" />
               </div>
             )}
-            <div className="min-w-0 text-left">
+            <div className="side-text min-w-0 text-left">
               <div className="text-[13px] leading-4 font-medium text-[#ededed] truncate">
                 {activeAccount
                   ? activeAccount.username
@@ -339,7 +339,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <ChevronDown
             size={15}
             strokeWidth={1.5}
-            className="text-[#85858b] shrink-0 t-fast"
+            className="side-text text-[#85858b] shrink-0 t-fast"
             style={{
               transform: accountMenuOpen ? "rotate(180deg)" : "rotate(0deg)",
             }}

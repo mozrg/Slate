@@ -1,6 +1,6 @@
 import { useSession, useScroll, Skeleton } from "./WorkspaceUI";
 import { enqueue, useJobs, Recommendations } from "./Downloads";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useRef, useEffect, useMemo, useState } from "react";
 import { Check, Download, Package, Search } from "lucide-react";
 import { api } from "../api";
 import type { ContentKind, Instance, ModSearchItem, ModSource, ModVersionFile } from "../types";
@@ -27,7 +27,8 @@ interface BrowseViewProps {
   onInstalledModpack: (inst: Instance) => void;
 }
 
-const cache = new Map<string, { time: number; items: ModSearchItem[]; totalHits: number }>();
+const PAGE = 24;
+const cache = new Map<string, { time: number; items: ModSearchItem[]; totalHits: number; next: number }>();
 export const BrowseView: React.FC<BrowseViewProps> = ({
   t,
   lang,
@@ -47,6 +48,13 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   const [matchInstance, setMatchInstance] = useSession("browse.matchInstance", true);
   const [items, setItems] = useState<ModSearchItem[]>([]);
   const [totalHits, setTotalHits] = useState(0);
+  // Where the next page starts, and which search the shown results belong to.
+  const [next, setNext] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
+  const searchKey = useRef("");
+  const fetching = useRef("");
+  const sentinel = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
@@ -187,11 +195,16 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
       activeInstance?.loader,
       activeInstance?.mcVersion,
     ]);
+    searchKey.current = cacheKey;
+    setLoadingMore(false);
+    setMoreError("");
+    setNext(0);
     const old = cache.get(cacheKey);
     if (old && Date.now() - old.time < 180000) {
       setError(null);
       setItems(old.items);
       setTotalHits(old.totalHits);
+      setNext(old.next);
       setLoading(false);
       return;
     }
@@ -211,12 +224,14 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           loader: useFilter && contentKind === "mod" ? activeInstance.loader : null,
           sort,
           offset: 0,
-          limit: 24,
+          limit: PAGE,
         })
         .then((res) => {
           if (cancelled) return;
           if (cache.size >= 40) cache.delete(cache.keys().next().value!);
-          cache.set(cacheKey, { time: Date.now(), items: res.items, totalHits: res.totalHits });
+          const following = res.items.length ? PAGE : 0;
+          cache.set(cacheKey, { time: Date.now(), items: res.items, totalHits: res.totalHits, next: following });
+          setNext(following);
           setItems(res.items);
           setTotalHits(res.totalHits);
         })
@@ -244,6 +259,60 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
     activeInstance?.loader,
     activeInstance?.mcVersion,
   ]);
+
+  const hasMore = !loading && !error && next > 0 && next < totalHits && (source !== "github" || next < 1000);
+  const loadMore = async () => {
+    const key = searchKey.current;
+    if (!hasMore || fetching.current === key + next) return;
+    fetching.current = key + next;
+    setLoadingMore(true);
+    setMoreError("");
+    try {
+      const useFilter = matchInstance && activeInstance !== null && contentKind !== "modpack";
+      const res = await api.searchMods({
+        source: source as ModSource,
+        query,
+        contentKind,
+        mcVersion: useFilter ? activeInstance.mcVersion : null,
+        loader: useFilter && contentKind === "mod" ? activeInstance.loader : null,
+        sort,
+        offset: next,
+        limit: PAGE,
+      });
+      if (searchKey.current !== key) return;
+      const seen = new Set(items.map((i) => i.id));
+      const all = [...items, ...res.items.filter((i) => !seen.has(i.id))];
+      const following = res.items.length ? next + PAGE : 0;
+      setItems(all);
+      setNext(following);
+      cache.set(key, { time: Date.now(), items: all, totalHits, next: following });
+    } catch (err) {
+      if (searchKey.current === key) setMoreError(String(err));
+    } finally {
+      fetching.current = "";
+      if (searchKey.current === key) setLoadingMore(false);
+    }
+  };
+  // Re-observing after every page also fills tall windows. An error waits for a click.
+  useEffect(() => {
+    if (!sentinel.current || !hasMore || loadingMore || moreError) return;
+    const observer = new IntersectionObserver(
+      (entries) => { if (entries[0].isIntersecting) void loadMore(); },
+      { root: scroller.current, rootMargin: "600px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, moreError, next, items]);
+
+  useEffect(() => {
+    const back = (e: Event) => {
+      if (!selectedItem) return;
+      e.preventDefault();
+      setSelectedItem(null);
+    };
+    window.addEventListener("slate-back", back);
+    return () => window.removeEventListener("slate-back", back);
+  }, [selectedItem]);
 
   useEffect(() => {
     if (!selectedItem) {
@@ -559,6 +628,10 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               })}
             </div>
           )}
+          <div ref={sentinel} className="min-h-px flex justify-center text-[12px] text-[#85858b]">
+            {loadingMore && <SlateSpinner size={16} />}
+            {moreError && <button className="text-[#e5484d] cursor-pointer" onClick={() => void loadMore()}>Не удалось загрузить ещё. Повторить</button>}
+          </div>
         </div>
       </div>
 

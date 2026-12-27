@@ -27,6 +27,7 @@ export function SlateNavButton({
       type="button"
       aria-current={!tab && active ? "page" : undefined}
       aria-pressed={tab ? active : undefined}
+      title={label}
       disabled={disabled}
       onClick={onClick}
       className={`h-9 px-2.5 rounded-[8px] border flex items-center text-[14px] t-fast cursor-pointer ${
@@ -37,9 +38,9 @@ export function SlateNavButton({
         <span className="w-4 flex items-center justify-center shrink-0">
           <Icon size={16} strokeWidth={1.5} className={active ? "text-[#ededed]" : "text-[#85858b]"} />
         </span>
-        <span className="truncate">{label}</span>
+        <span className="nav-label truncate">{label}</span>
       </span>
-      {meta}
+      {meta && <span className="nav-meta flex items-center">{meta}</span>}
     </button>
   );
 }

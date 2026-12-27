@@ -313,7 +313,17 @@ main [role="switch"]:disabled { opacity: 1; cursor: progress; }
 [class~="bg-[#4cc38a]"] { background-color: var(--accent); }
 [class~="border-[#4cc38a]"] { border-color: var(--accent); }
 [class~="rounded-[14px]"], [class~="rounded-[16px]"] { border-radius: var(--card-radius, 14px); }
-aside[class~="w-[252px]"] { width: var(--sidebar-width, 252px); }
+.sidebar-shell { display: flex; flex-shrink: 0; width: var(--sidebar-width, 252px); position: relative; z-index: 20;
+  transition: width 220ms cubic-bezier(.2,.8,.2,1), visibility 220ms; }
+.sidebar-shell[data-sidebar="icons"] { width: 68px; }
+.sidebar-shell[data-sidebar="hidden"] { width: 0; visibility: hidden; overflow: hidden; }
+.sidebar-shell:has(+ [role="separator"]:active) { transition: none; }
+:root[data-motion="off"] .sidebar-shell { transition: none; }
+@media (prefers-reduced-motion: reduce) { .sidebar-shell { transition: none; } }
+[data-sidebar="icons"] :is(.side-text, #slate-sidebar .nav-label) { display: none; }
+[data-sidebar="icons"] #slate-sidebar nav button { justify-content: center; position: relative; }
+[data-sidebar="icons"] .nav-meta { position: absolute; top: 2px; right: 4px; transform: scale(.85); }
+[data-sidebar="icons"] .account-menu { right: auto; width: 228px; }
 /* One motion scale for navigation, controls and content changes. */
 :where(button, a, summary, input, textarea, select, [role="button"], [role="option"], [role="slider"]),
 .t-fast {

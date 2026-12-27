@@ -13,8 +13,9 @@ import { formatSpeed } from "../utils/format";
 import { SlateSpinner } from "./SlateUI";
 
 interface TitleBarProps {
-  sidebarHidden: boolean;
+  sidebar: "full" | "icons" | "hidden";
   onToggleSidebar: () => void;
+  nav: { go: (step: -1 | 1) => void; canBack: boolean; canForward: boolean };
   t: LocaleStrings;
   activePage: NavPage;
   runningInstance: Instance | undefined;
@@ -28,7 +29,7 @@ interface TitleBarProps {
 
 export const TitleBar: React.FC<TitleBarProps> = ({
   t,
-  sidebarHidden, onToggleSidebar,
+  sidebar, onToggleSidebar, nav,
   activePage,
   runningInstance,
   coopStatus,
@@ -61,11 +62,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         data-tauri-drag-region
         className="flex items-center gap-2 min-w-0 text-[12px]">
         <button className="size-8 grid place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-white cursor-pointer"
-          title={(sidebarHidden?"Показать панель":"Скрыть панель")+" · Ctrl+B"}
-          aria-label={sidebarHidden?"Показать панель":"Скрыть панель"} aria-expanded={!sidebarHidden}
+          title={(sidebar==="full"?"Только значки":sidebar==="icons"?"Скрыть панель":"Показать панель")+" · Ctrl+B"}
+          aria-label="Боковая панель" aria-expanded={sidebar!=="hidden"}
           aria-controls="slate-sidebar" onClick={onToggleSidebar}>
-          {sidebarHidden?<PanelLeftOpen size={16} strokeWidth={1.5}/>:<PanelLeftClose size={16} strokeWidth={1.5}/>}
+          {sidebar==="hidden"?<PanelLeftOpen size={16} strokeWidth={1.5}/>:<PanelLeftClose size={16} strokeWidth={1.5}/>}
         </button>
+        {([[-1, "Назад · Alt+←", "←", nav.canBack], [1, "Вперёд · Alt+→", "→", nav.canForward]] as const).map(([step, title, arrow, can]) =>
+          <button key={step} title={title} aria-label={title} disabled={!can} onClick={() => nav.go(step)}
+            className="size-8 grid place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-white disabled:opacity-30 cursor-pointer">{arrow}</button>)}
         <div
           data-tauri-drag-region
           className="flex items-center gap-2 text-[#85858b]"
