@@ -1,3 +1,6 @@
+mod curse;
+mod workshop;
+mod servers;
 mod auth;
 mod commands;
 mod downloader;
@@ -83,10 +86,14 @@ pub fn run() {
             commands::detect_java_runtimes,
             commands::download_java_runtime,
             commands::launch_instance,
+            workshop::instance_tool,
+            servers::server_status,
             commands::stop_instance,
             commands::search_mods,
+            curse::curse_key,
             commands::get_mod_versions,
             commands::install_mod,
+            mods::extra::mod_updates,
             commands::install_modpack,
             commands::list_installed_content,
             commands::toggle_installed_content,

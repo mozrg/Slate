@@ -17,7 +17,7 @@ const guides = {
   ru: [
     "Запустите одинаковые версии Minecraft Java, загрузчика и модов. У игроков должны быть разные имена.",
     "Хозяин открывает одиночный мир. Нажмите Esc → Открыть для сети → Открыть мир для сети. Запомните порт из чата.",
-    "Вернитесь в Slate. Нажмите «Подставить» или введите порт из чата. Нажмите «Открыть доступ друзьям».",
+    "Вернитесь в Slate. В разделе «Создать комнату» сверьте «Локальный порт Minecraft» с числом из чата. Если порт отличается, введите его вручную. Нажмите «Открыть доступ друзьям».",
     "Скопируйте весь код SLATE-… и отправьте другу лично. Оставьте мир и Slate открытыми.",
     "Друг открывает «Совместная игра» в Slate, вставляет код в поле «Код приглашения» и нажимает «Подключиться».",
     "Друг открывает «Сетевая игра» в Minecraft и выбирает мир Slate. Если мира нет, друг нажимает «Прямое подключение» и вставляет адрес из своего Slate.",
@@ -70,6 +70,9 @@ export const CoopView: React.FC<CoopViewProps> = ({
   onStatusChanged,
 }) => {
   const [hostPort, setHostPort] = useState<number>(detectedLanPort ?? 25565);
+  React.useEffect(() => {
+    if (detectedLanPort) setHostPort(detectedLanPort);
+  }, [detectedLanPort]);
   const [roomName, setRoomName] = useState(
     activeInstance ? activeInstance.name : "Slate World"
   );
@@ -181,13 +184,7 @@ export const CoopView: React.FC<CoopViewProps> = ({
                 {detectedLanPort}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setHostPort(detectedLanPort)}
-              className="h-8 px-3 rounded-[6px] bg-[#232325] hover:bg-[#2a2a2d] text-[12px] text-[#ededed] t-fast cursor-pointer"
-            >
-              {t.coop.usePort}
-            </button>
+
           </div>
         )}
 

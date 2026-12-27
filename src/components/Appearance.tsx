@@ -42,8 +42,12 @@ export function applyAppearance(value = readAppearance()) {
 }
 
 export function Appearance({ lang }: { lang: LanguageCode }) {
+  const [expanded, setExpanded] = useState(false);
   const [prefs, setPrefs] = useState(readAppearance);
   const [title, theme, accent, width, motion, reset, radius] = names[lang];
+  const rgb = [1,3,5].map(i => parseInt(prefs.accent.slice(i, i+2),16));
+  const colorAt = (index: number, value: number) => "#" + rgb.map((v,i) =>
+    (index === i ? Math.min(255, Math.max(0, Math.round(value))) : v).toString(16).padStart(2,"0")).join("");
   function change(patch: Partial<typeof defaults>) {
     const next = { ...prefs, ...patch };
     setPrefs(next);
@@ -81,8 +85,30 @@ export function Appearance({ lang }: { lang: LanguageCode }) {
           className="size-7 rounded-full grid place-items-center text-black cursor-pointer">
           {prefs.accent === color && <Check size={16}/>}
         </button>)}
-        <input aria-label={accent} type="color" className="size-8 cursor-pointer" value={prefs.accent} onChange={e => change({ accent: e.target.value })}/>
+        <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+          className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 font-mono hover:bg-white/10 cursor-pointer">
+          <span className="size-4 rounded-full border border-white/20" style={{background:prefs.accent}}/> RGB
+        </button>
       </div>
+      {expanded && <div className="animate-page-enter flex items-center gap-6 bg-black/20 rounded-xl border border-white/10 p-4" onKeyDown={e=>{if(e.key==="Escape")setExpanded(false)}}>
+        <div className="grid gap-2 justify-items-center">
+          <div className="h-14 w-24 rounded-lg border border-white/15" style={{background:prefs.accent}}/>
+          <input aria-label="HEX" key={prefs.accent} defaultValue={prefs.accent} maxLength={7}
+            className="w-24 rounded-md text-center font-mono uppercase bg-white/5 py-1"
+            onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}}
+            onBlur={e=>{const hex=e.target.value.replace(/^#/,""); if(/^[0-9a-f]{6}$/i.test(hex))change({accent:"#"+hex.toLowerCase()}); else e.target.value=prefs.accent}}/>
+        </div>
+        <div className="flex-1 space-y-3">{rgb.map((v,i)=><div key={i} className="flex items-center gap-3 font-mono">
+          {"RGB"[i]}
+          <input type="range" min={0} max={255} aria-label={"RGB"[i]} value={v}
+            className="flex-1 h-2 rounded-full appearance-none cursor-pointer accent-white"
+            style={{background:"linear-gradient(90deg,"+colorAt(i,0)+","+colorAt(i,255)+")"}}
+            onChange={e=>change({accent:colorAt(i,+e.target.value)})}/>
+          <input type="number" min={0} max={255} aria-label={"RGB " + "RGB"[i]} value={v}
+            className="w-16 rounded-md bg-white/5 py-1 text-center"
+            onChange={e=>change({accent:colorAt(i,+e.target.value)})}/>
+        </div>)}</div>
+      </div>}
       <div className="grid grid-cols-2 gap-8">
         <div>{width} · {prefs.width} px<SlateSlider min={212} max={280} step={4} value={prefs.width} onChange={width => change({width})}/></div>
         <div>{radius} · {prefs.radius} px<SlateSlider min={0} max={24} step={2} value={prefs.radius} onChange={radius => change({radius})}/></div>

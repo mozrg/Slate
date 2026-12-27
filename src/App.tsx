@@ -370,6 +370,7 @@ export const App: React.FC = () => {
           setDetectedLanPort(null);
           refreshInstances();
           if (ev.status === "crashed") {
+            setActivePage("console");
             notify(`Minecraft exited (${ev.exitCode ?? -1})`, "error");
           }
         }
@@ -423,7 +424,7 @@ export const App: React.FC = () => {
   );
 
   const handleLaunch = useCallback(
-    async (inst: Instance) => {
+    async (inst: Instance, server?: string) => {
       if (!activeAccount) {
         setActivePage("accounts");
         notify(t.accounts.noAccountHint, "error");
@@ -431,7 +432,8 @@ export const App: React.FC = () => {
       }
       setPreparingId(inst.id);
       try {
-        await api.launchInstance(inst.id, activeAccount.id);
+        setLogs(prev => prev.filter(row => row.instanceId !== inst.id));
+        await api.launchInstance(inst.id, activeAccount.id, server);
       } catch (err) {
         setPreparingId(null);
         setActiveDownload(null);

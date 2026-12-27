@@ -388,6 +388,7 @@ pub async fn delete_instance(
     state: State<'_, AppState>,
     instance_id: String,
 ) -> Result<(), String> {
+    let _guard = crate::workshop::lock(&instance_id)?;
     {
         let running = state.running.lock().await;
         if running.contains_key(&instance_id) {
@@ -532,7 +533,9 @@ pub async fn launch_instance(
     state: State<'_, AppState>,
     instance_id: String,
     account_id: Option<String>,
+    server: Option<String>,
 ) -> Result<u32, String> {
+    let _guard = crate::workshop::protect(&state, &instance_id).await?;
     let cfg = state.storage.load_config();
     let instance = state.storage.load_instance(&instance_id).map_err(map_err)?;
 
@@ -564,6 +567,7 @@ pub async fn launch_instance(
         cfg,
         instance,
         account,
+        server,
     )
     .await
     .map_err(map_err)
@@ -595,6 +599,17 @@ pub async fn search_mods(
     limit: u32,
 ) -> Result<ModSearchResponse, String> {
     match source {
+        ModSource::CurseForge => crate::curse::search(
+            &query,
+            &content_kind,
+            mc_version.as_deref(),
+            loader.as_ref(),
+            &sort,
+            offset,
+            limit,
+        )
+        .await
+        .map_err(map_err),
         ModSource::Modrinth => mods::search_modrinth(
             &state.client,
             &query,
@@ -631,6 +646,13 @@ pub async fn get_mod_versions(
     loader: Option<ModLoader>,
 ) -> Result<Vec<ModVersionFile>, String> {
     match source {
+        ModSource::CurseForge => crate::curse::versions(
+            &project_id,
+            mc_version.as_deref(),
+            loader.as_ref(),
+        )
+        .await
+        .map_err(map_err),
         ModSource::Modrinth => mods::get_modrinth_versions(
             &state.client,
             &project_id,
@@ -659,7 +681,21 @@ pub async fn install_mod(
     author_hint: Option<String>,
     icon_hint: Option<String>,
 ) -> Result<ModInstallResult, String> {
+    let _guard = crate::workshop::protect(&state, &instance_id).await?;
     match source {
+        ModSource::CurseForge => crate::curse::install(
+            &state.client,
+            &state.storage,
+            &instance_id,
+            &project_id,
+            version_id.as_deref(),
+            content_kind,
+            title_hint,
+            author_hint,
+            icon_hint,
+        )
+        .await
+        .map_err(map_err),
         ModSource::Modrinth => mods::install_modrinth_mod(
             &state.client,
             &state.storage,
@@ -722,23 +758,25 @@ pub fn list_installed_content(
 }
 
 #[tauri::command]
-pub fn toggle_installed_content(
+pub async fn toggle_installed_content(
     state: State<'_, AppState>,
     instance_id: String,
     content_kind: ContentKind,
     file_name: String,
 ) -> Result<String, String> {
+    let _guard = crate::workshop::protect(&state, &instance_id).await?;
     mods::toggle_installed_content(&state.storage, &instance_id, content_kind, &file_name)
         .map_err(map_err)
 }
 
 #[tauri::command]
-pub fn delete_installed_content(
+pub async fn delete_installed_content(
     state: State<'_, AppState>,
     instance_id: String,
     content_kind: ContentKind,
     file_name: String,
 ) -> Result<(), String> {
+    let _guard = crate::workshop::protect(&state, &instance_id).await?;
     mods::delete_installed_content(&state.storage, &instance_id, content_kind, &file_name)
         .map_err(map_err)
 }
@@ -759,6 +797,10 @@ pub async fn execute_import_plan(
     state: State<'_, AppState>,
     req: ImportExecuteRequest,
 ) -> Result<ImportResult, String> {
+    let _guard = match req.target_instance_id.as_deref() {
+        Some(id) => Some(crate::workshop::protect(&state, id).await?),
+        None => None,
+    };
     let cfg = state.storage.load_config();
     import::execute_import_plan(&app, &state.client, &state.storage, &cfg, req)
         .await
@@ -789,6 +831,10 @@ pub async fn install_from_url(
     loader: Option<ModLoader>,
     loader_version: Option<String>,
 ) -> Result<ImportResult, String> {
+    let _guard = match instance_id.as_deref() {
+        Some(id) => Some(crate::workshop::protect(&state, id).await?),
+        None => None,
+    };
     let cfg = state.storage.load_config();
     import::install_from_url(
         &app,

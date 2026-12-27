@@ -44,6 +44,7 @@ pub async fn launch_instance(
     config: AppConfig,
     mut instance: Instance,
     account: Account,
+    server: Option<String>,
 ) -> Result<u32> {
     {
         let map = running.lock().await;
@@ -381,9 +382,19 @@ pub async fn launch_instance(
         }
     }
 
+    if let Some(address) = server {
+        let (host, port) = crate::servers::address(&address)?;
+        let mut parts = instance.mc_version.split('.').map(|s| s.parse::<u32>().unwrap_or_default());
+        if (parts.next().unwrap_or_default(), parts.next().unwrap_or_default()) >= (1, 20) {
+            game_args.extend(["--quickPlayMultiplayer".into(), format!("{host}:{port}")]);
+        } else {
+            game_args.extend(["--server".into(), host.to_string(), "--port".into(), port.to_string()]);
+        }
+    }
+
     // 9. Spawn Minecraft process!
     let mut cmd = Command::new(&java_path);
-    cmd.current_dir(&inst_dir)
+    cmd.env_remove("CURSEFORGE_API_KEY").current_dir(&inst_dir)
         .args(&jvm_args)
         .arg(&main_class)
         .args(&game_args)
@@ -447,8 +458,11 @@ pub async fn launch_instance(
         );
     }
 
+    let secrets: Vec<_> = [account.access_token, account.refresh_token]
+        .into_iter().flatten().filter(|v| !v.is_empty()).collect();
     // Stream stdout + auto-detect Minecraft LAN port for built-in P2P multiplayer
     if let Some(stdout) = child.stdout.take() {
+        let secrets = secrets.clone();
         let app_out = app.clone();
         let id_out = inst_id.clone();
         tokio::spawn(async move {
@@ -456,7 +470,8 @@ pub async fn launch_instance(
                 r"(?i)(?:Local game hosted on port|Локальная игра запущена на порту|Started serving on|Listening on port)\s+(\d{2,5})"
             ).ok();
             let mut reader = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
+            while let Ok(Some(mut line)) = reader.next_line().await {
+                for token in &secrets { line = line.replace(token, "[скрыто]"); }
                 if let Some(ref re) = lan_re {
                     if let Some(caps) = re.captures(&line) {
                         if let Some(port) = caps.get(1).and_then(|m| m.as_str().parse::<u16>().ok()) {
@@ -482,7 +497,8 @@ pub async fn launch_instance(
         let id_err = inst_id.clone();
         tokio::spawn(async move {
             let mut reader = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
+            while let Ok(Some(mut line)) = reader.next_line().await {
+                for token in &secrets { line = line.replace(token, "[скрыто]"); }
                 let level = if line.contains("WARN") { "WARN" } else { "ERROR" };
                 emit_log(&app_err, &id_err, level, line);
             }

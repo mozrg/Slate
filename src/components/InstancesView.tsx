@@ -1,3 +1,4 @@
+import { InstanceTools } from "./InstanceTools";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Compass,
@@ -43,7 +44,7 @@ interface InstancesViewProps {
   preparingId: string | null;
   activeDownload: DownloadProgressEvent | null;
   onSelectInstance: (id: string) => void;
-  onLaunch: (instance: Instance) => void;
+  onLaunch: (instance: Instance, server?: string) => void;
   onStop: (instanceId: string) => void;
   onOpenCreate: () => void;
   onOpenUrlImport: () => void;
@@ -76,6 +77,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   onOpenBrowse,
   onModsChanged,
 }) => {
+  const [revision, refreshFiles] = useState(0);
   const [contentKind, setContentKind] = useState<ContentKind>("mod");
   const [contentItems, setContentItems] = useState<InstalledMod[]>([]);
   const [loadingContent, setLoadingContent] = useState(true);
@@ -97,7 +99,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         .finally(() => { if (current === generation.current) setLoadingContent(false); });
     }
     return () => { generation.current++; };
-  }, [activeInstance?.id, activeInstance?.modCount, contentKind]);
+  }, [activeInstance?.id, activeInstance?.modCount, contentKind, revision]);
 
   const changeFile = async (item: InstalledMod, remove = false) => {
     if (!activeInstance || busyFiles.has(item.fileName)) return;
@@ -489,6 +491,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 </div>
               )}
             </section>
+
+            <InstanceTools key={activeInstance.id} instance={activeInstance}
+              disabled={activeInstance.isRunning || isPreparingActive} launch={onLaunch}
+              changed={() => { refreshFiles(v => v + 1); onModsChanged(); }} />
 
             {/* Asymmetric two-column layout */}
             <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-6 items-start">

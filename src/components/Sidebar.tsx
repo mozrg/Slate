@@ -51,7 +51,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   coopPeers,
   unreadErrors,
 }) => {
+  const accountPanel = React.useRef<HTMLDivElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  React.useEffect(() => {
+    if (!accountMenuOpen) return;
+    const outside = (e: Event) => {
+      if (accountPanel.current === e.target || !accountPanel.current?.contains(e.target as Node)) setAccountMenuOpen(false);
+    };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setAccountMenuOpen(false); };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [accountMenuOpen]);
 
   const navItems: Array<{
     id: NavPage;
@@ -238,7 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Bottom account switcher */}
-      <div className="relative p-3 border-t border-[rgba(237,237,237,0.08)]">
+      <div ref={accountPanel} className="relative p-3 border-t border-[rgba(237,237,237,0.08)]">
         {accountMenuOpen && (
           <div className="absolute bottom-[68px] left-3 right-3 rounded-[12px] bg-[#19191b] border border-[rgba(237,237,237,0.12)] p-1.5 z-40 shadow-[0_12px_32px_rgba(0,0,0,0.5)] animate-popover-up">
             {accounts.map((acc) => {

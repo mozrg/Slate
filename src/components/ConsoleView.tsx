@@ -1,3 +1,4 @@
+import { cleanLog, diagnosis } from "../diagnostics";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Search, Trash2 } from "lucide-react";
 import type { GameLogEvent, GameStatusEvent, Instance } from "../types";
@@ -42,17 +43,23 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     }
   }, [filtered.length, autoScroll]);
 
-  const handleCopy = () => {
-    const text = filtered
+  const crash = lastStatus?.status === "crashed" ? logs.filter(l=>l.instanceId===lastStatus.instanceId) : null;
+  const handleCopy = async (rows = filtered) => {
+    const text = rows
       .map((l) => `[${l.timestamp}] [${l.level}] ${l.line}`)
       .join("\n");
-    navigator.clipboard.writeText(text);
+    try { await navigator.clipboard.writeText(cleanLog(text)); } catch { setCopied(false); return; }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
 
   return (
     <div className="h-full flex flex-col px-8 py-6 gap-4 overflow-hidden animate-page-enter">
+      {crash && <aside className="rounded-xl border border-red-400/25 bg-red-400/5 p-4 flex gap-4 items-center text-sm">
+        <div className="flex-1"><strong>Minecraft завершился с ошибкой {lastStatus?.exitCode}</strong>
+          <p className="mt-1 text-white/70">{diagnosis(crash.map(l=>l.line).join("\n"))}</p></div>
+        <button className="rounded-lg bg-white/10 px-3 py-2 hover:bg-white/15 cursor-pointer" onClick={()=>handleCopy(crash)}>{copied?"Скопировано":"Скопировать лог"}</button>
+      </aside>}
       {/* Header */}
       <div className="flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3">
@@ -79,7 +86,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={handleCopy}
+            onClick={() => handleCopy()}
             disabled={filtered.length === 0}
             className="h-8 px-3 rounded-[8px] bg-[#19191b] hover:bg-[#232325] disabled:opacity-40 border border-[rgba(237,237,237,0.08)] text-[12px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 t-fast active:scale-[0.97] cursor-pointer"
           >

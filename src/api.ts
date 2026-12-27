@@ -411,9 +411,9 @@ export const api = {
     return invoke("download_java_runtime", { major });
   },
 
-  async launchInstance(instanceId: string, accountId?: string): Promise<number> {
+  async launchInstance(instanceId: string, accountId?: string, server?: string): Promise<number> {
     if (!isTauri()) return 14820;
-    return invoke("launch_instance", { instanceId, accountId: accountId ?? null });
+    return invoke("launch_instance", { instanceId, server, accountId: accountId ?? null });
   },
 
   async stopInstance(instanceId: string): Promise<void> {
@@ -432,6 +432,7 @@ export const api = {
     limit: number;
   }): Promise<ModSearchResponse> {
     if (!isTauri()) {
+      if (params.source === "curseforge") throw new Error("CurseForge доступен в приложении Slate");
       if (params.source === "github") {
         const q = `${params.query || ""} minecraft ${params.contentKind}`.trim();
         const res = await fetch(

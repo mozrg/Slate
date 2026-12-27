@@ -1,3 +1,5 @@
+#[path = "mods_extra.rs"]
+pub(crate) mod extra;
 use crate::downloader::{download_batch, download_single_file, DownloadItem};
 use crate::models::{
     ContentKind, InstalledMod, InstalledModMeta, Instance, ModInstallResult, ModLoader,
@@ -7,7 +9,7 @@ use crate::storage::Storage;
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 use tauri::AppHandle;
@@ -40,7 +42,7 @@ struct ModrinthHit {
     gallery: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ModrinthVersion {
     id: String,
     project_id: String,
@@ -59,7 +61,7 @@ struct ModrinthVersion {
     version_type: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ModrinthFile {
     url: String,
     filename: String,
@@ -68,18 +70,14 @@ struct ModrinthFile {
     hashes: HashMap<String, String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ModrinthDependency {
     version_id: Option<String>,
     project_id: Option<String>,
     dependency_type: String,
 }
 
-#[derive(Deserialize)]
-struct ModrinthProject {
-    title: String,
-    icon_url: Option<String>,
-}
+
 
 pub async fn search_modrinth(
     client: &Client,
@@ -257,22 +255,6 @@ pub async fn install_modrinth_mod(
     icon_hint: Option<String>,
 ) -> Result<ModInstallResult> {
     let instance = storage.load_instance(instance_id)?;
-    let target_dir = storage
-        .instance_dir(instance_id)
-        .join(content_kind.folder_name());
-    std::fs::create_dir_all(&target_dir)?;
-
-    let mut meta_store = storage.load_mods_meta(instance_id);
-    let mut installed_files = Vec::new();
-    let mut visited_projects: HashSet<String> = HashSet::new();
-
-    // Also mark already installed project IDs so we skip duplicate deps
-    for item in meta_store.items.values() {
-        if let Some(ref pid) = item.project_id {
-            visited_projects.insert(pid.clone());
-        }
-    }
-
     let primary_version = if let Some(vid) = version_id {
         client
             .get(format!("https://api.modrinth.com/v2/version/{}", vid))
@@ -310,135 +292,8 @@ pub async fn install_modrinth_mod(
             .await?
     };
 
-    // BFS install primary + required dependencies
-    let mut queue: Vec<(ModrinthVersion, Option<String>, Option<String>, Option<String>)> =
-        vec![(primary_version, title_hint, author_hint, icon_hint)];
-    let mut deps_installed = 0usize;
-
-    while let Some((ver, t_hint, a_hint, i_hint)) = queue.pop() {
-        let is_root = installed_files.is_empty();
-        if !is_root && visited_projects.contains(&ver.project_id) {
-            continue;
-        }
-        visited_projects.insert(ver.project_id.clone());
-
-        let Some(file) = ver
-            .files
-            .iter()
-            .find(|f| f.primary)
-            .or_else(|| ver.files.first())
-        else {
-            continue;
-        };
-
-        let dest = target_dir.join(&file.filename);
-        download_single_file(
-            client,
-            &file.url,
-            &dest,
-            file.hashes.get("sha1").map(|s| s.as_str()),
-            None,
-        )
-        .await?;
-
-        let (resolved_title, resolved_icon) = if t_hint.is_some() {
-            (t_hint.unwrap_or_else(|| ver.name.clone()), i_hint)
-        } else if let Ok(proj) = client
-            .get(format!(
-                "https://api.modrinth.com/v2/project/{}",
-                ver.project_id
-            ))
-            .send()
-            .await
-            .and_then(|r| Ok(r))
-        {
-            if let Ok(p) = proj.json::<ModrinthProject>().await {
-                (p.title, p.icon_url)
-            } else {
-                (ver.name.clone(), None)
-            }
-        } else {
-            (ver.name.clone(), None)
-        };
-
-        meta_store.items.insert(
-            file.filename.clone(),
-            InstalledModMeta {
-                file_name: file.filename.clone(),
-                project_id: Some(ver.project_id.clone()),
-                version_id: Some(ver.id.clone()),
-                name: resolved_title,
-                version: ver.version_number.clone(),
-                author: a_hint,
-                icon_url: resolved_icon,
-                source: ModSource::Modrinth,
-                content_kind: content_kind.clone(),
-                installed_at: chrono::Utc::now().timestamp(),
-            },
-        );
-
-        installed_files.push(file.filename.clone());
-        if !is_root {
-            deps_installed += 1;
-        }
-
-        // Queue required dependencies (only for mods)
-        if content_kind == ContentKind::Mod {
-            for dep in ver.dependencies {
-                if dep.dependency_type != "required" {
-                    continue;
-                }
-                if let Some(ref dep_pid) = dep.project_id {
-                    if visited_projects.contains(dep_pid) {
-                        continue;
-                    }
-                    let dep_ver = if let Some(ref dep_vid) = dep.version_id {
-                        client
-                            .get(format!("https://api.modrinth.com/v2/version/{}", dep_vid))
-                            .send()
-                            .await
-                            .ok()
-                    } else {
-                        None
-                    };
-
-                    if let Some(resp) = dep_ver {
-                        if let Ok(v) = resp.json::<ModrinthVersion>().await {
-                            queue.push((v, None, None, None));
-                            continue;
-                        }
-                    }
-
-                    if let Ok(candidates) = get_modrinth_versions(
-                        client,
-                        dep_pid,
-                        Some(&instance.mc_version),
-                        Some(&instance.loader),
-                    )
-                    .await
-                    {
-                        if let Some(first) = candidates.first() {
-                            if let Ok(resp) = client
-                                .get(format!("https://api.modrinth.com/v2/version/{}", first.id))
-                                .send()
-                                .await
-                            {
-                                if let Ok(v) = resp.json::<ModrinthVersion>().await {
-                                    queue.push((v, None, None, None));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    storage.save_mods_meta(instance_id, &meta_store)?;
-    Ok(ModInstallResult {
-        installed_files,
-        dependencies_installed: deps_installed,
-    })
+    extra::single(client, storage, instance_id, content_kind, primary_version,
+        (title_hint, author_hint, icon_hint)).await
 }
 
 #[derive(Deserialize)]

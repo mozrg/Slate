@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Check,
@@ -49,7 +50,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   onInstalledMod,
   onInstalledModpack,
 }) => {
-  const [source, setSource] = useState<"modrinth" | "github">("modrinth");
+  const [keyRevision, setKeyRevision] = useState(0);
+  const [source, setSource] = useState<"modrinth" | "github" | "curseforge">("modrinth");
   const [contentKind, setContentKind] = useState<ContentKind>("mod");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("relevance");
@@ -104,8 +106,10 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   }, [activeInstance?.id, activeInstance?.modCount, contentKind]);
 
   useEffect(() => {
+    let cancelled = false;
+    setItems([]);
+    setLoading(true);
     const timer = setTimeout(() => {
-      let cancelled = false;
       setLoading(true);
       setError(null);
       const useFilter =
@@ -138,13 +142,9 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           if (!cancelled) setLoading(false);
         });
 
-      return () => {
-        cancelled = true;
-      };
     }, 220);
-
-    return () => clearTimeout(timer);
-  }, [source, contentKind, query, sort, matchInstance, activeInstance?.id]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [source, contentKind, query, sort, matchInstance, activeInstance?.id, keyRevision]);
 
   useEffect(() => {
     if (!selectedItem) {
@@ -175,7 +175,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [selectedItem?.id]);
+  }, [selectedItem?.id, selectedItem?.source, activeInstance?.id, matchInstance, contentKind, keyRevision]);
 
   const handleInstall = async (item: ModSearchItem, versionId?: string) => {
     setInstallingId(versionId ?? item.id);
@@ -229,7 +229,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
     <div className="h-full flex overflow-hidden animate-page-enter">
       <div className="flex-1 overflow-y-auto px-8 py-6">
         <div className="max-w-[1360px] mx-auto flex flex-col gap-5">
-          {/* Header + Source Switcher (Modrinth + GitHub, zero API keys) */}
+          {/* Header + Source Switcher */}
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <h1 className="text-[28px] leading-[1.15] font-medium text-[#ededed] tracking-[-0.015em]">
               {t.browse.title}
@@ -246,20 +246,34 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 />
               )}
 
-              <SlateSegmented<"modrinth" | "github">
+              <SlateSegmented<"modrinth" | "github" | "curseforge">
                 value={source}
                 onChange={(v) => {
                   setSource(v);
+                  if (v === "curseforge" && contentKind === "modpack") setContentKind("mod");
                   setSelectedItem(null);
                 }}
                 options={[
                   { value: "modrinth", label: t.browse.sourceModrinth },
+                  { value: "curseforge", label: "CurseForge" },
                   { value: "github", label: t.browse.sourceGithub },
                 ]}
               />
             </div>
           </div>
 
+          {source === "curseforge" && <details className="text-[13px] text-white/70" open={!!error && error.includes("API")}>
+            <summary className="cursor-pointer">Ключ CurseForge · только на время работы Slate</summary>
+            <form className="mt-3 flex gap-2" onSubmit={async e=>{
+              e.preventDefault();
+              const field=e.currentTarget.elements.namedItem("key") as HTMLInputElement;
+              const key=field.value.trim();field.value="";
+              try{await invoke("curse_key",{key});setKeyRevision(v=>v+1)}catch(err){setError(String(err))}
+            }}>
+              <input name="key" type="password" autoComplete="off" placeholder="API key" className="px-3 bg-black/20 rounded-lg flex-1 border border-white/10"/>
+              <button className="cursor-pointer bg-white/10 rounded-lg px-3 py-2">Применить</button>
+            </form>
+          </details>}
           {/* Search & filter bar */}
           <div className="flex items-center gap-2.5 flex-wrap xl:flex-nowrap">
             <div className="relative flex-1 min-w-[180px]">
@@ -287,7 +301,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 { value: "mod", label: t.browse.kindMod },
                 { value: "resourcepack", label: t.browse.kindResourcepack },
                 { value: "shader", label: t.browse.kindShader },
-                { value: "modpack", label: t.browse.kindModpack },
+                ...(source === "curseforge" ? [] : [{ value: "modpack" as const, label: t.browse.kindModpack }]),
               ]}
               className="shrink-0"
             />
@@ -323,7 +337,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 {loading
                   ? t.common.loading
                   : `${totalHits.toLocaleString()} · ${
-                      source === "modrinth" ? "Modrinth" : "GitHub"
+                      source === "modrinth" ? "Modrinth" : source === "curseforge" ? "CurseForge" : "GitHub"
                     }`}
               </span>
             </span>
