@@ -329,6 +329,15 @@ pub async fn launch_instance(
         }
     }
 
+    // Forge/NeoForge expect the client JAR to be named after the loader version.
+    // Ours is <mc_version>.jar, so add it to ignoreList to avoid a duplicate "minecraft" module.
+    if let Some(name) = vanilla_client_path.file_name().and_then(|n| n.to_str()) {
+        for arg in jvm_args.iter_mut().filter(|a| a.starts_with("-DignoreList=")) {
+            arg.push(',');
+            arg.push_str(name);
+        }
+    }
+
     // Optional local Yggdrasil skin server + authlib-injector for offline accounts with custom skin/cape
     let mut yggdrasil_stop: Option<tokio::sync::oneshot::Sender<()>> = None;
     if account.kind == AccountKind::Offline
