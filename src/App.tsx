@@ -1,3 +1,4 @@
+import { morph } from "./transitions";
 import { askConfirm, ConfirmHost } from "./components/Dialog";
 import { LaunchStages } from "./components/LaunchStages";
 import { DuplicateDialog } from "./components/InstanceExtras";
@@ -626,16 +627,20 @@ export const App: React.FC = () => {
   }, [requested, splashVisible, instances]);
 
   const showPlace = useCallback((place: { page: string; detail: string | null }) => {
-    setDetailId(place.detail);
-    setActivePage(place.page as NavPage);
+    morph(place.detail ?? detailId, () => {
+      setDetailId(place.detail);
+      setActivePage(place.page as NavPage);
+    });
     if (place.page === "console") setUnreadErrors(0);
-  }, []);
+  }, [detailId]);
   const nav = useNavHistory({ page: activePage, detail: detailId }, showPlace,
     mini || paletteOpen || createModalOpen || urlImportOpen || Boolean(editingInstance) || Boolean(pendingImportFiles));
 
   const handleNavigate = (page: NavPage, instanceId?:string) => {
-    if(page==="instances")setDetailId(instanceId??null);
-    setActivePage(page);
+    morph(page === "instances" ? instanceId ?? detailId : null, () => {
+      if(page==="instances")setDetailId(instanceId??null);
+      setActivePage(page);
+    });
     if (page === "console") setUnreadErrors(0);
   };
 
@@ -690,7 +695,7 @@ export const App: React.FC = () => {
           {activePage === "instances" && (
             <InstancesView
               key="instances" onReorder={reorder}
-              detailId={detailId} onBack={()=>setDetailId(null)}
+              detailId={detailId} onBack={()=>morph(detailId, ()=>setDetailId(null))}
               t={t}
               lang={lang}
               instances={instances}
@@ -699,7 +704,7 @@ export const App: React.FC = () => {
               javaRuntimes={javaRuntimes}
               preparingId={preparingId}
               activeDownload={activeDownload}
-              onSelectInstance={id=>{setDetailId(id);void handleSelectInstance(id)}}
+              onSelectInstance={id=>{morph(id, ()=>setDetailId(id));void handleSelectInstance(id)}}
               onLaunch={handleLaunch}
               onStop={handleStop}
               onOpenCreate={() => setCreateModalOpen(true)}

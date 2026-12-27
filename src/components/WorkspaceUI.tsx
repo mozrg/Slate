@@ -114,7 +114,7 @@ export function Overlays() {
 }
 export function Skeleton() {
   return (
-    <div aria-busy="true" className="grid gap-2 animate-pulse">
+    <div aria-busy="true" className="skeleton-delayed"><div className="grid gap-2 animate-pulse">
       {[86, 70, 94, 62].map((w) => (
         <div key={w} className="h-12 flex items-center gap-3 px-3 bg-white/[.025] rounded-lg">
           <div className="size-8 bg-white/5 rounded-lg" />
@@ -124,7 +124,7 @@ export function Skeleton() {
           </div>
         </div>
       ))}
-    </div>
+    </div></div>
   );
 }
 export function useSession<T>(key: string, initial: T) {

@@ -410,3 +410,18 @@ main button[class~="bg-white/5"]:is([aria-expanded=true],[aria-pressed=true]) {b
   background: #141415; border: 1px solid rgba(237,237,237,.1); color: var(--text-primary); }
 .ui-input:focus { border-color: rgba(237,237,237,.25); }
 .ui-card { border-radius: var(--card-radius, 14px); background: var(--bg-card, #19191b); border: 1px solid rgba(237,237,237,.08); padding: 20px; }
+
+/* ── Page transitions ────────────────────────────────────────────────────── */
+.has-vt main > .animate-page-enter { animation: none; }
+.instance-hero { view-transition-name: instance-hero; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: calc(180ms * var(--motion-scale, 1)); }
+::view-transition-group(instance-hero) { animation-duration: calc(320ms * var(--motion-scale, 1)); animation-timing-function: cubic-bezier(.2,.8,.2,1); }
+::view-transition-old(instance-hero), ::view-transition-new(instance-hero) { height: 100%; width: 100%; object-fit: cover; object-position: top left; }
+
+/* ── No jumps ────────────────────────────────────────────────────────────── */
+/* A scrollbar appearing or disappearing must not shift the page. */
+main .overflow-y-auto { scrollbar-gutter: stable; }
+/* Fast loads never flash a placeholder. */
+@keyframes slate-appear { from { opacity: 0; } to { opacity: 1; } }
+.skeleton-delayed { animation: slate-appear 120ms ease 180ms both; }
+.stale-results { opacity: .5; pointer-events: none; transition: opacity 150ms ease 150ms; }

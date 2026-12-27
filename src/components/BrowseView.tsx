@@ -209,7 +209,6 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
       setLoading(false);
       return;
     }
-    setItems([]);
     setLoading(true);
     const timer = setTimeout(() => {
       setLoading(true);
@@ -555,7 +554,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           ) : items.length === 0 && !loading ? (
             <div className="py-16 text-center text-[14px] text-[#85858b]">{t.common.noResults}</div>
           ) : (
-            <div className={"catalog-results catalog-" + mode}>
+            <div className={"catalog-results catalog-" + mode + (loading ? " stale-results" : "")} inert={loading}>
               {items.map((item) => {
                 const installed = installedIds.has(item.source + ":" + item.id);
                 const installing = installingId === item.id || queued(item);
