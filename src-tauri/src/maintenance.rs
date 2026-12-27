@@ -78,6 +78,32 @@ fn checkpoint(s: &Storage, id: &str) -> Result<()> {
     Ok(())
 }
 fn rollback(s: &Storage, id: &str, key: &str) -> Result<()> {
+    restore_snapshot(s, id, key, true)
+}
+/// Returns the mods to the newest state that differs from the current one. Repeating goes further back.
+fn undo(s: &Storage, id: &str) -> Result<bool> {
+    let root = history(s, id);
+    let listing = |dir: &Path| -> Result<Vec<(PathBuf, u64)>> {
+        tree(dir)?
+            .into_iter()
+            .map(|f| Ok((f.clone(), fs::metadata(dir.join(f))?.len())))
+            .collect()
+    };
+    let now = listing(&s.instance_dir(id).join("mods"))?;
+    for key in crate::workshop::copies(&root)? {
+        let different = listing(&root.join(&key).join("mods"))? != now;
+        if different {
+            restore_snapshot(s, id, &key, false)?;
+        }
+        // Used and identical snapshots are dropped, so the next undo moves on.
+        fs::remove_dir_all(root.join(&key))?;
+        if different {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+fn restore_snapshot(s: &Storage, id: &str, key: &str, keep_current: bool) -> Result<()> {
     let root = history(s, id);
     ensure!(crate::workshop::copies(&root)?.iter().any(|n| n == key));
     let from = root.join(key);
@@ -96,7 +122,9 @@ fn rollback(s: &Storage, id: &str, key: &str) -> Result<()> {
             .into_iter()
             .filter(|(_, m)| m.content_kind == crate::models::ContentKind::Mod),
     );
-    checkpoint(s, id)?;
+    if keep_current {
+        checkpoint(s, id)?;
+    }
     let previous = tempfile::tempdir_in(s.instance_dir(id))?;
     let old = previous.path().join("old");
     fs::rename(&target, &old)?;
@@ -116,7 +144,7 @@ fn rollback(s: &Storage, id: &str, key: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn duplicate(store: &Storage, id: &str, name: &str) -> Result<crate::models::Instance> {
+pub fn duplicate(store: &Storage, id: &str, name: &str, skip: &[String]) -> Result<crate::models::Instance> {
     let mut inst = store.load_instance(id)?;
     let source = store.instance_dir(id);
     let tmp = tempfile::tempdir_in(store.instances_dir())?;
@@ -132,6 +160,7 @@ pub fn duplicate(store: &Storage, id: &str, name: &str) -> Result<crate::models:
             ]
             .iter()
             .any(|p| f.starts_with(p))
+                && !skip.iter().any(|p| f.starts_with(p))
         })
         .collect::<Vec<_>>();
     copy_tree(&source, tmp.path(), &files)?;
@@ -257,6 +286,7 @@ fn perform(
             .unwrap_or_default())),
         "worlds" => Ok(json!(listing(&dir.join("saves"))?)),
         "history" => Ok(json!(crate::workshop::copies(&history(s, id))?)),
+        "undo" => Ok(json!(undo(s, id)?)),
         "rollback" => {
             rollback(s, id, name)?;
             Ok(Value::Null)
@@ -380,7 +410,7 @@ pub async fn maintenance(
     let _guard = crate::workshop::lock(&instance_id)?;
     if matches!(
         action.as_str(),
-        "write" | "recover" | "rollback" | "setMemory" | "cleanup"
+        "write" | "recover" | "rollback" | "undo" | "setMemory" | "cleanup"
     ) && state.running.lock().await.contains_key(&instance_id)
     {
         return Err("Закройте игру".into());
@@ -458,6 +488,27 @@ pub fn auto_clean(s: &Storage) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+fn undo_steps_back_through_mod_changes() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let s = Storage { base_dir: tmp.path().to_path_buf() };
+    let mods = s.instance_dir("a").join("mods");
+    fs::create_dir_all(&mods)?;
+    fs::create_dir_all(history(&s, "a"))?;
+    fs::write(mods.join("a.jar"), "a")?;
+    fs::write(mods.join("b.jar"), "b")?;
+    checkpoint(&s, "a")?;
+    fs::remove_file(mods.join("a.jar"))?;
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    checkpoint(&s, "a")?;
+    fs::rename(mods.join("b.jar"), mods.join("b.jar.disabled"))?;
+    assert!(undo(&s, "a")?);
+    assert!(mods.join("b.jar").exists() && !mods.join("a.jar").exists());
+    assert!(undo(&s, "a")?);
+    assert!(mods.join("a.jar").exists());
+    assert!(!undo(&s, "a")?);
+    Ok(())
+}
+#[test]
     fn restores_mods_and_copies_worlds() -> Result<()> {
         let t = tempfile::tempdir()?;
         let s = Storage {
@@ -477,7 +528,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(5));
         rollback(&s, "a", &first)?;
         assert_eq!(fs::read(dir.join("mods/a.jar"))?, b"one");
-        let new = duplicate(&s, "a", "B")?;
+        let new = duplicate(&s, "a", "B", &[])?;
         assert_eq!(
             fs::read(s.instance_dir(&new.id).join("saves/a.dat"))?,
             b"world"

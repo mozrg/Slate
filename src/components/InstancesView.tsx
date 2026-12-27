@@ -1,3 +1,4 @@
+import { CompareDialog, usePageSettings } from "./InstanceExtras";
 import { DependencyTree } from "./DependencyTree";
 import "./instances.css";
 import { listen } from "@tauri-apps/api/event";
@@ -178,6 +179,7 @@ export function InstancesView(props: InstancesViewProps) {
 }
 function InstanceDetail({
   activeInstance,
+  instances,
   activeAccount,
   t,
   lang,
@@ -218,6 +220,8 @@ function InstanceDetail({
   const cacheKey = activeInstance?.id + ":" + contentKind;
   const [, redraw] = useState(0);
   const [treeFor, setTreeFor] = useState("");
+  const [comparing, setComparing] = useState("");
+  const layout = usePageSettings();
   const contentItems = cache.current.get(cacheKey)?.items ?? [];
   const [loadingContent, setLoadingContent] = useState(true);
 
@@ -259,6 +263,28 @@ function InstanceDetail({
       generation.current++;
     };
   }, [cacheKey, activeInstance?.modCount, revision, tab]);
+  const [undoNote, setUndoNote] = useState("");
+  React.useEffect(() => {
+    const undo = async (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyZ" || e.repeat) return;
+      if (tab !== "content" || activeInstance.isRunning) return;
+      if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+      e.preventDefault();
+      try {
+        const done = await invoke<boolean>("maintenance", { instanceId: activeInstance.id, action: "undo" });
+        setUndoNote(done ? "Изменение модов отменено" : "Отменять нечего");
+        const saved = cache.current.get(activeInstance.id + ":mod");
+        if (saved) saved.at = 0;
+        refreshFiles((v) => v + 1);
+        onModsChanged();
+      } catch (err) {
+        setUndoNote(String(err));
+      }
+      setTimeout(() => setUndoNote(""), 3000);
+    };
+    window.addEventListener("keydown", undo);
+    return () => window.removeEventListener("keydown", undo);
+  }, [activeInstance?.id, activeInstance?.isRunning, tab, onModsChanged]);
   React.useEffect(() => {
     if (tab !== "content" || !isTauri() || !activeInstance || contentKind !== "mod") return;
     const id = activeInstance.id;
@@ -452,32 +478,32 @@ function InstanceDetail({
 
               {/* Quiet numeric stats strip */}
               <div className="instance-facts">
-                <div className="flex flex-col gap-1">
+                {layout.show("mods") && <div className="flex flex-col gap-1">
                   <span className="text-[12px] text-[#85858b]">{t.instances.modsCount}</span>
                   <span className="text-[18px] leading-6 font-medium font-mono-num text-[#ededed]">
                     {cache.current.get(activeInstance.id + ":mod")?.items.length ?? activeInstance.modCount}
                   </span>
-                </div>
-                <div className="flex flex-col gap-1">
+                </div>}
+                {layout.show("memory") && <div className="flex flex-col gap-1">
                   <span className="text-[12px] text-[#85858b]">{t.instances.memory}</span>
                   <span className="text-[18px] leading-6 font-medium font-mono-num text-[#ededed]">
                     {activeInstance.memoryMb} {t.common.mb}
                   </span>
-                </div>
-                <div className="flex flex-col gap-1">
+                </div>}
+                {layout.show("java") && <div className="flex flex-col gap-1">
                   <span className="text-[12px] text-[#85858b]">{t.instances.javaRuntime}</span>
                   <span className="text-[18px] leading-6 font-medium font-mono-num text-[#ededed]">
                     {matchedJavaLabel(activeInstance)}
                   </span>
-                </div>
-                <div className="flex flex-col gap-1">
+                </div>}
+                {layout.show("playtime") && <div className="flex flex-col gap-1">
                   <span className="text-[12px] text-[#85858b]">{t.instances.playtime}</span>
                   <span className="text-[18px] leading-6 font-medium font-mono-num text-[#ededed]">
                     {activeInstance.playTimeSecs > 0
                       ? formatPlaytime(activeInstance.playTimeSecs, lang)
                       : "—"}
                   </span>
-                </div>
+                </div>}
               </div>
 
               {/* Actions row */}
@@ -512,32 +538,36 @@ function InstanceDetail({
                   </button>
                 )}
 
-                <button
+                {layout.show("browse") && <button
                   type="button"
                   onClick={onOpenBrowse}
                   className="h-10 px-3.5 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] border border-[rgba(237,237,237,0.1)] btn-secondary-highlight text-[13px] text-[#ededed] flex items-center gap-2 t-fast active:scale-[0.98] cursor-pointer"
                 >
                   <Compass size={15} strokeWidth={1.5} className="text-[#a1a1a6]" />
                   <span>{t.instances.browseModsForInstance}</span>
-                </button>
+                </button>}
 
-                <button
+                {layout.show("configure") && <button
                   type="button"
                   onClick={() => onOpenEdit(activeInstance)}
                   className="h-10 px-3.5 rounded-[8px] bg-[#232325] hover:bg-[#2a2a2d] border border-[rgba(237,237,237,0.08)] text-[13px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-2 t-fast active:scale-[0.98] cursor-pointer"
                 >
                   <Settings2 size={15} strokeWidth={1.5} />
                   <span>{t.instances.configure}</span>
-                </button>
+                </button>}
 
-                <button
+                {layout.show("folder") && <button
                   type="button"
                   onClick={() => api.openFolder(`instance:${activeInstance.id}`)}
                   className="h-10 px-3 rounded-[8px] bg-transparent hover:bg-[#232325] border border-[rgba(237,237,237,0.08)] text-[13px] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-2 t-fast active:scale-[0.98] cursor-pointer"
                 >
                   <FolderOpen size={15} strokeWidth={1.5} />
                   <span>{t.common.openFolder}</span>
-                </button>
+                </button>}
+                <button type="button" className="instance-action" onClick={() => setComparing(activeInstance.id)}>Сравнить</button>
+                <button type="button" className="instance-action" onClick={layout.open}>Настроить страницу</button>
+                {layout.dialog}
+                {comparing === activeInstance.id && <CompareDialog instance={activeInstance} instances={instances} close={() => setComparing("")} />}
               </div>
             </div>
 
@@ -662,6 +692,7 @@ function InstanceDetail({
                 )}
               </div>
             )}
+            {undoNote && <p role="status" className="text-[12px] text-[#4cc38a]">{undoNote}</p>}
             {/* Content list */}
             {fileError && (
               <p role="alert" className="text-sm text-red-400">

@@ -1,3 +1,4 @@
+import { DuplicateDialog } from "./components/InstanceExtras";
 import { useNavHistory } from "./navHistory";
 import {SidebarGrip} from "./components/Appearance"
 import {BatchControl} from "./components/Downloads"
@@ -598,15 +599,8 @@ export const App: React.FC = () => {
     setConfig(saved);
   };
 
-  const handleDuplicate = async (inst: Instance) => {
-    try {
-      const copy = await api.duplicateInstance(inst.id, `${inst.name} copy`);
-      await refreshInstances();
-      setActiveInstanceId(copy.id);setDetailId(null);
-    } catch (err) {
-      notify(String(err), "error");
-    }
-  };
+  const [duplicating, setDuplicating] = useState<Instance | null>(null);
+  const handleDuplicate = (inst: Instance) => setDuplicating(inst);
 
   const handleDelete = async (inst: Instance) => {
     try {
@@ -857,6 +851,9 @@ export const App: React.FC = () => {
           }}
         />
       )}
+
+      {duplicating && <DuplicateDialog instance={duplicating} notify={notify} close={() => setDuplicating(null)}
+        done={async copy => { await refreshInstances(); setActiveInstanceId(copy.id); setDetailId(null); }} />}
 
       <ModHelper ref={modHelper} instances={instances} launch={handleLaunch} notify={notify} />
 

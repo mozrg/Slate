@@ -413,12 +413,12 @@ pub async fn delete_instance(
 
 #[tauri::command]
 pub async fn duplicate_instance(
-    state: State<'_, AppState>, instance_id: String, new_name: String,
+    state: State<'_, AppState>, instance_id: String, new_name: String, skip: Option<Vec<String>>,
 ) -> Result<Instance,String> {
     let _guard=crate::workshop::lock(&instance_id)?;
     if state.running.lock().await.contains_key(&instance_id){return Err("Сначала закройте игру".into())}
     let store=state.storage.clone();
-    tokio::task::spawn_blocking(move||crate::maintenance::duplicate(&store,&instance_id,&new_name))
+    tokio::task::spawn_blocking(move||crate::maintenance::duplicate(&store,&instance_id,&new_name,&skip.unwrap_or_default()))
         .await.map_err(|e|e.to_string())?.map_err(map_err)
 }
 
