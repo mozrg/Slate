@@ -1,0 +1,315 @@
+/* Tonal surfaces keep the rounded edges clean at fractional Windows scaling. */
+.instance-page {
+  --surface: var(--custom-card, var(--bg-card));
+  container-type: inline-size;
+  background-clip: padding-box;
+}
+.instance-page :is(.border, .border-t, .border-b, .border-r, .border-l),
+.instance-page button[class~="bg-white/5"] {
+  border-color: transparent;
+}
+.instance-page :is(.surface-active, .btn-secondary-highlight, .btn-primary-highlight) {
+  box-shadow: none;
+}
+.instance-page .library-add {
+  background: var(--custom-button, var(--text-primary));
+  color: var(--bg-page);
+}
+.instance-page .library-add:hover {
+  filter: brightness(0.91);
+}
+.library-switch,
+.instance-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--surface);
+}
+.library-switch button,
+.instance-tabs button,
+.instance-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.library-switch button {
+  width: 34px;
+  height: 29px;
+  padding: 0;
+}
+.instance-action {
+  background: var(--bg-raised);
+}
+.library-switch button:hover,
+.instance-tabs button:hover,
+.instance-action:hover {
+  background: var(--bg-raised-hover);
+  color: var(--text-primary);
+}
+.library-switch [aria-pressed="true"],
+.instance-tabs [aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+}
+.instance-action:disabled {
+  opacity: 0.55;
+}
+.instance-tools {
+  min-width: 0;
+}
+.instance-tabs {
+  flex-wrap: wrap;
+}
+.instance-tabs button {
+  flex: 1;
+}
+.instance-panel {
+  background: var(--surface);
+  padding: 18px;
+  border-radius: var(--card-radius, 14px);
+  margin-top: 12px;
+}
+.instance-panel input {
+  min-height: 34px;
+}
+.instance-panel .instance-action.update-ready {
+  color: var(--accent);
+}
+.instance-hero {
+  background-clip: padding-box;
+  isolation: isolate;
+}
+.detail-art,
+.instance-hero img.h-32 {
+  width: 224px;
+  height: 112px;
+  border-radius: 11px;
+  overflow: hidden;
+}
+.detail-art svg,
+.library-art > svg,
+.library-art > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.detail-art svg {
+  background: var(--pack-tone);
+}
+.instance-library {
+  display: grid;
+  gap: 14px;
+  isolation: isolate;
+  overflow-anchor: none;
+}
+.library-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr));
+}
+.library-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.library-card {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--text-primary);
+  border-radius: var(--card-radius, 14px);
+  user-select: none;
+  transition: background-color calc(140ms * var(--motion-scale, 1)) ease;
+}
+.library-grid .library-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "art art" "meta meta" "stats actions";
+  align-items: center;
+  padding: 8px 8px 11px;
+}
+.library-list .library-card {
+  grid-template-columns: 128px minmax(0, 1fr) auto auto;
+  grid-template-areas: "art meta stats actions";
+  padding: 8px 12px 8px 8px;
+  align-items: center;
+  gap: 20px;
+}
+.library-card:hover,
+.library-card:focus-within {
+  background: var(--bg-raised);
+}
+.library-art {
+  grid-area: art;
+  position: relative;
+  height: clamp(112px, 14cqw, 170px);
+  border-radius: calc(var(--card-radius, 14px) * 0.68);
+  overflow: hidden;
+}
+.library-list .library-art {
+  height: 64px;
+}
+.library-meta {
+  grid-area: meta;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.library-grid .library-meta {
+  padding: 13px 8px 9px;
+}
+.library-list .library-meta > div + div {
+  padding-left: 23px;
+}
+.library-stats {
+  grid-area: stats;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.library-stats span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.library-grid .library-stats {
+  padding-left: 8px;
+}
+.library-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 4px;
+  position: relative;
+  z-index: 2;
+}
+.library-actions button,
+.library-edit {
+  height: 32px;
+  width: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.library-more {
+  color: var(--text-secondary);
+}
+.library-more:hover {
+  background: var(--bg-raised-hover);
+  color: var(--text-primary);
+}
+.library-play {
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  color: var(--accent);
+}
+.library-play:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.library-picker {
+  display: flex;
+  position: absolute;
+  z-index: 2;
+  right: 7px;
+  top: 7px;
+  gap: 4px;
+}
+.library-edit {
+  background: rgba(10, 14, 18, 0.66);
+  color: #e8e9ea;
+  backdrop-filter: blur(8px);
+  height: 28px;
+  width: 28px;
+}
+.library-edit:hover,
+.library-edit:focus-within {
+  background: #121519;
+  color: var(--accent);
+}
+.library-picker [role="alert"] {
+  position: absolute;
+  right: 0;
+  top: 32px;
+  min-width: 110px;
+  padding: 4px;
+  background: var(--bg-sidebar);
+  font-size: 11px;
+}
+.instance-library .library-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  cursor: grab;
+  touch-action: none;
+  border-radius: inherit;
+  scale: 1 !important;
+}
+.instance-library[data-dragging] .library-card {
+  transition: translate calc(175ms * var(--motion-scale, 1)) var(--ease-slate);
+  will-change: translate;
+}
+.instance-library[data-dragging] .library-card[data-lifted] {
+  transition: none;
+  z-index: 5;
+  box-shadow:
+    0 16px 42px #0007,
+    0 3px 8px #0004;
+  background: var(--bg-raised-hover);
+}
+.library-card[data-lifted] .library-open {
+  cursor: grabbing;
+}
+@container (max-width:820px) {
+  .instance-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .library-list .library-card {
+    gap: 12px;
+    grid-template-columns: 104px minmax(0, 1fr) auto auto;
+  }
+  .library-list .library-art {
+    height: 58px;
+  }
+  .instance-hero > div:first-child {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .instance-hero > div:first-child > div:last-child {
+    flex-direction: row;
+    align-items: center;
+  }
+  .instance-hero .detail-art,
+  .instance-hero img.h-32 {
+    height: 84px;
+    width: 200px;
+  }
+}
+@container (max-width:640px) {
+  .library-list .library-card {
+    grid-template-columns: 82px minmax(0, 1fr) auto;
+    grid-template-areas: "art meta actions";
+  }
+  .library-list .library-stats {
+    display: none;
+  }
+  .instance-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .instance-panel .flex.justify-between {
+    flex-wrap: wrap;
+  }
+}

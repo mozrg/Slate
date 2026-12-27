@@ -78,8 +78,13 @@ const Row = memo(function Row({
       <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
         {locked && <LockKeyhole size={13} />}
         {detail?.next && (
-          <button title={"Версия " + detail.next} onClick={() => actions.current?.info(m)}>
+          <button
+            className="instance-action update-ready"
+            title={"Что изменилось · " + detail.next}
+            onClick={() => actions.current?.info(m)}
+          >
             <ArrowUpCircle size={16} className="text-[var(--accent)]" />
+            {detail.next}
           </button>
         )}
         <SlateSwitch
@@ -102,11 +107,13 @@ const Row = memo(function Row({
 });
 export function ModList({
   id,
+  disabled = false,
   items,
   changed,
   replace,
 }: {
   id: string;
+  disabled?: boolean;
   items: Mod[];
   changed: (force: boolean) => void;
   replace: (items: Mod[]) => void;
@@ -148,7 +155,7 @@ export function ModList({
   const latest = useRef(items);
   latest.current = items;
   function change(rows: Mod[], remove = false) {
-    if (!rows.length || busy || rows.some((m) => pending.has(name(m)))) return;
+    if (disabled || !rows.length || busy || rows.some((m) => pending.has(name(m)))) return;
     if (remove && !confirm("Переместить в корзину модов: " + rows.length + "?")) return;
     const keys = new Set(rows.map(name));
     setPending((p) => new Set([...p, ...keys]));
@@ -197,7 +204,7 @@ export function ModList({
     });
   }
   async function check(apply = false, rows?: Mod[], rollback?: string) {
-    if (busy || count.current) return;
+    if (busy || count.current || (apply && disabled)) return;
     setBusy(true);
     tell("");
     show(undefined);
@@ -253,7 +260,7 @@ export function ModList({
               JSON.stringify(required.includes(k) ? required.filter((n) => n !== k) : [...required, k]),
             ),
         ],
-        [m.enabled ? "Отключить" : "Включить", () => change([m]), busy || pending.has(k)],
+        [m.enabled ? "Отключить" : "Включить", () => change([m]), disabled || busy || pending.has(k)],
         [
           fixed ? "Снять фиксацию" : "Зафиксировать версию",
           () => {
@@ -266,18 +273,19 @@ export function ModList({
         ],
         ["Проверить обновления", () => check(), busy],
         ...(d?.next ? [["Что изменилось", () => show(d)] as [string, () => void]] : []),
-        ["Обновить", () => check(true, [m]), fixed || busy],
+        ["Обновить", () => check(true, [m]), fixed || disabled || busy],
         [
           "Откатить версию",
           () => {
             if (confirm("Вернуть предыдущую версию " + m.name + "?")) void check(true, [m], m.fileName);
           },
-          fixed || busy || d?.rollback === false,
+          fixed || disabled || busy || d?.rollback === false,
         ],
-        ["В корзину", () => change([m], true), busy],
+        ["В корзину", () => change([m], true), disabled || busy || pending.has(k)],
       ]);
     },
   };
+  const available = items.filter((m) => details[name(m)]?.next && !locks.includes(name(m)));
   function reset() {
     select(new Set());
     if (box.current) box.current.scrollTop = 0;
@@ -285,11 +293,11 @@ export function ModList({
   }
   return (
     <div className="space-y-2 text-xs">
-      <div className="flex gap-2">
+      <div className="flex gap-2 flex-wrap">
         <input
           aria-label="Поиск модов"
           placeholder="Поиск модов"
-          className="min-w-0 flex-1 px-3 rounded-lg bg-black/20 border border-white/10"
+          className="min-w-36 h-9 flex-1 px-3 rounded-lg bg-black/20"
           value={query}
           onChange={(e) => {
             search(e.target.value);
@@ -311,6 +319,19 @@ export function ModList({
             if (v === "bad" || v === "updates") void check();
           }}
         />
+        <button className="instance-action" disabled={busy || !!pending.size} onClick={() => check()}>
+          <RefreshCw size={14} />
+          Проверить обновления
+        </button>
+        {!!available.length && (
+          <button
+            className="instance-action update-ready"
+            disabled={disabled || busy || !!pending.size}
+            onClick={() => check(true, available)}
+          >
+            Обновить все · {available.length}
+          </button>
+        )}
       </div>
       <div className="flex gap-1 items-center h-9">
         <button className={btn} onClick={() => select(new Set(chosen.length ? [] : visible.map(name)))}>
@@ -322,7 +343,7 @@ export function ModList({
               title="Отключить выбранные"
               aria-label="Отключить выбранные"
               className={btn + " !px-2"}
-              disabled={busy || !!pending.size}
+              disabled={disabled || busy || !!pending.size}
               onClick={() => change(chosen.filter((m) => m.enabled))}
             >
               <PowerOff size={15} />
@@ -331,7 +352,7 @@ export function ModList({
               title="Включить выбранные"
               aria-label="Включить выбранные"
               className={btn + " !px-2"}
-              disabled={busy || !!pending.size}
+              disabled={disabled || busy || !!pending.size}
               onClick={() => change(chosen.filter((m) => !m.enabled))}
             >
               <Power size={15} />
@@ -340,7 +361,7 @@ export function ModList({
               title="Обновить выбранные"
               aria-label="Обновить выбранные"
               className={btn + " !px-2"}
-              disabled={busy || !!pending.size}
+              disabled={disabled || busy || !!pending.size}
               onClick={() => check(true, chosen)}
             >
               <RefreshCw size={15} />
@@ -349,7 +370,7 @@ export function ModList({
               title="В корзину"
               aria-label="В корзину"
               className={btn + " !px-2 hover:text-red-400"}
-              disabled={busy || !!pending.size}
+              disabled={disabled || busy || !!pending.size}
               onClick={() => change(chosen, true)}
             >
               <Trash2 size={15} />
@@ -393,7 +414,7 @@ export function ModList({
               m={m}
               index={start + i}
               locked={locks.includes(name(m))}
-              pending={busy || pending.has(name(m))}
+              pending={disabled || busy || pending.has(name(m))}
               selected={selected.has(name(m))}
               detail={details[name(m)]}
               actions={actions}

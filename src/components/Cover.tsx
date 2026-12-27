@@ -49,9 +49,9 @@ export function Cover({ id, children }: { id: string; children: React.ReactNode 
           }}
         />
       ) : (
-        <div className="max-lg:hidden">{children}</div>
+        <div className="detail-art">{children}</div>
       )}
-      <Picker id={key} />
+      <Picker id={key} hasImage={!!asset}/>
     </div>
   );
 }

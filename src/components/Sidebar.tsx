@@ -22,7 +22,7 @@ interface SidebarProps {
   t: LocaleStrings;
   appVersion: string;
   activePage: NavPage;
-  onNavigate: (page: NavPage) => void;
+  onNavigate: (page: NavPage, instanceId?:string) => void;
   instances: Instance[];
   activeInstanceId: string | null;
   onSelectInstance: (id: string) => void;
@@ -223,7 +223,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     type="button"
                     onClick={() => {
                       onSelectInstance(inst.id);
-                      onNavigate("instances");
+                      onNavigate("instances",inst.id);
                     }}
                     className={`h-8 px-2.5 rounded-[8px] border flex items-center justify-between gap-2 text-[13px] t-fast cursor-pointer ${
                       selected

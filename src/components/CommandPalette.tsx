@@ -20,7 +20,7 @@ interface CommandPaletteProps {
   t: LocaleStrings;
   instances: Instance[];
   onClose: () => void;
-  onNavigate: (page: NavPage) => void;
+  onNavigate: (page: NavPage, instanceId?:string) => void;
   onSelectInstance: (id: string) => void;
   onLaunchInstance: (inst: Instance) => void;
   onCreateInstance: () => void;
@@ -92,7 +92,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         dotColor: inst.accentColor || loaderDotColor(inst.loader),
         run: () => {
           onSelectInstance(inst.id);
-          onNavigate("instances");
+          onNavigate("instances",inst.id);
           onClose();
         },
       })),

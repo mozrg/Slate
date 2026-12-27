@@ -1,3 +1,4 @@
+import {ImagePlus,X as RemoveImage} from "lucide-react"
 import { useEffect, useState } from "react";
 import { SlateMark } from "./SlateVisuals";
 import type { Instance } from "../types";
@@ -74,7 +75,7 @@ export function useMedia(id: string) {
   }, [id]);
   return asset;
 }
-export function Picker({ id, video = false }: { id: string; video?: boolean }) {
+export function Picker({ id, video = false, compact=false,hasImage=true }: { id: string; video?: boolean;compact?:boolean;hasImage?:boolean }) {
   const [error, set] = useState("");
   async function save(file: File | null) {
     try {
@@ -87,12 +88,12 @@ export function Picker({ id, video = false }: { id: string; video?: boolean }) {
     }
   }
   return (
-    <div className="flex items-center gap-2">
-      <label className={btn}>
-        {video?"Фон · фото или видео":"Обложка"}
+    <div className={compact?"library-picker":"flex items-center gap-2"}>
+      <label className={compact?"library-edit":btn} title={compact?"Изменить обложку":undefined}>
+        {compact?<ImagePlus size={15}/>:video?"Фон · фото или видео":"Обложка"}
         <input
           type="file"
-          className="hidden"
+          aria-label={video?"Фон":"Изменить обложку"} className="sr-only"
           accept={"image/png,image/jpeg,image/webp" + (video ? ",video/mp4,video/webm" : "")}
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -101,10 +102,10 @@ export function Picker({ id, video = false }: { id: string; video?: boolean }) {
           }}
         />
       </label>
-      <button className={btn} onClick={() => save(null)}>
-        Убрать
-      </button>
-      {error}
+      {hasImage&&<button className={compact?"library-edit":btn} aria-label="Убрать обложку" title={compact?"Убрать обложку":undefined} onClick={() => save(null)}>
+        {compact?<RemoveImage size={14}/>:"Убрать"}
+      </button>}
+      {error&&<span role="alert">{error}</span>}
     </div>
   );
 }

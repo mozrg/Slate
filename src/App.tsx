@@ -7,7 +7,7 @@ import {listen as listenInvites} from "@tauri-apps/api/event";
 import { Downloads } from "./components/Downloads";
 import { Wallpaper,compact,MiniPlayer } from "./components/Personalize";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "./api";
+import { api,isTauri } from "./api";
 import { LOCALES } from "./i18n";
 import type {
   AppConfig,
@@ -66,6 +66,7 @@ const IDLE_COOP: CoopStatus = {
 
 export const App: React.FC = () => {
   const [updateShortcut, setUpdateShortcut] = useState(0);
+  const [detailId,setDetailId]=useState<string|null>(null);
   const [activePage, setActivePage] = useState<NavPage>("instances");
   const [appVersion, setAppVersion] = useState("0.3.0");
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -123,6 +124,7 @@ export const App: React.FC = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [invite,setInvite]=useState<{name:string,code:string}>();
   useEffect(()=>{
+    if(!isTauri())return;
     const off=listenInvites<{name:string,code:string}>("friend-invite",event=>setInvite(event.payload));
     return ()=>{void off.then(f=>f()).catch(()=>{})}
   },[]);
@@ -274,7 +276,7 @@ export const App: React.FC = () => {
     async (res: ImportResult) => {
       await refreshInstances();
       if (res.createdInstance) {
-        setActiveInstanceId(res.createdInstance.id);
+        setActiveInstanceId(res.createdInstance.id);setDetailId(res.createdInstance.id);
         setActivePage("instances");
         notify(`${t.browse.modpackInstalledNotice}: ${res.createdInstance.name}`);
       } else if (res.imported.length > 0) {
@@ -526,7 +528,7 @@ export const App: React.FC = () => {
       }
       if (
         e.key === "Enter" &&
-        activePage === "instances" &&
+        activePage === "instances" && detailId===activeInstance?.id && !e.defaultPrevented &&
         !createModalOpen &&
         !urlImportOpen &&
         !pendingImportFiles &&
@@ -551,7 +553,7 @@ export const App: React.FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    activePage,
+    activePage,detailId,
     createModalOpen,
     urlImportOpen,
     pendingImportFiles,
@@ -586,7 +588,7 @@ export const App: React.FC = () => {
     try {
       const copy = await api.duplicateInstance(inst.id, `${inst.name} copy`);
       await refreshInstances();
-      setActiveInstanceId(copy.id);
+      setActiveInstanceId(copy.id);setDetailId(null);
     } catch (err) {
       notify(String(err), "error");
     }
@@ -594,14 +596,17 @@ export const App: React.FC = () => {
 
   const handleDelete = async (inst: Instance) => {
     try {
+      if(!confirm("Удалить сборку «"+inst.name+"» вместе с её файлами?"))return;
       await api.deleteInstance(inst.id);
+      setDetailId(current=>current===inst.id?null:current);
       await refreshInstances();
     } catch (err) {
       notify(String(err), "error");
     }
   };
 
-  const handleNavigate = (page: NavPage) => {
+  const handleNavigate = (page: NavPage, instanceId?:string) => {
+    if(page==="instances")setDetailId(instanceId??null);
     setActivePage(page);
     if (page === "console") setUnreadErrors(0);
   };
@@ -638,7 +643,7 @@ export const App: React.FC = () => {
           activePage={activePage}
           onNavigate={handleNavigate}
           instances={instances}
-          activeInstanceId={activeInstance?.id ?? null}
+          activeInstanceId={activePage==="instances"?detailId:activeInstance?.id??null}
           onSelectInstance={handleSelectInstance}
           accounts={accounts}
           activeAccount={activeAccount}
@@ -656,6 +661,7 @@ export const App: React.FC = () => {
           {activePage === "instances" && (
             <InstancesView
               key="instances" onReorder={reorder}
+              detailId={detailId} onBack={()=>setDetailId(null)}
               t={t}
               lang={lang}
               instances={instances}
@@ -664,7 +670,7 @@ export const App: React.FC = () => {
               javaRuntimes={javaRuntimes}
               preparingId={preparingId}
               activeDownload={activeDownload}
-              onSelectInstance={handleSelectInstance}
+              onSelectInstance={id=>{setDetailId(id);void handleSelectInstance(id)}}
               onLaunch={handleLaunch}
               onStop={handleStop}
               onOpenCreate={() => setCreateModalOpen(true)}
@@ -692,7 +698,7 @@ export const App: React.FC = () => {
               }}
               onInstalledModpack={(inst) => {
                 refreshInstances();
-                setActiveInstanceId(inst.id);
+                setActiveInstanceId(inst.id);setDetailId(inst.id);
                 setActivePage("instances");
                 notify(`${t.browse.modpackInstalledNotice}: ${inst.name}`);
               }}
@@ -797,7 +803,7 @@ export const App: React.FC = () => {
           onCreated={(created) => {
             setCreateModalOpen(false);
             refreshInstances();
-            setActiveInstanceId(created.id);
+            setActiveInstanceId(created.id);setDetailId(created.id);setActivePage("instances");
           }}
         />
       )}
