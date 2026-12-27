@@ -220,7 +220,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
 
         <form
           onSubmit={handleSubmit}
-          className="flex flex-col gap-4 overflow-y-auto pr-1"
+          className="flex flex-col gap-4 min-h-0 overflow-y-auto -m-2 p-2 instance-form"
         >
           {/* Name */}
           <div className="flex flex-col gap-1.5">
@@ -578,7 +578,7 @@ export const EditInstanceModal: React.FC<EditInstanceModalProps> = ({
 
         <form
           onSubmit={handleSave}
-          className="flex flex-col gap-4 overflow-y-auto pr-1"
+          className="flex flex-col gap-4 min-h-0 overflow-y-auto -m-2 p-2 instance-form"
         >
           {/* Icon + Name row */}
           <div className="flex items-end gap-3">

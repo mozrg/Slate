@@ -217,7 +217,7 @@ export function InstanceTools({
       <nav className="instance-tabs" aria-label="Разделы сборки">
         {tabs.map(([id, label, Icon]) => (
           <button key={id} disabled={busy} aria-pressed={tab === id} onClick={() => select(id)}>
-            <Icon size={16} />
+            <Icon size={16} strokeWidth={1.5} />
             {label}
           </button>
         ))}
@@ -310,7 +310,7 @@ export function InstanceTools({
                   </button>
                   <Shot key={zoom} id={instanceId} name={zoom} open={() => setZoom("")} />
                 </div>
-              ) : (
+              ) : !!files.length && (
                 <div className="grid grid-cols-3 gap-3">
                   {files.slice(page * 6, page * 6 + 6).map((name) => (
                     <Shot key={name} name={name} id={instanceId} open={() => setZoom(name)} />
@@ -351,9 +351,11 @@ export function InstanceTools({
               </button>
             </>
           )}
-          <div role="status" className="break-all empty:hidden">
-            {error ? <span className="text-red-300">{error}</span> : message}
-          </div>
+          {(error || message) && (
+            <div role="status" className="break-all">
+              {error ? <span className="text-red-300">{error}</span> : message}
+            </div>
+          )}
         </div>
       )}
     </section>

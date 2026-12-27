@@ -15,6 +15,7 @@ mod launcher;
 mod loaders;
 mod models;
 mod modcheck;
+mod mod_icon;
 mod mods;
 mod mojang;
 mod multiplayer;
@@ -119,6 +120,7 @@ pub fn run() {
             mods::extra::mod_updates,
             commands::install_modpack,
             commands::list_installed_content,
+            mod_icon::installed_icon,
             commands::toggle_installed_content,
             commands::delete_installed_content,
             commands::inspect_local_files,

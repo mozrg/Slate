@@ -135,7 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside className="w-[252px] shrink-0 bg-[#0f0f10] border-r border-[rgba(237,237,237,0.08)] flex flex-col select-none">
+    <aside id="slate-sidebar" className="w-[252px] shrink-0 bg-[#0f0f10] border-r border-[rgba(237,237,237,0.08)] flex flex-col select-none">
       {/* Brand header */}
       <div className="px-4 pt-4 pb-3 flex items-center justify-between">
         <div className="slate-brand flex items-center gap-2.5">
@@ -182,7 +182,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const isActive = activePage === item.id;
             return (
               <button
-                key={item.id}
+                key={item.id} aria-current={isActive?"page":undefined}
                 type="button"
                 onClick={() => onNavigate(item.id)}
                 className={`h-9 px-2.5 rounded-[8px] border flex items-center justify-between text-[14px] t-fast cursor-pointer ${

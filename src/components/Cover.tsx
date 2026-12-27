@@ -1,3 +1,7 @@
+import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "../api";
+import type { InstalledMod } from "../types";
+import { Package } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { Picker, useMedia } from "./Personalize";
 
@@ -13,7 +17,7 @@ export function Cover({ id, children }: { id: string; children: React.ReactNode 
     };
   }, [asset?.url]);
   return (
-    <div ref={ref} className="grid gap-1 justify-items-end">
+    <div ref={ref} className="detail-cover">
       {asset ? (
         <img
           className="h-32 w-64 rounded-xl object-cover"
@@ -51,12 +55,12 @@ export function Cover({ id, children }: { id: string; children: React.ReactNode 
       ) : (
         <div className="detail-art">{children}</div>
       )}
-      <Picker id={key} hasImage={!!asset}/>
+      <Picker id={key} compact hasImage={!!asset} />
     </div>
   );
 }
 
-export function ModIcon({ src }: { src: string }) {
+function ModIcon({ src, onError }: { src: string; onError: () => void }) {
   const [url, set] = useState("");
   useEffect(() => {
     let active = true,
@@ -91,5 +95,58 @@ export function ModIcon({ src }: { src: string }) {
       URL.revokeObjectURL(object);
     };
   }, [src]);
-  return <img alt="" className="size-8 rounded-lg" src={url || undefined} />;
+  return (
+    <img
+      alt=""
+      className="absolute inset-0 size-8 object-contain rounded-lg bg-[var(--bg-raised)]"
+      onError={onError}
+      src={url || undefined}
+    />
+  );
+}
+
+const localIcons = new WeakMap<InstalledMod, Promise<string | null>>();
+function readIcon(instanceId: string, item: InstalledMod) {
+  let pending = localIcons.get(item);
+  if (!pending) {
+    pending = invoke<string | null>("installed_icon", { instanceId, fileName: item.fileName }).catch(
+      () => null,
+    );
+    localIcons.set(item, pending);
+  }
+  return pending;
+}
+export function InstalledIcon({ instanceId, item }: { instanceId: string; item: InstalledMod }) {
+  const [failed, setFailed] = useState(false);
+  const [local, setLocal] = useState<string | null>(null);
+  const remote = failed ? null : item.iconUrl;
+  useEffect(() => {
+    if (remote || !isTauri() || item.contentKind !== "mod") return;
+    let alive = true;
+    const delay = setTimeout(
+      () =>
+        readIcon(instanceId, item).then((image) => {
+          if (alive) setLocal(image);
+        }),
+      60,
+    );
+    return () => {
+      alive = false;
+      clearTimeout(delay);
+    };
+  }, [item, instanceId, remote]);
+  return (
+    <span
+      aria-hidden
+      className="relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--bg-raised)] text-[var(--text-muted)]"
+    >
+      {remote ? (
+        <ModIcon src={remote} onError={() => setFailed(true)} />
+      ) : local ? (
+        <img className="size-8 object-contain" src={local} alt="" onError={() => setLocal(null)} />
+      ) : (
+        <Package size={16} strokeWidth={1.5} />
+      )}
+    </span>
+  );
 }

@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpCircle, Minus, Radio, Square, X } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, ArrowUpCircle, Minus, Radio, Square, X } from "lucide-react";
 import { api } from "../api";
 import type {
   CoopStatus,
@@ -13,6 +13,8 @@ import { formatSpeed } from "../utils/format";
 import { SlateSpinner } from "./SlateUI";
 
 interface TitleBarProps {
+  sidebarHidden: boolean;
+  onToggleSidebar: () => void;
   t: LocaleStrings;
   activePage: NavPage;
   runningInstance: Instance | undefined;
@@ -26,6 +28,7 @@ interface TitleBarProps {
 
 export const TitleBar: React.FC<TitleBarProps> = ({
   t,
+  sidebarHidden, onToggleSidebar,
   activePage,
   runningInstance,
   coopStatus,
@@ -51,13 +54,18 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   return (
     <header
       data-tauri-drag-region
-      className="h-11 shrink-0 bg-[#0f0f10] border-b border-[rgba(237,237,237,0.08)] flex items-center justify-between pl-4 pr-2 select-none"
+      className="h-11 shrink-0 bg-[#0f0f10] border-b border-[rgba(237,237,237,0.08)] flex items-center justify-between pl-2 pr-2 select-none"
     >
       {/* Left context breadcrumb + live telemetry */}
       <div
         data-tauri-drag-region
-        className="flex items-center gap-3 min-w-0 text-[12px]"
-      >
+        className="flex items-center gap-2 min-w-0 text-[12px]">
+        <button className="size-8 grid place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-white cursor-pointer"
+          title={(sidebarHidden?"Показать панель":"Скрыть панель")+" · Ctrl+B"}
+          aria-label={sidebarHidden?"Показать панель":"Скрыть панель"} aria-expanded={!sidebarHidden}
+          aria-controls="slate-sidebar" onClick={onToggleSidebar}>
+          {sidebarHidden?<PanelLeftOpen size={16} strokeWidth={1.5}/>:<PanelLeftClose size={16} strokeWidth={1.5}/>}
+        </button>
         <div
           data-tauri-drag-region
           className="flex items-center gap-2 text-[#85858b]"

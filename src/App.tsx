@@ -66,6 +66,11 @@ const IDLE_COOP: CoopStatus = {
 
 export const App: React.FC = () => {
   const [updateShortcut, setUpdateShortcut] = useState(0);
+  const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("slate.sidebar.hidden") === "1");
+  const toggleSidebar = useCallback(() => setSidebarHidden((value) => !value), []);
+  useEffect(() => {
+    localStorage.setItem("slate.sidebar.hidden", sidebarHidden ? "1" : "0");
+  }, [sidebarHidden]);
   const [detailId,setDetailId]=useState<string|null>(null);
   const [activePage, setActivePage] = useState<NavPage>("instances");
   const [appVersion, setAppVersion] = useState("0.3.0");
@@ -521,6 +526,12 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyB" && !e.repeat &&
+          !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable=true]"))) {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((open) => !open);
@@ -622,7 +633,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {!mini && <TitleBar
+      {!mini && <TitleBar sidebarHidden={sidebarHidden} onToggleSidebar={toggleSidebar}
         t={t}
         activePage={activePage}
         runningInstance={runningInstance}
@@ -637,6 +648,7 @@ export const App: React.FC = () => {
         restore={()=>{setMini(false);void compact(false).catch(e=>notify(String(e),"error"))}}
         start={handleLaunch} stop={handleStop} preparing={preparingId}/>}
       <div className="flex-1 flex min-h-0 overflow-hidden" style={{display:mini?"none":undefined}}>
+        {!sidebarHidden&&<>
         <Sidebar edit={setEditingInstance} duplicate={handleDuplicate} remove={handleDelete}
           t={t}
           appVersion={appVersion}
@@ -656,6 +668,7 @@ export const App: React.FC = () => {
         />
 
         <SidebarGrip/>
+        </>}
         <main className="flex-1 min-w-0 bg-[#141415] overflow-hidden relative">
           {!runningInstance&&<Wallpaper/>}<Overlays/>
           {activePage === "instances" && (

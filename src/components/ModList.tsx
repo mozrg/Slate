@@ -1,5 +1,5 @@
 import { api, isTauri } from "../api";
-import { ModIcon } from "./Cover";
+import { InstalledIcon } from "./Cover";
 import React, { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { LockKeyhole, Trash2, ArrowUpCircle, Power, PowerOff, RefreshCw } from "lucide-react";
@@ -26,6 +26,7 @@ type Actions = {
 };
 const height = 56;
 const Row = memo(function Row({
+  instanceId,
   m,
   index,
   selected,
@@ -34,6 +35,7 @@ const Row = memo(function Row({
   detail,
   actions,
 }: {
+  instanceId: string;
   m: Mod;
   index: number;
   selected: boolean;
@@ -67,7 +69,11 @@ const Row = memo(function Row({
       onClick={(e) => actions.current?.select(e, index)}
       className="absolute inset-x-0 h-[52px] rounded-lg flex gap-2 items-center px-2 select-none cursor-pointer hover:bg-white/5 aria-selected:bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
     >
-      {m.iconUrl && <ModIcon src={m.iconUrl} />}
+      <InstalledIcon
+        key={m.fileName + ":" + m.sizeBytes + ":" + m.iconUrl}
+        instanceId={instanceId}
+        item={m}
+      />
       <div className="min-w-0 flex-1">
         <div className={"truncate text-[13px] " + (m.enabled ? "" : "opacity-50 line-through")}>{m.name}</div>
         <div className="truncate text-[11px] text-white/50">
@@ -410,6 +416,7 @@ export function ModList({
         <div className="relative" style={{ height: visible.length * height }}>
           {visible.slice(start, start + 14).map((m, i) => (
             <Row
+              instanceId={id}
               key={name(m)}
               m={m}
               index={start + i}

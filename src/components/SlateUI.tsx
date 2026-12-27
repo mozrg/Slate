@@ -1,6 +1,24 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Minus, Plus, Search } from "lucide-react";
+import { Check, ChevronDown, Minus, Plus, Search, LayoutGrid, List } from "lucide-react";
+
+type LayoutMode = "grid" | "list";
+export function ViewSwitch({ mode, onChange, label }: {
+  mode: LayoutMode;
+  onChange: (mode: LayoutMode) => void;
+  label: string;
+}) {
+  return (
+    <div className="library-switch" role="group" aria-label={label}>
+      {([["grid", "Сетка", LayoutGrid], ["list", "Список", List]] as const).map(([id, title, Icon]) => (
+        <button type="button" key={id} title={title} aria-label={title} aria-pressed={mode === id}
+          onClick={() => onChange(id)}>
+          <Icon size={16} strokeWidth={1.5} />
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /* ── Custom Geometric Spinner ──────────────────────────────────────────────── */
 export const SlateSpinner: React.FC<{

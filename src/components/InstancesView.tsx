@@ -3,8 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "../api";
 import { Skeleton, useSession, useScroll } from "./WorkspaceUI";
 import { ModList } from "./ModList";
-import { Cover } from "./Cover";
-import { ArrowLeft, LayoutGrid, List } from "lucide-react";
+import { Cover, InstalledIcon } from "./Cover";
+import { ArrowLeft } from "lucide-react";
 import { InstanceLibrary, Landscape } from "./InstanceLibrary";
 import type { InstanceTab } from "./InstanceTools";
 import { Minimize2 } from "lucide-react";
@@ -34,7 +34,7 @@ import type {
 } from "../types";
 import type { LocaleStrings } from "../i18n";
 import { InstanceDiorama, PlayerHead } from "./SlateVisuals";
-import { SlateSegmented, SlateSpinner, SlateSwitch } from "./SlateUI";
+import { ViewSwitch, SlateSegmented, SlateSpinner, SlateSwitch } from "./SlateUI";
 import { formatBytes, formatPlaytime, formatSpeed, loaderDisplayName, loaderDotColor } from "../utils/format";
 
 export interface InstancesViewProps {
@@ -163,27 +163,10 @@ export function InstancesView(props: InstancesViewProps) {
                   {t.import.addByUrl}
                 </button>
               </div>
-              <div className="library-switch" role="group" aria-label="Вид библиотеки">
-                {(
-                  [
-                    ["grid", "Сетка", LayoutGrid],
-                    ["list", "Список", List],
-                  ] as const
-                ).map(([id, label, Icon]) => (
-                  <button
-                    key={id}
-                    title={label}
-                    aria-label={label}
-                    aria-pressed={mode === id}
-                    onClick={() => {
-                      localStorage.setItem("slate.library.view", id);
-                      setMode(id);
-                    }}
-                  >
-                    <Icon size={16} />
-                  </button>
-                ))}
-              </div>
+              <ViewSwitch label="Вид библиотеки" mode={mode} onChange={(id) => {
+                localStorage.setItem("slate.library.view", id);
+                setMode(id);
+              }} />
             </div>
             <InstanceLibrary key={mode} mode={mode} {...props} />
           </>
@@ -410,8 +393,8 @@ function InstanceDetail({
           }
           className="rounded-[16px] bg-[#19191b] overflow-hidden instance-hero"
         >
-          <div className="p-6 flex max-lg:flex-col max-lg:items-stretch items-center justify-between gap-6">
-            <div className="flex-1 min-w-0 flex flex-col gap-5">
+          <div className="p-6 flex items-center justify-between gap-5">
+            <div className="flex-1 min-w-0 flex flex-col gap-4">
               {/* Meta status line */}
               <div className="flex items-center gap-2.5 text-[12px] font-mono-num">
                 <span
@@ -466,7 +449,7 @@ function InstanceDetail({
               </div>
 
               {/* Quiet numeric stats strip */}
-              <div className="grid grid-cols-4 gap-4 max-w-[600px]">
+              <div className="instance-facts">
                 <div className="flex flex-col gap-1">
                   <span className="text-[12px] text-[#85858b]">{t.instances.modsCount}</span>
                   <span className="text-[18px] leading-6 font-medium font-mono-num text-[#ededed]">
@@ -496,7 +479,7 @@ function InstanceDetail({
               </div>
 
               {/* Actions row */}
-              <div className="flex items-center flex-wrap gap-2.5 pt-1">
+              <div className="instance-actions flex items-center flex-wrap gap-2">
                 {activeInstance.isRunning ? (
                   <button
                     type="button"
@@ -557,7 +540,7 @@ function InstanceDetail({
             </div>
 
             {/* Right Material Moment */}
-            <div className="flex flex-col max-lg:flex-row items-end justify-between self-stretch shrink-0 gap-2">
+            <div className="flex flex-col items-end justify-between self-stretch shrink-0 gap-3">
               <Cover key={activeInstance.id} id={activeInstance.id}>
                 <Landscape id={activeInstance.id} />
               </Cover>
@@ -728,6 +711,7 @@ function InstanceDetail({
                     style={{ "--stagger-i": idx } as React.CSSProperties}
                     className="h-12 px-3 rounded-[8px] hover:bg-[#232325]/60 flex items-center justify-between gap-3 t-fast"
                   >
+                    <InstalledIcon item={item} instanceId={activeInstance.id} />
                     <div className="min-w-0 flex-1">
                       <div
                         className={`text-[13px] font-medium truncate t-fast ${
