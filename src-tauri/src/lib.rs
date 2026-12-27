@@ -13,6 +13,7 @@ mod java;
 mod launcher;
 mod loaders;
 mod models;
+mod modcheck;
 mod mods;
 mod mojang;
 mod multiplayer;
@@ -91,6 +92,8 @@ pub fn run() {
             commands::list_loader_versions,
             commands::detect_java_runtimes,
             commands::download_java_runtime,
+            modcheck::mod_graph,
+            modcheck::set_enabled_mods,
             commands::launch_instance,
             workshop::instance_tool,
             maintenance::auto_cleanup,

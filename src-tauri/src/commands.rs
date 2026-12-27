@@ -432,6 +432,8 @@ pub fn open_folder(state: State<'_, AppState>, target: String) -> Result<(), Str
         other => {
             if let Some(id) = other.strip_prefix("instance:") {
                 state.storage.instance_dir(id)
+            } else if let Some(id) = other.strip_prefix("crash:") {
+                state.storage.instance_dir(id).join("crash-reports")
             } else if let Some(id) = other.strip_prefix("mods:") {
                 state.storage.instance_dir(id).join("mods")
             } else {

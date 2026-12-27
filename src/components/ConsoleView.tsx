@@ -1,4 +1,4 @@
-import { cleanLog, diagnosis } from "../diagnostics";
+import { cause, cleanLog, diagnosis } from "../diagnostics";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Search, Trash2 } from "lucide-react";
 import type { GameLogEvent, GameStatusEvent, Instance } from "../types";
@@ -11,6 +11,10 @@ interface ConsoleViewProps {
   lastStatus: GameStatusEvent | null;
   runningInstance: Instance | undefined;
   onClear: () => void;
+  onSettings: (instanceId: string) => void;
+  onSafeLaunch: (instanceId: string) => void;
+  onFindMod: (instanceId: string) => void;
+  onOpenReports: (instanceId: string) => void;
 }
 
 type LogLevelFilter = "ALL" | "INFO" | "WARN" | "ERROR";
@@ -21,6 +25,10 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   lastStatus,
   runningInstance,
   onClear,
+  onSettings,
+  onSafeLaunch,
+  onFindMod,
+  onOpenReports,
 }) => {
   const [filterText, setFilterText] = useState("");
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>("ALL");
@@ -55,10 +63,20 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
 
   return (
     <div className="h-full flex flex-col px-8 py-6 gap-4 overflow-hidden animate-page-enter">
-      {crash && <aside className="rounded-xl border border-red-400/25 bg-red-400/5 p-4 flex gap-4 items-center text-sm">
-        <div className="flex-1"><strong>Minecraft завершился с ошибкой {lastStatus?.exitCode}</strong>
-          <p className="mt-1 text-white/70">{diagnosis(crash.map(l=>l.line).join("\n"))}</p></div>
-        <button className="rounded-lg bg-white/10 px-3 py-2 hover:bg-white/15 cursor-pointer" onClick={()=>handleCopy(crash)}>{copied?"Скопировано":"Скопировать лог"}</button>
+      {crash && lastStatus && <aside className="rounded-xl border border-red-400/25 bg-red-400/5 p-4 text-sm shrink-0">
+        <strong>Minecraft завершился с ошибкой {lastStatus.exitCode}</strong>
+        <p className="mt-1 text-white/70">{diagnosis(crash.map(l=>l.line).join("\n"))}</p>
+        {cause(crash.map(l=>l.line).join("\n")) && <p className="mt-1 font-mono-num text-[11px] text-red-300 break-all select-text">{cause(crash.map(l=>l.line).join("\n"))}</p>}
+        <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
+          {([
+            ["Java и память", () => onSettings(lastStatus.instanceId)],
+            ["Запустить без модов", () => onSafeLaunch(lastStatus.instanceId)],
+            ["Найти проблемный мод", () => onFindMod(lastStatus.instanceId)],
+            ["Папка crash-reports", () => onOpenReports(lastStatus.instanceId)],
+            [copied ? "Скопировано" : "Скопировать лог", () => handleCopy(crash)],
+          ] as [string, () => void][]).map(([label, action]) =>
+            <button key={label} className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/15 cursor-pointer" onClick={action}>{label}</button>)}
+        </div>
       </aside>}
       {/* Header */}
       <div className="flex items-center justify-between gap-4 shrink-0">
@@ -182,7 +200,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
                   >
                     {entry.level}
                   </span>
-                  <span className={color}>{entry.line}</span>
+                  <span className={color}>{entry.line.replace(/^\[\d{2}:\d{2}:\d{2}\] \[([^\]]*)\/(?:INFO|WARN|ERROR|DEBUG|FATAL)\]/, "[$1]")}</span>
                 </div>
               );
             })}

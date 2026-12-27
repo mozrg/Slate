@@ -65,11 +65,19 @@ pub async fn launch_instance(
         &instance.mc_version,
         vanilla_profile.java_version.as_ref().map(|j| j.major_version),
     );
-    let runtimes = discover_java_runtimes(&storage);
+    let mut runtimes = discover_java_runtimes(&storage);
     let preferred = instance
         .java_path
         .as_deref()
         .or(config.default_java_path.as_deref());
+    // In auto mode, download the exact Java version instead of silently using a newer one.
+    if preferred.map_or(true, |p| p.trim().is_empty()) && !runtimes.iter().any(|r| r.major_version == req_java) {
+        emit_log(&app, &inst_id, "INFO", format!("Java {req_java} не найдена, скачиваю Eclipse Temurin {req_java}"));
+        match crate::java::download_temurin_jre(&app, &client, &storage, req_java).await {
+            Ok(_) => runtimes = discover_java_runtimes(&storage),
+            Err(e) => emit_log(&app, &inst_id, "WARN", format!("Не удалось скачать Java {req_java}: {e}")),
+        }
+    }
     let chosen_java = select_best_java(&runtimes, req_java, preferred).ok_or_else(|| {
         anyhow!(
             "Java {} not found. Download Eclipse Temurin {} in Settings.",

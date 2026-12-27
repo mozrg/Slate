@@ -33,6 +33,7 @@ import {
   CreateInstanceModal,
   EditInstanceModal,
 } from "./components/InstanceModals";
+import { ModHelper, type ModHelperHandle } from "./components/ModHelper";
 import { CommandPalette } from "./components/CommandPalette";
 import { SplashScreen } from "./components/SplashScreen";
 import { DragDropOverlay } from "./components/DragDropOverlay";
@@ -445,6 +446,8 @@ export const App: React.FC = () => {
     [instances]
   );
 
+  const modHelper = useRef<ModHelperHandle>(null);
+
   const handleLaunch = useCallback(
     async (inst: Instance, server?: string, mode?: string) => {
       if (!activeAccount) {
@@ -452,6 +455,7 @@ export const App: React.FC = () => {
         notify(t.accounts.noAccountHint, "error");
         return;
       }
+      if (!mode && modHelper.current && !(await modHelper.current.precheck(inst))) return;
       setPreparingId(inst.id);
       try {
         setLogs(prev => prev.filter(row => row.instanceId !== inst.id));
@@ -691,6 +695,10 @@ export const App: React.FC = () => {
               lastStatus={lastStatus}
               runningInstance={runningInstance}
               onClear={() => setLogs([])}
+              onSettings={(id) => setEditingInstance(instances.find((i) => i.id === id) ?? null)}
+              onSafeLaunch={(id) => { const i = instances.find((x) => x.id === id); if (i) handleLaunch(i, undefined, "safe"); }}
+              onFindMod={(id) => modHelper.current?.start(id)}
+              onOpenReports={(id) => api.openFolder("crash:" + id)}
             />
           )}
 
@@ -781,6 +789,8 @@ export const App: React.FC = () => {
           }}
         />
       )}
+
+      <ModHelper ref={modHelper} instances={instances} launch={handleLaunch} notify={notify} />
 
       {editingInstance && (
         <EditInstanceModal

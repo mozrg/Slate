@@ -1,0 +1,41 @@
+export interface ModInfo {
+  fileName: string; enabled: boolean;
+  ids: string[]; provides: string[]; requires: string[];
+}
+export const baseName = (file: string) => file.replace(/\.disabled$/, "");
+const BUILTIN = ["minecraft", "forge", "neoforge", "java", "fabricloader", "fabric-loader", "quilt_loader"];
+
+/** Duplicate ids and missing required dependencies among enabled mods. */
+export function problems(mods: ModInfo[]) {
+  const on = mods.filter(m => m.enabled);
+  const have = new Set([...BUILTIN, ...on.flatMap(m => m.provides)]);
+  const out: string[] = [];
+  const owners = new Map<string, string[]>();
+  for (const m of on) for (const id of new Set(m.ids)) owners.set(id, [...(owners.get(id) ?? []), m.fileName]);
+  for (const [id, files] of owners) if (files.length > 1) out.push(`Мод «${id}» установлен дважды: ${files.join(", ")}`);
+  for (const m of on) for (const id of new Set(m.requires))
+    if (!have.has(id)) out.push(`${m.fileName}: не найдена зависимость «${id}»`);
+  return out;
+}
+
+/** Half of the suspects plus everything they need to load. */
+export function nextRound(mods: ModInfo[], suspects: string[]) {
+  const enabled = new Set(suspects.slice(0, Math.ceil(suspects.length / 2)));
+  const queue = [...enabled];
+  while (queue.length) {
+    const name = queue.pop();
+    const mod = mods.find(m => baseName(m.fileName) === name);
+    for (const id of mod?.requires ?? []) {
+      const dep = mods.find(m => m.provides.includes(id));
+      if (dep && !enabled.has(baseName(dep.fileName))) {
+        enabled.add(baseName(dep.fileName));
+        queue.push(baseName(dep.fileName));
+      }
+    }
+  }
+  return [...enabled];
+}
+
+export function narrow(suspects: string[], enabled: string[], crashed: boolean) {
+  return suspects.filter(s => enabled.includes(s) === crashed);
+}

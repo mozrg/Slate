@@ -4,7 +4,21 @@ export function cleanLog(log: string) {
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+|\bSLATE-[\w=-]+|[\w+/=-]{48,}/g,"[скрыто]");
 }
 
+/** The line that most likely names the reason, without the log prefix. */
+export function cause(log: string) {
+  const lines = log.split("\n");
+  const hit = lines.find(l => /Caused by:/.test(l))
+    ?? lines.find(l => /Exception in thread|Could not find or load main class|[\w.]+(?:Exception|Error):/.test(l));
+  return hit ? cleanLog(hit.trim()).slice(0, 300) : null;
+}
+
 export function diagnosis(log: string) {
+  if (/ResolutionException|export package .* to module/i.test(log))
+    return "Два файла содержат одни и те же классы. Проверьте дубли модов или найдите виновника кнопкой ниже.";
+  if (/Could not find or load main class/i.test(log))
+    return "Неверная команда запуска. Уберите свои аргументы JVM и проверьте файлы игры; если не поможет, это ошибка лаунчера.";
+  if (/Pixel format not accelerated|GLFW error|OpenGL.*not supported|EXCEPTION_ACCESS_VIOLATION.*(?:nvoglv|atio|ig\w+icd)/i.test(log))
+    return "Похоже на проблему с видеодрайвером. Обновите драйвер видеокарты.";
   if (/UnsupportedClassVersionError|unsupported class file major|requires Java |class file version .*recognizes/i.test(log))
     return "Версия Java не подходит. Выберите Java, которую требует Minecraft или мод, в настройках сборки.";
   if (/OutOfMemoryError|could not reserve enough space|insufficient memory|native memory allocation/i.test(log))
