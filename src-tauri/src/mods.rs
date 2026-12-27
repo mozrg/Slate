@@ -128,6 +128,7 @@ pub async fn search_modrinth(
 
     let resp: ModrinthSearchResp = client
         .get(&url)
+        .timeout(std::time::Duration::from_secs(20))
         .send()
         .await?
         .error_for_status()?

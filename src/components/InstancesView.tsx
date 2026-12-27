@@ -1,3 +1,4 @@
+import { DependencyTree } from "./DependencyTree";
 import "./instances.css";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "../api";
@@ -216,6 +217,7 @@ function InstanceDetail({
   const cache = useRef(new Map<string, { items: InstalledMod[]; count: number; at: number }>());
   const cacheKey = activeInstance?.id + ":" + contentKind;
   const [, redraw] = useState(0);
+  const [treeFor, setTreeFor] = useState("");
   const contentItems = cache.current.get(cacheKey)?.items ?? [];
   const [loadingContent, setLoadingContent] = useState(true);
 
@@ -612,6 +614,11 @@ function InstanceDetail({
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[14px] font-medium text-[#ededed]">{t.instances.installedContent}</h3>
+              {!!contentItems.length && <span className="text-[12px] text-[#85858b] font-mono-num">
+                {contentItems.length} · {formatBytes(contentItems.reduce((sum, item) => sum + item.sizeBytes, 0))}
+              </span>}
+              {contentKind === "mod" && !!contentItems.length && <button className="instance-action" onClick={() => setTreeFor(activeInstance.id)}>Зависимости</button>}
+              {treeFor === activeInstance.id && <DependencyTree instanceId={activeInstance.id} close={() => setTreeFor("")} />}
               <button className="ml-auto instance-action" onClick={onImportFile}>
                 <Upload size={14} />
                 {t.instances.importFile}

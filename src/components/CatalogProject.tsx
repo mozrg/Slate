@@ -11,6 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
+import { Lightbox } from "./Lightbox";
+import { ProjectDescription } from "./ProjectDescription";
 import { Translation } from "./Downloads";
 import { SlateCheckbox, SlateSpinner } from "./SlateUI";
 import type { Instance, ModSearchItem, ModVersionFile } from "../types";
@@ -36,10 +38,12 @@ interface Props {
 
 function Gallery({ images }: { images: string[] }) {
   const [index, show] = useState(0);
+  const [zoom, setZoom] = useState(false);
   if (!images.length) return null;
   return (
     <figure className="catalog-gallery">
-      <img loading="lazy" src={images[index]} alt={"Снимок " + (index + 1)} />
+      <img loading="lazy" src={images[index]} alt={"Снимок " + (index + 1)} className="cursor-zoom-in" onClick={() => setZoom(true)} />
+      {zoom && <Lightbox images={images} start={index} close={() => setZoom(false)} />}
       {images.length > 1 && (
         <div>
           <button
@@ -176,6 +180,7 @@ export function CatalogProject({
                   <p className="project-categories">{item.categories.join(" · ")}</p>
                 )}
                 {!full && !!item.gallery.length && <Gallery images={item.gallery} />}
+                {full && <ProjectDescription item={item} />}
               </div>
               <section className="project-files">
                 <h3>{t.browse.versionsTitle}</h3>

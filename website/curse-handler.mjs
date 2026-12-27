@@ -5,7 +5,7 @@ export default async function handler(req, res) {
   if (req.method !== "GET") return fail(405);
   const input = new URL(req.url, "https://localhost").searchParams;
   const path = input.get("path") || "";
-  if (path !== "mods/search" && !/^mods\/[1-9]\d{0,10}\/files$/.test(path)) return fail(400);
+  if (path !== "mods/search" && !/^mods\/[1-9]\d{0,10}\/(files|description)$/.test(path)) return fail(400);
   const apiKey = process.env.CURSEFORGE_API_KEY?.trim();
   res.setHeader("X-Slate-Catalog", "1");
   if (!apiKey) return fail(503);
@@ -44,6 +44,11 @@ export default async function handler(req, res) {
     if ([401,403].includes(reply.status)) return fail(424);
     if (!reply.ok) return fail(reply.status === 429 ? 429 : 502);
     const { data, pagination } = await reply.json();
+    if (path.endsWith("/description")) {
+      if (typeof data !== "string") return fail(502);
+      res.setHeader("Cache-Control", "public, s-maxage=600");
+      return res.status(200).json({ data });
+    }
     if (!Array.isArray(data) || !pagination) return fail(502);
     res.setHeader("Cache-Control", "public, s-maxage=180, stale-while-revalidate=300");
     return res.status(200).json({ data: data.filter((x) => x.gameId === 432), pagination });

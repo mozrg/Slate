@@ -1,7 +1,7 @@
 {
   "name": "slate-launcher",
   "private": true,
-  "version": "0.3.23",
+  "version": "0.3.24",
   "type": "module",
   "scripts": {
     "release": "node release.mjs",
@@ -15,7 +15,9 @@
     "@fontsource/jetbrains-mono": "^5.2.5",
     "@tauri-apps/api": "^2.5.0",
     "@tauri-apps/plugin-opener": "^2.2.6",
+    "dompurify": "3.4.18",
     "lucide-react": "^0.487.0",
+    "marked": "17.0.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

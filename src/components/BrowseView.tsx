@@ -269,7 +269,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
     setMoreError("");
     try {
       const useFilter = matchInstance && activeInstance !== null && contentKind !== "modpack";
-      const res = await api.searchMods({
+      // One retry, and never wait forever for a lost request.
+      const request = () => Promise.race([api.searchMods({
         source: source as ModSource,
         query,
         contentKind,
@@ -278,7 +279,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
         sort,
         offset: next,
         limit: PAGE,
-      });
+      }), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 25000))]);
+      const res = await request().catch(() => request());
       if (searchKey.current !== key) return;
       const seen = new Set(items.map((i) => i.id));
       const all = [...items, ...res.items.filter((i) => !seen.has(i.id))];

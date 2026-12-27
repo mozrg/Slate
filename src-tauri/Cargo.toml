@@ -1,6 +1,6 @@
 [package]
 name = "slate-launcher"
-version = "0.3.23"
+version = "0.3.24"
 description = "Fast Minecraft launcher with offline and Microsoft accounts, skins, Modrinth/GitHub mods, smart pack import, and built-in P2P multiplayer"
 authors = ["Slate"]
 edition = "2021"

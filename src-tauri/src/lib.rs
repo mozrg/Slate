@@ -95,6 +95,7 @@ pub fn run() {
             commands::detect_java_runtimes,
             commands::download_java_runtime,
             modcheck::mod_graph,
+            curse::curseforge_description,
             modcheck::set_enabled_mods,
             modcheck::world_backups,
             modcheck::world_backup,

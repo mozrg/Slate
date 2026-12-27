@@ -237,6 +237,16 @@ async fn files(
     list.sort_by(|a, b| b.file_date.cmp(&a.file_date));
     Ok(list)
 }
+#[tauri::command]
+pub async fn curseforge_description(project_id: String) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct Body {
+        data: String,
+    }
+    let id: u64 = project_id.parse().map_err(|_| "Неверный проект".to_string())?;
+    let request_builder = api(&format!("mods/{id}/description"), None, None).map_err(|e| e.to_string())?;
+    request::<Body>(request_builder).await.map(|b| b.data).map_err(|e| e.to_string())
+}
 pub async fn versions(
     project: &str,
     mc: Option<&str>,
