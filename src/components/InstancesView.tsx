@@ -1,6 +1,7 @@
 import { useText } from "../translate";
 import { CompareDialog, usePageSettings } from "./InstanceExtras";
 import { SlateDialog, askConfirm } from "./Dialog";
+import { LibraryLayout } from "./LibraryLayout";
 import { DependencyTree } from "./DependencyTree";
 import "./instances.css";
 import { listen } from "@tauri-apps/api/event";
@@ -160,7 +161,7 @@ export function InstancesView(props: InstancesViewProps) {
           </div>
         ) : (
           <>
-            <div className="flex gap-3 items-center justify-between text-[13px] text-[var(--text-secondary)]">
+            <div className="flex flex-wrap gap-3 items-center justify-between text-[13px] text-[var(--text-secondary)]">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="truncate">{t.import.dropHintInline}</span>
                 <button
@@ -171,10 +172,12 @@ export function InstancesView(props: InstancesViewProps) {
                   {t.import.addByUrl}
                 </button>
               </div>
+              <LibraryLayout instances={instances} open={props.onSelectInstance}>
               <ViewSwitch label={tr("Вид библиотеки")} mode={mode} onChange={(id) => {
                 localStorage.setItem("slate.library.view", id);
                 setMode(id);
               }} />
+              </LibraryLayout>
             </div>
             <InstanceLibrary key={mode} mode={mode} {...props} />
           </>

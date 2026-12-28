@@ -19,6 +19,7 @@ interface ConsoleViewProps {
   onClear: () => void;
   onSettings: (instanceId: string) => void;
   onSafeLaunch: (instanceId: string) => void;
+  onRepair: (instanceId: string) => Promise<void>;
   onFindMod: (instanceId: string) => void;
   onOpenReports: (instanceId: string) => void;
 }
@@ -33,6 +34,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   onClear,
   onSettings,
   onSafeLaunch,
+  onRepair,
   onFindMod,
   onOpenReports,
 }) => {
@@ -67,6 +69,10 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     const instanceId=crashedId
     save(true)
     try{
+      if (fix === "files") {
+        await onRepair(instanceId);
+        return;
+      }
       if(fix==="dependencies"){
         if(!await askConfirm(tr("Установить недостающие зависимости активных модов с Modrinth?"),tr("Установить")))return
         const res=await invoke<{added:number}>("fix_dependencies",{instanceId})
@@ -114,7 +120,10 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
         {cause(text, tr) && <p className="mt-1 font-mono-num text-[11px] text-red-300 break-all select-text">{cause(text, tr)}</p>}
         {blamed.length > 0 && <p className="mt-2 break-all">{tr("В crash-report упоминаются:")} <strong>{blamed.join(", ")}</strong>{tr(". Это подсказка, а не точный приговор.")}</p>}
         <div className="mt-3 flex flex-wrap gap-2 text-[12px]">
-          {fix&&<button disabled={saving} className="rounded-lg bg-[var(--accent)] text-black px-3 py-1.5" onClick={applyFix}>{saving?tr("Проверка…"):fix==="heap"?tr("Увеличить лимит памяти"):tr("Установить зависимости")}</button>}
+          {fix && <button disabled={saving} className="ui-btn-primary" onClick={applyFix}>
+            {saving ? tr("Проверка…") : fix === "files" ? tr("Проверить файлы игры")
+              : fix === "heap" ? tr("Увеличить лимит памяти") : tr("Установить зависимости")}
+          </button>}
           {result&&<p role="status">{result}</p>}
           {([
             [tr("Java и память"), () => onSettings(lastStatus.instanceId)],

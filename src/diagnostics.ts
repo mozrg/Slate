@@ -14,6 +14,7 @@ export function cause(log: string, tr = translators.ru) {
 }
 
 export function repair(log:string){
+  if (/Could not find or load main class|ClassNotFoundException:\s*net\.minecraft\.client\.main\.Main\b/i.test(log)) return "files"
   if(/OutOfMemoryError: (?:Java heap space|GC overhead limit exceeded)/i.test(log))return "heap"
   if(/missing (?:mandatory |required )?dependenc|requires [^\n]*(?:missing|not installed)/i.test(log))return "dependencies"
   return null

@@ -128,7 +128,7 @@ function ServerRow({
   );
 }
 
-function Shot({ id, name, open }: { id: string; name: string; open: (src: string) => void }) {
+function Shot({ id, name, open }: { id: string; name: string; open: (name: string) => void }) {
   const tr = useText();
   const [src, setSrc] = useState("");
   useEffect(() => {
@@ -149,7 +149,7 @@ function Shot({ id, name, open }: { id: string; name: string; open: (src: string
       className="instance-shot"
       aria-label={name}
       disabled={!src || src === "error"}
-      onClick={() => open(src)}
+      onClick={() => open(name)}
     >
       {src && src !== "error" ? (
         <img src={src} alt="" />
@@ -326,7 +326,8 @@ export function InstanceTools({
                   <p>{tr("Нажмите")} <kbd>F2</kbd> {tr("в игре, и снимок появится здесь.")}</p>
                 </div>
               )}
-              {zoom && <Lightbox images={[zoom]} start={0} close={() => setZoom("")} />}
+              {zoom && <Lightbox images={files} start={files.indexOf(zoom)} close={() => setZoom("")}
+                load={name => invoke<string>("instance_tool", { instanceId, action: "image", name })} />}
               {!!files.length && (
                 <div className="instance-shots">
                   {files.slice(page * 6, page * 6 + 6).map((name) => (

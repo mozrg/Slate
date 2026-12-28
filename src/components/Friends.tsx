@@ -1,6 +1,8 @@
 import { useText, type Translate, Language, translate } from "../translate";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { usePreference } from "../preferences";
+import { GroupEditor, validGroups, type Group } from "./FriendGroups";
 
 export const btn = "ui-btn";
 export const primary = "ui-btn-primary";
@@ -21,6 +23,11 @@ export function Friends({ hosting, canJoin, join }: Props) {
   const tr = useText();
   const lang = useContext(Language);
   const [names, setNames] = useState<string[]>([]);
+  const [groups, saveGroups, failed] = usePreference<Group[]>("slate.friendGroups", [], validGroups);
+  const [filter, setFilter] = useState("");
+  const [editing, edit] = useState<Group | null | undefined>();
+  const selected = groups.find(g => g.name === filter);
+  const visible = selected ? names.filter(n => selected.members.includes(n)) : names;
   const [states, setStates] = useState<Record<string, State>>({});
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -48,7 +55,24 @@ export function Friends({ hosting, canJoin, join }: Props) {
     <section className={card}>
       <strong>{tr("Друзья · в сети")} {online} {tr("из")} {names.length}</strong>
       {names.length === 0 && <p className="text-white/60">{tr("Пока никого. Обменяйтесь личными кодами ниже.")}</p>}
-      {names.map(n => {
+      {!!names.length && <div className="flex gap-2 flex-wrap items-center">
+        {!!groups.length && <select className="ui-input max-w-52" aria-label={tr("Группы друзей")}
+          value={selected?.name ?? ""} onChange={e => setFilter(e.target.value)}>
+          <option value="">{tr("Все друзья")}</option>
+          {groups.map(g => <option key={g.name} value={g.name}>{g.name}</option>)}
+        </select>}
+        {selected && <button className={btn} onClick={() => edit(selected)}>{tr("Изменить")}</button>}
+        <button className={btn} onClick={() => edit(null)}>+ {tr("Новая группа")}</button>
+      </div>}
+      {failed && <p role="alert">{tr("Изменения сохранятся только до закрытия страницы")}</p>}
+      {editing !== undefined && <GroupEditor names={names} groups={groups} current={editing ?? undefined}
+        close={() => edit(undefined)} save={group => {
+          const rest = groups.filter(g => g !== editing);
+          saveGroups(group ? [...rest, group] : rest);
+          setFilter(group?.name ?? "");
+          edit(undefined);
+        }} />}
+      {visible.map(n => {
         const s = states[n];
         return <div key={n} className="flex items-center gap-3 flex-wrap">
           <span className={`size-2 rounded-full ${s && s.state !== "offline" ? "bg-[#4cc38a]" : "bg-white/20"}`} />
@@ -56,7 +80,11 @@ export function Friends({ hosting, canJoin, join }: Props) {
           <span className="mr-auto text-white/60">{label(tr, s)}{s?.instance&&" · "+s.instance+" · MC "+s.mc+(s.since?" · "+Math.max(0,Math.floor((Date.now()/1000-s.since)/60))+tr(" мин"):"")}</span>
           {s?.state === "hosting" && s.code && <button className={primary} disabled={!canJoin} onClick={() => join(s.code!)}>{tr("Присоединиться")}</button>}
           {hosting && s && s.state !== "offline" && <button className={btn} onClick={() => run(async () => { await social("invite", n); tell(tr("Приглашение доставлено")); })}>{tr("Пригласить")}</button>}
-          <button className={btn} onClick={() => run(async () => { await social("remove", n); await load(); })}>{tr("Удалить")}</button>
+          <button className={btn} onClick={() => run(async () => {
+            await social("remove", n);
+            saveGroups(groups.map(g => ({ ...g, members: g.members.filter(x => x !== n) })).filter(g => g.members.length));
+            await load();
+          })}>{tr("Удалить")}</button>
         </div>;
       })}
     </section>

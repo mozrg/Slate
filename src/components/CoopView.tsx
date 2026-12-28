@@ -322,8 +322,17 @@ export const CoopView: React.FC<Props> = ({
           run(async () => {
             await exchange(activeInstance.id, "sync", pack, diff.revision);
             await refreshed();
-            if (tab === "packs") setMatch({ ...diff, changes: [] });
+            const verified = await exchange<Match>(activeInstance.id, "compare", pack);
+            if (tab === "packs") setMatch(verified);
+            if (invite && verified.changes.length) {
+              review({ code: invite, pack, diff: verified, instanceId: activeInstance.id,
+                warning: verified.changes.map(describe).join("\n") });
+            }
             rescan((n) => n + 1);
+            if (!verified.compatible || verified.changes.length) {
+              tell(tr("После синхронизации остались различия. Проверьте список модов."));
+              return;
+            }
             tell(tr("Моды синхронизированы. Настройки и миры сохранены."));
             if (invite) await connect(invite);
           })
@@ -609,7 +618,7 @@ export const CoopView: React.FC<Props> = ({
                         </span>
                         <div className="text-[12px] text-white/50">
                           {minutes(p.joinedAt, tr)}
-                          {quality(p, tr) && " · " + quality(p, tr)}
+                          {!p.host && " · " + (quality(p, tr) || tr("Измеряем пинг…"))}
                         </div>
                       </div>
                       {hosting && p.pending && (

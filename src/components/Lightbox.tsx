@@ -3,9 +3,22 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 /** Full screen image viewer. Arrows switch, Esc or a click outside closes. */
-export function Lightbox({ images, start, close }: { images: string[]; start: number; close: () => void }) {
+export function Lightbox({ images, start, close, load }: {
+  images: string[]; start: number; close: () => void; load?: (name: string) => Promise<string>;
+}) {
   const tr = useText();
   const [index, show] = useState(start);
+  const [loaded, setLoaded] = useState<{name: string; src: string}>();
+  const name = images[index];
+  useEffect(() => {
+    if (!load) return;
+    let active = true;
+    load(name).catch(() => "").then(src => {
+      if (active) setLoaded({ name, src });
+    });
+    return () => { active = false; };
+  }, [name, load]);
+  const src = load ? loaded?.name === name ? loaded.src : undefined : name;
   const step = (n: number) => show(i => (i + n + images.length) % images.length);
   useEffect(() => {
     // Capture phase, so Esc and "back" close the picture and not the page behind it.
@@ -28,7 +41,8 @@ export function Lightbox({ images, start, close }: { images: string[]; start: nu
   return createPortal(
     <div role="dialog" aria-label={tr("Просмотр изображения")} onClick={close}
       className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-14 animate-page-enter">
-      <img src={images[index]} alt="" className="max-w-full max-h-full object-contain" onClick={e => e.stopPropagation()} />
+      {src ? <img src={src} alt={load ? name : ""} className="max-w-full max-h-full object-contain" onClick={e => e.stopPropagation()} />
+        : <span role="status">{src === undefined ? "…" : tr("Снимок недоступен")}</span>}
       <button aria-label={tr("Закрыть")} className="absolute top-4 right-4 size-10 rounded-full bg-white/10 text-white cursor-pointer" onClick={close}>✕</button>
       {images.length > 1 && <>
         <button aria-label={tr("Предыдущее")} className={side + " left-3"} onClick={e => { e.stopPropagation(); step(-1); }}>‹</button>

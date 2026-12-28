@@ -1,4 +1,6 @@
 import { version as buildVersion } from "../package.json";
+import { within } from "./startup";
+import { createPortal } from "react-dom";
 import { Language, translators, translate } from "./translate";
 import { morph } from "./transitions";
 import { currentGuest, displayName, invitations, proxyRoom, useRoomSession } from "./rooms";
@@ -97,6 +99,8 @@ export const App: React.FC = () => {
 
   // Startup splash state
   const [splashVisible, setSplashVisible] = useState(true);
+  const [bootError, setBootError] = useState("");
+  const [attempt, retry] = useState(0);
   const [splashMounted, setSplashMounted] = useState(true);
   const [splashProgress, setSplashProgress] = useState(18);
   const [splashStage, setSplashStage] = useState("Slate");
@@ -227,14 +231,14 @@ export const App: React.FC = () => {
         (window as unknown as { __SLATE_BOOT_TS__?: number }).__SLATE_BOOT_TS__ ??
         performance.now();
 
-      const [ver, cfg, sys, insts, accs, coop] = await Promise.all([
-        api.getAppVersion().catch(() => buildVersion),
+      const [ver, cfg, sys, insts, accs, coop] = await within(Promise.all([
+        within(api.getAppVersion(), 3000, "version").catch(() => buildVersion),
         api.getConfig(),
         api.getSystemInfo(),
         api.listInstances(),
         api.listAccounts(),
-        api.coopGetStatus().catch(() => IDLE_COOP),
-      ]);
+        within(api.coopGetStatus(), 3000, "coop").catch(() => IDLE_COOP),
+      ]), 20000, tr("Превышено время ожидания"));
       if (cancelled) return;
       const loc =
         cfg.language in LOCALES
@@ -281,12 +285,14 @@ export const App: React.FC = () => {
           if (!cancelled) setUpdateInfo(info);
         })
         .catch(() => {});
-    })();
+    })().catch(error => {
+      if (!cancelled) setBootError(String(error) || "Slate");
+    });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   const handleImportCompleted = useCallback(
     async (res: ImportResult) => {
@@ -513,7 +519,7 @@ export const App: React.FC = () => {
       if ((!mode || mode === "resume") && modHelper.current && !(await modHelper.current.precheck(inst))) return;
       setPreparingId(inst.id);
       try {
-        setLogs(prev => prev.filter(row => row.instanceId !== inst.id));
+        if (mode !== "repair") setLogs(prev => prev.filter(row => row.instanceId !== inst.id));
         const key = mode === "resume" && proxyRoom(server);
         if (key) {
           const invite = invitations().find(i => i.key === key);
@@ -692,6 +698,17 @@ export const App: React.FC = () => {
   return (
     <Language.Provider value={lang}>
     <div lang={lang} data-mini={mini} className="h-screen w-screen flex flex-col bg-[#141415] text-[#ededed] overflow-hidden border border-[rgba(237,237,237,0.08)]">
+      {bootError && createPortal(<div role="alertdialog" aria-modal="true" aria-labelledby="boot-title"
+        className="fixed inset-0 z-[10000] grid place-items-center bg-[#141415] text-white">
+        <div className="max-w-md p-6 space-y-4">
+          <strong id="boot-title">{tr("Не удалось запустить Slate")}</strong>
+          <p className="text-sm break-words max-h-40 overflow-auto select-text">{bootError}</p>
+          <button autoFocus className="ui-btn-primary" onClick={() => {
+            setBootError("");
+            retry(n => n + 1);
+          }}>{tr("Повторить")}</button>
+        </div>
+      </div>, document.body)}
       {splashMounted && (
         <SplashScreen
           visible={splashVisible}
@@ -822,6 +839,10 @@ export const App: React.FC = () => {
               lastStatus={lastStatus}
               runningInstance={runningInstance}
               onClear={() => setLogs([])}
+              onRepair={async id => {
+                const instance = instances.find(i => i.id === id);
+                if (instance && !preparingId && !instance.isRunning) await handleLaunch(instance, undefined, "repair");
+              }}
               onSettings={(id) => setEditingInstance(instances.find((i) => i.id === id) ?? null)}
               onSafeLaunch={(id) => { const i = instances.find((x) => x.id === id); if (i) handleLaunch(i, undefined, "safe"); }}
               onFindMod={(id) => modHelper.current?.start(id)}
