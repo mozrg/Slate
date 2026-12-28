@@ -675,6 +675,9 @@ export const api = {
     if (!isTauri()) {
       previewState.coop = {
         mode: "host",
+          roomKey: roomId,
+          maxPlayers,
+          players: [{ id: 1, name: playerName, host: true, pending: false, joinedAt: Math.floor(Date.now()/1000), ping: null, direct: null }],
         roomName: roomName || "Slate World",
         inviteCode: "SLATE-eyJhZGRyIjoicHJldmlldyIsInJvb21fbmFtZSI6IlNsYXRlIFdvcmxkIn0",
         localPort: null,

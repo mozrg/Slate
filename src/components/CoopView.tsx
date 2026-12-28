@@ -1,19 +1,24 @@
 import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { api } from "../api";
+import { Ellipsis, Plus, Users } from "lucide-react";
+import { api, isTauri } from "../api";
 import type { CoopPlayer, CoopStatus, Instance, LanguageCode } from "../types";
 import type { LocaleStrings } from "../i18n";
-import { SlateCheckbox, SlateNumberStepper, SlateSegmented } from "./SlateUI";
+import { SlateSegmented } from "./SlateUI";
 import { formatBytes } from "../utils/format";
 import { btn, card, field, Friends, primary } from "./Friends";
 import { guides } from "./coopGuides";
-import { askConfirm } from "./Dialog";
+import { RoomForm } from "./RoomForm";
+import { menu } from "./WorkspaceUI";
+import { askConfirm, SlateDialog } from "./Dialog";
 import {
   clearRoom,
   connections,
   currentGuest,
   displayName,
   hosted,
+  nextRoomName,
+  saveHostedRoom,
   invitations,
   readList,
   type HostedRoom,
@@ -25,6 +30,7 @@ interface Props {
   status: CoopStatus;
   detectedLanPort: number | null;
   activeInstance: Instance | null;
+  instances?: Instance[];
   playerName: string;
   preparing: boolean;
   refreshed: () => Promise<void>;
@@ -39,7 +45,7 @@ interface Match {
   compatible: boolean;
   revision: string;
 }
-type Tab = "room" | "friends" | "packs" | "help";
+type Tab = "play" | "rooms" | "friends" | "packs" | "help";
 
 const exchange = <T,>(instanceId: string, action: string, code?: string, expected?: string) =>
   invoke<T>("exchange", { instanceId, action, code, expected, required: readList("required:" + instanceId) });
@@ -78,6 +84,7 @@ export const CoopView: React.FC<Props> = ({
   status,
   detectedLanPort,
   activeInstance,
+  instances = activeInstance ? [activeInstance] : [],
   playerName,
   launch,
   imported,
@@ -85,12 +92,13 @@ export const CoopView: React.FC<Props> = ({
   preparing,
   refreshed,
 }) => {
-  const [tab, setTab] = useState<Tab>("room");
+  const hosting = status.mode === "host";
+  const active = hosting || status.mode === "guest";
   const [rooms, saveRooms] = useState(hosted);
-  useEffect(() => {
-    saveRooms(hosted());
-  }, [status.mode]);
-  const [selected, select] = useState<string>();
+  const [tab, setTab] = useState<Tab>(() =>
+    active || rooms.length || invitations().length ? "rooms" : "play",
+  );
+  const [editing, edit] = useState<HostedRoom>();
   const [alias, setAlias] = useState(() => displayName(playerName));
   const name = alias.trim() || playerName;
   const [preview, review] = useState<{
@@ -100,12 +108,14 @@ export const CoopView: React.FC<Props> = ({
     diff?: Match;
     instanceId?: string;
   }>();
-  const [port, setPort] = useState(detectedLanPort ?? 25565);
-  const [roomName, setRoomName] = useState(activeInstance?.name ?? "Slate World");
-  const [places, setPlaces] = useState(8);
-  const [approval, setApproval] = useState(false);
   const [code, setCode] = useState("");
-  const savedInvites = invitations().filter((i) => !status.deletedRoom || status.deletedRoom !== i.key);
+  const savedInvites = invitations().filter(
+    (i) =>
+      (!status.deletedRoom || status.deletedRoom !== i.key) &&
+      !(status.mode === "guest" && ((i.key && i.key === status.roomKey) || i.code === status.inviteCode)),
+  );
+  const otherRooms = rooms.filter((r) => !hosting || !r.key || r.key !== status.roomKey);
+  const [formError, setFormError] = useState("");
   const [packCode, setPackCode] = useState("");
   const [match, setMatch] = useState<Match | null>(null);
   const [roomDiff, setRoomDiff] = useState<Match | null>(null);
@@ -115,8 +125,9 @@ export const CoopView: React.FC<Props> = ({
   const [message, tell] = useState("");
 
   useEffect(() => {
-    if (detectedLanPort) setPort(detectedLanPort);
-  }, [detectedLanPort]);
+    saveRooms(hosted());
+    if (active) setTab("rooms");
+  }, [status.mode, status.roomKey]);
   useEffect(() => {
     setMatch(null);
     review(undefined);
@@ -129,7 +140,7 @@ export const CoopView: React.FC<Props> = ({
       const incoming = JSON.parse(value).code;
       setCode(incoming);
       if (status.mode !== "host" && status.mode !== "guest") join(incoming);
-      setTab("room");
+      setTab("play");
     };
     take();
     window.addEventListener("slate-invitation", take);
@@ -168,62 +179,74 @@ export const CoopView: React.FC<Props> = ({
       await navigator.clipboard.writeText(text);
       tell(done);
     });
-  const host = () =>
+  const saveRoom = (room: HostedRoom, open: boolean) =>
     run(async () => {
-      // Without a pack code the room still works, guests just get no comparison.
-      const pack = activeInstance
-        ? await exchange<string>(activeInstance.id, "copy").catch(() => null)
-        : null;
-      const id = selected ?? crypto.randomUUID();
-      const st = await api.coopStartHost(port, roomName, name, places, approval, pack, id);
-      const room = {
-        name: st.roomName,
-        key: st.roomKey ?? undefined,
-        id,
-        places,
-        approval,
-        port,
-        instanceId: activeInstance?.id,
-      };
-      const next = [room, ...rooms.filter((r) => r.id !== id)];
-      localStorage.setItem("slate.rooms", JSON.stringify(next));
-      saveRooms(next);
-      select(id);
-      onStatusChanged(st);
-      if (activeInstance && !pack) tell("Комната открыта. Список модов пока недоступен.");
+      setFormError("");
+      try {
+        if (open && active) throw Error("Сначала завершите текущее подключение.");
+        if (open) {
+          const pack = room.instanceId
+            ? await exchange<string>(room.instanceId, "copy").catch(() => null)
+            : null;
+          const st = await api.coopStartHost(
+            room.port ?? 25565,
+            room.name,
+            name,
+            room.places,
+            room.approval,
+            pack,
+            room.id,
+          );
+          room = { ...room, key: st.roomKey ?? room.key };
+          onStatusChanged(st);
+          if (room.instanceId && !pack) tell("Комната открыта. Список модов пока недоступен.");
+        } else {
+          tell(
+            editing
+              ? "Настройки комнаты сохранены"
+              : "Комната «" + room.name + "» создана. Доступ пока закрыт.",
+          );
+        }
+        saveRooms(saveHostedRoom(room));
+        edit(undefined);
+        setTab("rooms");
+      } catch (e) {
+        if (editing) setFormError(String(e));
+        else throw e;
+      }
     });
-  function choose(room?: HostedRoom) {
-    select(room?.id);
-    setRoomName(room?.name ?? activeInstance?.name ?? "Slate World");
-    setPlaces(room?.places ?? 8);
-    setApproval(room?.approval ?? false);
-    setPort(detectedLanPort ?? room?.port ?? 25565);
-  }
   const remove = (room: HostedRoom) =>
     run(async () => {
       if (
         !(await askConfirm(
           "Удалить комнату «" +
             room.name +
-            "»? Участники отключатся, старое приглашение перестанет работать.",
+            "» и её историю подключений? " +
+            (hosting && room.key === status.roomKey ? "Игроки отключатся. " : "") +
+            (room.key ? "Приглашение перестанет работать. " : "") +
+            "Мир Minecraft сохранится.",
           "Удалить",
           true,
         ))
       )
         return;
-      await invoke("coop_delete_room", { roomId: room.id });
-      const next = rooms.filter((r) => r.id !== room.id);
+      if (isTauri()) await invoke("coop_delete_room", { roomId: room.id });
+      else if (hosting && room.key === status.roomKey) onStatusChanged(await api.coopStop());
+      const next = hosted().filter((r) => r.id !== room.id);
       localStorage.setItem("slate.rooms", JSON.stringify(next));
       if (room.key) clearRoom(room.key);
       saveRooms(next);
-      if (selected === room.id) choose();
+      tell("Комната удалена");
     });
   const connect = async (value: string) => {
+    if (active) throw Error("Сначала завершите текущее подключение.");
     onStatusChanged(await api.coopJoinRoom(value.trim(), name));
+    setTab("rooms");
     review(undefined);
   };
-  const join = (value: string) => {
-    setTab("room");
+  const join = (value: string, fromRooms = false) => {
+    if (active) return;
+    if (!fromRooms) setTab("play");
     setCode(value);
     review(undefined);
     void run(async () => {
@@ -257,8 +280,6 @@ export const CoopView: React.FC<Props> = ({
       await invoke("coop_player", { id, accept });
     });
 
-  const hosting = status.mode === "host";
-  const active = hosting || status.mode === "guest";
   const players = status.players ?? [];
   const waiting = players.some((p) => p.pending);
   const me = currentGuest(status, name);
@@ -303,6 +324,66 @@ export const CoopView: React.FC<Props> = ({
     );
   }
   const guide = guides[lang];
+  const compatibility = !active && preview && preview.code === code && (
+    <div className="space-y-2">
+      <strong>Проверка совместимости</strong>
+      <p className="max-h-40 overflow-auto whitespace-pre-line text-orange-200">{preview.warning}</p>
+      {preview.diff?.compatible && (
+        <p className="text-white/60">
+          В «{activeInstance?.name}» лишние моды будут удалены с возможностью отката. Миры и настройки
+          сохранятся. Обновляйте только от знакомых.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {preview.pack &&
+          preview.diff &&
+          preview.instanceId === activeInstance?.id &&
+          syncButton(preview.diff, preview.pack, code)}
+        <button disabled={busy} className={btn} onClick={() => run(() => connect(code))}>
+          Войти всё равно
+        </button>
+        {preview.pack && activeInstance && (
+          <button
+            disabled={busy}
+            className={btn}
+            onClick={() => {
+              setPackCode(preview.pack!);
+              setMatch(preview.diff ?? null);
+              setTab("packs");
+            }}
+          >
+            Установить отдельно
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  function configure(room: HostedRoom) {
+    setFormError("");
+    edit(room);
+  }
+  function roomMenu(room: HostedRoom) {
+    return (
+      <button
+        className={btn}
+        aria-label={"Действия с комнатой «" + room.name + "»"}
+        aria-haspopup="menu"
+        disabled={busy}
+        onClick={(event) => menu(event, [["Удалить комнату", () => remove(room)]])}
+      >
+        <Ellipsis size={16} />
+      </button>
+    );
+  }
+  const formProps = {
+    defaultName: nextRoomName(rooms, activeInstance?.name),
+    instances,
+    activeInstance,
+    detectedLanPort: active ? null : detectedLanPort,
+    active,
+    busy,
+    save: saveRoom,
+  };
 
   return (
     <div className="h-full overflow-y-auto px-8 py-6 animate-page-enter">
@@ -313,23 +394,29 @@ export const CoopView: React.FC<Props> = ({
         </div>
         <SlateSegmented<Tab>
           value={tab}
-          onChange={setTab}
+          onChange={(value) => {
+            tell("");
+            setTab(value);
+          }}
           options={[
-            {
-              value: "room",
-              label: active ? `Комната · ${players.filter((p) => !p.pending).length}` : "Играть",
-            },
+            { value: "play", label: "Играть" },
+            { value: "rooms", label: "Комнаты" },
             { value: "friends", label: "Друзья" },
             { value: "packs", label: "Сборки" },
             { value: "help", label: "Помощь" },
           ]}
         />
 
-        {tab === "room" && !active && (
+        {message && (
+          <p role="status" className="text-white/80 break-words">
+            {message}
+          </p>
+        )}
+        {tab === "play" && (
           <>
             <div className="flex items-center flex-wrap gap-3">
               <label htmlFor="coop-name" className="text-white/70">
-                Имя в комнате
+                {active ? "Имя для следующего входа" : "Имя в комнате"}
               </label>
               <input
                 id="coop-name"
@@ -343,277 +430,323 @@ export const CoopView: React.FC<Props> = ({
                   localStorage.setItem("roomDisplayName", e.target.value);
                 }}
               />
-              <span className="ml-auto text-white/60 truncate">{activeInstance?.name}</span>
             </div>
-            {(rooms.length > 0 || savedInvites.length > 0) && (
-              <section className={card}>
-                <strong>Мои комнаты</strong>
-                {rooms.map((r) => (
-                  <div key={r.id}>
-                    <div className="flex items-center flex-wrap gap-2">
-                      <span className="mr-auto break-all">
-                        {r.name} <span className="text-white/50"> · хозяин</span>
-                      </span>
-                      <button className={btn} disabled={busy} onClick={() => choose(r)}>
-                        {selected === r.id ? "Выбрана" : "Выбрать"}
-                      </button>
-                      <button className={btn} disabled={busy} onClick={() => remove(r)}>
-                        Удалить
-                      </button>
-                    </div>
-                    <History roomKey={r.key} />
-                  </div>
-                ))}
-                {savedInvites.map((i) => (
-                  <div key={i.code}>
-                    <div className="flex items-center gap-2">
-                      <span className="mr-auto break-all">
-                        {i.name} <span className="text-white/50"> · гость</span>
-                      </span>
-                      <button className={btn} disabled={busy} onClick={() => join(i.code)}>
-                        Подключиться
-                      </button>
-                    </div>
-                    <History roomKey={i.key} />
-                  </div>
-                ))}
-              </section>
-            )}
             <div className="grid gap-4 md:grid-cols-2">
               <section className={card}>
-                <div className="flex items-center justify-between gap-2">
-                  <strong>{selected ? "Открыть комнату" : t.coop.hostTitle}</strong>
-                  {selected && (
-                    <button className={btn} onClick={() => choose()}>
-                      Новая комната
-                    </button>
-                  )}
-                </div>
+                <strong>{t.coop.hostTitle}</strong>
                 <p className="text-white/60">
-                  {detectedLanPort
-                    ? "Обнаружен мир в локальной сети"
-                    : "В игре нажмите Esc → Открыть для сети. Порт подставится сам."}
+                  {active
+                    ? "Новая комната сохранится с закрытым доступом. Текущая сессия продолжится."
+                    : detectedLanPort
+                      ? "Обнаружен мир в локальной сети."
+                      : "В игре нажмите Esc → Открыть для сети. Порт подставится сам."}
                 </p>
-                <div className="flex items-center justify-between gap-2">
-                  <span>Порт Minecraft</span>
-                  <SlateNumberStepper value={port} min={1} max={65535} step={1} onChange={setPort} />
-                </div>
-                <input
-                  className={field}
-                  aria-label="Название комнаты"
-                  placeholder="Название комнаты"
-                  value={roomName}
-                  maxLength={48}
-                  onChange={(e) => setRoomName(e.target.value)}
-                />
-                <div className="flex items-center gap-3">
-                  <span className="mr-auto">Мест вместе с вами</span>
-                  <SlateNumberStepper value={places} min={2} max={16} step={1} onChange={setPlaces} />
-                </div>
-                <SlateCheckbox checked={approval} onChange={setApproval} label="Подтверждать вход игроков" />
-                <button className={primary + " w-full"} disabled={busy} onClick={host}>
-                  Открыть доступ друзьям
-                </button>
+                <RoomForm {...formProps} key={activeInstance?.id} />
               </section>
               <section className={card}>
-                <strong>{t.coop.joinTitle}</strong>
-                {preview && preview.code === code && (
-                  <div className="space-y-2">
-                    <strong>Проверка совместимости</strong>
-                    <p className="max-h-40 overflow-auto whitespace-pre-line text-orange-200">
-                      {preview.warning}
-                    </p>
-                    {preview.diff?.compatible && (
-                      <p className="text-white/60">
-                        В «{activeInstance?.name}» лишние моды будут удалены с возможностью отката. Миры и
-                        настройки сохранятся. Обновляйте только от знакомых.
-                      </p>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                      {preview.pack &&
-                        preview.diff &&
-                        preview.instanceId === activeInstance?.id &&
-                        syncButton(preview.diff, preview.pack, code)}
-                      <button disabled={busy} className={btn} onClick={() => run(() => connect(code))}>
-                        Войти всё равно
-                      </button>
-                      {preview.pack && activeInstance && (
-                        <button
-                          disabled={busy}
-                          className={btn}
-                          onClick={() => {
-                            setPackCode(preview.pack!);
-                            setMatch(preview.diff ?? null);
-                            setTab("packs");
-                          }}
-                        >
-                          Установить отдельно
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                <div className="flex items-center justify-between gap-2">
+                  <strong>{t.coop.joinTitle}</strong>
+                  <span className="text-white/60 truncate">{activeInstance?.name}</span>
+                </div>
+                {compatibility}
+                {active ? (
+                  <p className="text-white/60">
+                    Для подключения к другу сначала{" "}
+                    {hosting ? "закройте доступ к своей комнате" : "выйдите из текущей комнаты"} на вкладке
+                    «Комнаты».
+                  </p>
+                ) : (
+                  <p className="text-white/60">
+                    Вставьте код приглашения или зайдите к другу из раздела «Друзья».
+                  </p>
                 )}
-                <p className="text-white/60">
-                  Вставьте код приглашения или зайдите к другу из раздела «Друзья».
-                </p>
                 <textarea
                   className={field + " h-28"}
                   placeholder="SLATE-…"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                 />
-                <button
-                  className={primary + " w-full"}
-                  disabled={busy || !code.trim()}
-                  onClick={() => join(code.trim().split(/\s+/)[0])}
-                >
-                  {busy ? "Подключаемся…" : "Подключиться"}
-                </button>
+                {active ? (
+                  <button className={btn + " w-full"} onClick={() => setTab("rooms")}>
+                    К текущей комнате
+                  </button>
+                ) : (
+                  <button
+                    className={primary + " w-full"}
+                    disabled={busy || !code.trim()}
+                    onClick={() => join(code.trim().split(/\s+/)[0])}
+                  >
+                    {busy ? "Подключаемся…" : "Подключиться"}
+                  </button>
+                )}
               </section>
             </div>
           </>
         )}
 
-        {tab === "room" && active && (
+        {tab === "rooms" && (
           <>
-            <section className={card}>
-              <div className="flex items-center gap-3 flex-wrap">
-                <div className="mr-auto">
-                  <h2 className="text-[20px] font-medium">{status.roomName}</h2>
-                  <span className="text-[#4cc38a]">{hosting ? t.coop.activeHost : t.coop.activeGuest}</span>
-                </div>
-                {hosting && status.inviteCode && (
-                  <button
-                    className={primary}
-                    onClick={() => copy(status.inviteCode!, "Приглашение скопировано")}
-                  >
-                    Скопировать приглашение
-                  </button>
-                )}
-                {!hosting && (
-                  <button
-                    className={primary}
-                    disabled={busy || preparing || !ready || !activeInstance}
-                    onClick={() => {
-                      if (!activeInstance) return;
-                      if (activeInstance.isRunning)
-                        queue(queued ? undefined : activeInstance.id + ":" + address);
-                      else launch(activeInstance, address);
-                    }}
-                  >
-                    {queued ? "Отменить вход" : preparing ? "Запуск…" : "Зайти на сервер"}
-                  </button>
-                )}
-                <button
-                  className={btn}
-                  disabled={busy}
-                  onClick={() => run(async () => onStatusChanged(await api.coopStop()))}
-                >
-                  {hosting ? "Закрыть доступ" : "Выйти"}
-                </button>
-                {hosting && myRoom && (
-                  <button className={btn} disabled={busy} onClick={() => remove(myRoom)}>
-                    Удалить комнату
-                  </button>
-                )}
-              </div>
-              {!hosting && (
-                <div className="flex items-center flex-wrap gap-2 text-white/70">
-                  {me?.pending ? (
-                    "Ждём, пока хозяин разрешит вход…"
-                  ) : (
-                    <>
-                      <b className="font-mono-num text-[#4cc38a]">{address}</b>
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <strong className="text-[15px] font-medium">
+                {active ? "Текущая комната" : "Мои комнаты"}
+              </strong>
+              <button
+                className={btn}
+                disabled={busy}
+                onClick={() => {
+                  tell("");
+                  setTab("play");
+                }}
+              >
+                <Plus size={15} />
+                Новая комната
+              </button>
+            </div>
+            {active && (
+              <>
+                <section className={card}>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <div className="mr-auto">
+                      <h2 className="text-[20px] font-medium">{status.roomName}</h2>
+                      <span className="text-[#4cc38a]">
+                        {hosting ? t.coop.activeHost : t.coop.activeGuest}
+                      </span>
+                    </div>
+                    {hosting && status.inviteCode && (
+                      <button
+                        className={primary}
+                        onClick={() => copy(status.inviteCode!, "Приглашение скопировано")}
+                      >
+                        Скопировать приглашение
+                      </button>
+                    )}
+                    {!hosting && (
+                      <button
+                        className={primary}
+                        disabled={busy || preparing || !ready || !activeInstance}
+                        onClick={() => {
+                          if (!activeInstance) return;
+                          if (activeInstance.isRunning)
+                            queue(queued ? undefined : activeInstance.id + ":" + address);
+                          else launch(activeInstance, address);
+                        }}
+                      >
+                        {queued ? "Отменить вход" : preparing ? "Запуск…" : "Зайти на сервер"}
+                      </button>
+                    )}
+                    <button
+                      className={btn}
+                      disabled={busy}
+                      onClick={() => run(async () => onStatusChanged(await api.coopStop()))}
+                    >
+                      {hosting ? "Закрыть доступ" : "Выйти"}
+                    </button>
+                    {hosting && myRoom && roomMenu(myRoom)}
+                  </div>
+                  {hosting && (
+                    <p className="text-white/60">
+                      Порт {status.targetPort} · При закрытии доступа игроки отключатся. Приглашение и история
+                      сохранятся.
+                    </p>
+                  )}
+                  {!hosting && (
+                    <div className="flex items-center flex-wrap gap-2 text-white/70">
+                      {me?.pending ? (
+                        "Ждём, пока хозяин разрешит вход…"
+                      ) : (
+                        <>
+                          <b className="font-mono-num text-[#4cc38a]">{address}</b>
+                          <button
+                            className={btn}
+                            disabled={busy}
+                            onClick={() => copy(address, "Адрес скопирован")}
+                          >
+                            Скопировать IP
+                          </button>
+                          <span className="ml-auto">{activeInstance?.name ?? "Сначала создайте сборку"}</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {!hosting && activeInstance?.isRunning && (
+                    <p className="text-white/60">
+                      {queued
+                        ? "Закройте Minecraft обычным способом и оставьте эту вкладку открытой. Slate запустит игру на сервере."
+                        : "Minecraft уже открыт. Выберите мир Slate в сетевой игре или нажмите «Зайти на сервер» для входа после закрытия игры."}
+                    </p>
+                  )}
+                  <p className="font-mono-num text-white/60">
+                    ↑ {formatBytes(status.uploadSpeed ?? 0)}/с · ↓ {formatBytes(status.downloadSpeed ?? 0)}/с
+                    · всего {formatBytes(status.bytesSent + status.bytesReceived)}
+                  </p>
+                </section>
+                <section className={card}>
+                  <strong>
+                    Игроки {players.filter((p) => !p.pending).length} из {status.maxPlayers}
+                    {waiting && hosting ? " · есть запросы на вход" : ""}
+                  </strong>
+                  {players.map((p) => (
+                    <div key={p.id} className="flex items-center gap-3 flex-wrap">
+                      <span className="size-8 rounded-lg bg-[#4cc38a]/15 text-[#4cc38a] grid place-items-center font-medium">
+                        {p.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <div className="mr-auto">
+                        <b>{p.name}</b>{" "}
+                        <span className="text-white/50">
+                          {p.host ? "хозяин" : p.pending ? "ждёт подтверждения" : "гость"}
+                          {p.id === status.selfId ? " · вы" : ""}
+                        </span>
+                        <div className="text-[12px] text-white/50">
+                          {minutes(p.joinedAt)}
+                          {quality(p) && " · " + quality(p)}
+                        </div>
+                      </div>
+                      {hosting && p.pending && (
+                        <button className={primary} onClick={() => player(p.id, true)}>
+                          Впустить
+                        </button>
+                      )}
+                      {hosting && !p.host && (
+                        <button className={btn} onClick={() => player(p.id, false)}>
+                          {p.pending ? "Отклонить" : "Отключить"}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <History roomKey={status.roomKey} online={players} />
+                </section>
+                {roomDiff && roomDiff.changes.length > 0 && status.pack && (
+                  <section className={card + " border-amber-400/40"}>
+                    <strong>Ваша сборка отличается от сборки хозяина</strong>
+                    <ul className="max-h-40 overflow-auto text-white/70">
+                      {roomDiff.changes.map((c) => (
+                        <li key={c}>{c}</li>
+                      ))}
+                    </ul>
+                    {roomDiff.compatible && (
+                      <p className="text-white/60">
+                        Лишние моды будут удалены с возможностью отката. Миры и настройки сохранятся.
+                        Обновляйте только от знакомых.
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {syncButton(roomDiff, status.pack)}
                       <button
                         className={btn}
-                        disabled={busy}
-                        onClick={() => copy(address, "Адрес скопирован")}
+                        disabled={busy || !activeInstance}
+                        onClick={() =>
+                          run(async () =>
+                            imported(await exchange<Instance>(activeInstance!.id, "import", status.pack!)),
+                          )
+                        }
                       >
-                        Скопировать IP
+                        Установить отдельно
                       </button>
-                      <span className="ml-auto">{activeInstance?.name ?? "Сначала создайте сборку"}</span>
-                    </>
-                  )}
-                </div>
-              )}
-              {!hosting && activeInstance?.isRunning && (
-                <p className="text-white/60">
-                  {queued
-                    ? "Закройте Minecraft обычным способом и оставьте эту вкладку открытой. Slate запустит игру на сервере."
-                    : "Minecraft уже открыт. Выберите мир Slate в сетевой игре или нажмите «Зайти на сервер» для входа после закрытия игры."}
-                </p>
-              )}
-              <p className="font-mono-num text-white/60">
-                ↑ {formatBytes(status.uploadSpeed ?? 0)}/с · ↓ {formatBytes(status.downloadSpeed ?? 0)}/с ·
-                всего {formatBytes(status.bytesSent + status.bytesReceived)}
-              </p>
-            </section>
-            <section className={card}>
-              <strong>
-                Игроки {players.filter((p) => !p.pending).length} из {status.maxPlayers}
-                {waiting && hosting ? " · есть запросы на вход" : ""}
-              </strong>
-              {players.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 flex-wrap">
-                  <span className="size-8 rounded-lg bg-[#4cc38a]/15 text-[#4cc38a] grid place-items-center font-medium">
-                    {p.name.slice(0, 1).toUpperCase()}
-                  </span>
-                  <div className="mr-auto">
-                    <b>{p.name}</b>{" "}
-                    <span className="text-white/50">
-                      {p.host ? "хозяин" : p.pending ? "ждёт подтверждения" : "гость"}
-                      {p.id === status.selfId ? " · вы" : ""}
-                    </span>
-                    <div className="text-[12px] text-white/50">
-                      {minutes(p.joinedAt)}
-                      {quality(p) && " · " + quality(p)}
                     </div>
-                  </div>
-                  {hosting && p.pending && (
-                    <button className={primary} onClick={() => player(p.id, true)}>
-                      Впустить
-                    </button>
-                  )}
-                  {hosting && !p.host && (
-                    <button className={btn} onClick={() => player(p.id, false)}>
-                      {p.pending ? "Отклонить" : "Отключить"}
-                    </button>
-                  )}
-                </div>
-              ))}
-              <History roomKey={status.roomKey} online={players} />
-            </section>
-            {roomDiff && roomDiff.changes.length > 0 && status.pack && (
-              <section className={card + " border-amber-400/40"}>
-                <strong>Ваша сборка отличается от сборки хозяина</strong>
-                <ul className="max-h-40 overflow-auto text-white/70">
-                  {roomDiff.changes.map((c) => (
-                    <li key={c}>{c}</li>
-                  ))}
-                </ul>
-                {roomDiff.compatible && (
+                  </section>
+                )}
+              </>
+            )}
+            {otherRooms.length > 0 && (
+              <section className={card}>
+                <strong>Закрытые комнаты</strong>
+                {active && (
                   <p className="text-white/60">
-                    Лишние моды будут удалены с возможностью отката. Миры и настройки сохранятся. Обновляйте
-                    только от знакомых.
+                    Чтобы открыть другую комнату,{" "}
+                    {hosting ? "закройте доступ к текущей" : "выйдите из текущей"}.
                   </p>
                 )}
-                <div className="flex flex-wrap gap-2">
-                  {syncButton(roomDiff, status.pack)}
-                  <button
-                    className={btn}
-                    disabled={busy || !activeInstance}
-                    onClick={() =>
-                      run(async () =>
-                        imported(await exchange<Instance>(activeInstance!.id, "import", status.pack!)),
-                      )
-                    }
-                  >
-                    Установить отдельно
-                  </button>
+                <div className="divide-y divide-white/5">
+                  {otherRooms.map((r) => {
+                    const instance = instances.find((i) => i.id === r.instanceId);
+                    return (
+                      <div key={r.id} className="py-2 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="mr-auto min-w-0">
+                            <div className="font-medium break-words">{r.name}</div>
+                            <div className="text-xs text-white/55">
+                              {instance && instance.name !== r.name && instance.name + " · "}
+                              Мест {r.places} · порт {r.port ?? 25565}
+                              {r.approval && " · вход по запросу"}
+                            </div>
+                          </div>
+                          {!active && (
+                            <button
+                              className={btn}
+                              disabled={busy}
+                              onClick={() => {
+                                if (!r.port || (r.instanceId && !instance) || (detectedLanPort && detectedLanPort !== r.port))
+                                  configure(r);
+                                else void saveRoom(r, true);
+                              }}
+                            >
+                              Открыть доступ
+                            </button>
+                          )}
+                          <button className={btn} disabled={busy} onClick={() => configure(r)}>
+                            Настроить
+                          </button>
+                          {roomMenu(r)}
+                        </div>
+                        <History roomKey={r.key} />
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}
+            {savedInvites.length > 0 && (
+              <section className={card}>
+                <strong>Комнаты друзей</strong>
+                {savedInvites.map((i) => (
+                  <div key={i.code} className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="mr-auto break-all">{i.name}</span>
+                      <button
+                        className={btn}
+                        disabled={busy || active}
+                        title={active ? "Сначала завершите текущее подключение" : undefined}
+                        onClick={() => join(i.code, true)}
+                      >
+                        Подключиться
+                      </button>
+                    </div>
+                    {i.code === code && compatibility}
+                    <History roomKey={i.key} />
+                  </div>
+                ))}
+              </section>
+            )}
+            {!active && !otherRooms.length && !savedInvites.length && (
+              <section className={card + " text-center py-10"}>
+                <Users className="mx-auto text-white/50" size={24} />
+                <strong className="block font-medium">Здесь пока нет комнат</strong>
+                <p className="text-white/60">
+                  Создайте комнату или подключитесь по коду друга на вкладке «Играть».
+                </p>
+              </section>
+            )}
           </>
+        )}
+        {editing && (
+          <SlateDialog
+            title={"Комната «" + editing.name + "»"}
+            close={() => {
+              if (!busy) edit(undefined);
+            }}
+          >
+            {!active && detectedLanPort && detectedLanPort !== editing.port && (
+              <p className="text-white/60">
+                Подставлен новый порт локальной игры. Проверьте его перед открытием доступа.
+              </p>
+            )}
+            <RoomForm {...formProps} initial={editing} />
+            {formError && (
+              <p role="alert" className="text-amber-200">
+                {formError}
+              </p>
+            )}
+          </SlateDialog>
         )}
 
         {tab === "friends" && <Friends hosting={hosting} canJoin={!active && !busy} join={join} />}
@@ -730,12 +863,6 @@ export const CoopView: React.FC<Props> = ({
             </ol>
             <p className="text-white/60">{guide[6]}</p>
           </section>
-        )}
-
-        {message && (
-          <p role="status" className="text-white/80 break-all">
-            {message}
-          </p>
         )}
       </div>
     </div>

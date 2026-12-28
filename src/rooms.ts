@@ -22,6 +22,22 @@ export function readList<T>(key: string): T[] {
   }
 }
 export const hosted = () => readList<HostedRoom>("slate.rooms");
+export function nextRoomName(rooms: HostedRoom[], base = "Slate World") {
+  const names = new Set(rooms.map((r) => r.name.trim().toLowerCase()));
+  const root = base.trim().slice(0, 48) || "Slate World";
+  let name = root;
+  for (let n = 2; names.has(name.toLowerCase()); n++) {
+    const suffix = " " + n;
+    name = root.slice(0, 48 - suffix.length) + suffix;
+  }
+  return name;
+}
+
+export function saveHostedRoom(room: HostedRoom) {
+  const next = [room, ...hosted().filter((r) => r.id !== room.id)];
+  localStorage.setItem("slate.rooms", JSON.stringify(next));
+  return next;
+}
 export const invitations = () => readList<Invitation>("roomInvites");
 export const displayName = (fallback: string) => localStorage.getItem("roomDisplayName")?.trim() || fallback;
 

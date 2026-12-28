@@ -765,6 +765,7 @@ export const App: React.FC = () => {
           {activePage === "coop" && (
             <CoopView
               key="coop"
+              instances={instances}
               lang={lang}
               t={t}
               status={coopStatus}

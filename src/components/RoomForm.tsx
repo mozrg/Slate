@@ -1,0 +1,121 @@
+import { useEffect, useState } from "react";
+import type { HostedRoom } from "../rooms";
+import type { Instance } from "../types";
+import { SlateCheckbox, SlateNumberStepper, SlateSelect } from "./SlateUI";
+
+interface Props {
+  initial?: HostedRoom;
+  defaultName: string;
+  instances: Instance[];
+  activeInstance: Instance | null;
+  detectedLanPort: number | null;
+  active: boolean;
+  busy: boolean;
+  save: (room: HostedRoom, open: boolean) => void;
+}
+
+export function RoomForm({
+  initial,
+  defaultName,
+  instances,
+  activeInstance,
+  detectedLanPort,
+  active,
+  busy,
+  save,
+}: Props) {
+  const [name, setName] = useState(initial?.name ?? defaultName);
+  const [places, setPlaces] = useState(initial?.places ?? 8);
+  const [approval, setApproval] = useState(initial?.approval ?? false);
+  const [instanceId, setInstanceId] = useState(initial ? initial.instanceId : activeInstance?.id);
+  const [port, setPort] = useState(detectedLanPort ?? initial?.port ?? 25565);
+  useEffect(() => {
+    if (detectedLanPort) setPort(detectedLanPort);
+  }, [detectedLanPort]);
+  const missing = !!instanceId && !instances.some((i) => i.id === instanceId);
+  const valid =
+    !!name.trim() &&
+    Number.isInteger(port) &&
+    port > 0 &&
+    port <= 65535 &&
+    Number.isInteger(places) &&
+    places >= 2 &&
+    places <= 16;
+  function submit(open: boolean) {
+    if (!valid || busy || missing || (open && active)) return;
+    save(
+      {
+        ...initial,
+        id: initial?.id ?? crypto.randomUUID(),
+        name: name.trim(),
+        places,
+        approval,
+        port,
+        instanceId,
+      },
+      open,
+    );
+  }
+  return (
+    <fieldset disabled={busy} className="space-y-3 min-w-0">
+      <input
+        className="ui-input"
+        aria-label="Название комнаты"
+        placeholder="Название комнаты"
+        value={name}
+        maxLength={48}
+        onChange={(e) => setName(e.target.value)}
+      />
+      {(instances.length > 1 || (initial && instances.length > 0) || missing) && (
+        <div className="flex items-center justify-between gap-3">
+          <span>Сборка</span>
+          <SlateSelect
+            className="min-w-0 w-2/3"
+            value={instanceId ?? ""}
+            placeholder="Выберите сборку"
+            onChange={(id) => setInstanceId(id || undefined)}
+            disabled={busy}
+            options={[
+              ...instances.map((i) => ({ value: i.id, label: i.name, meta: i.mcVersion })),
+              { value: "", label: "Без сборки" },
+            ]}
+          />
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-2">
+        <span>Порт Minecraft</span>
+        <div className="w-36">
+          <SlateNumberStepper value={port} min={1} max={65535} step={1} onChange={setPort} />
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <span>Мест вместе с вами</span>
+        <div className="w-36">
+          <SlateNumberStepper value={places} min={2} max={16} step={1} onChange={setPlaces} />
+        </div>
+      </div>
+      <SlateCheckbox checked={approval} onChange={setApproval} label="Подтверждать вход игроков" />
+      {(!valid || missing) && (
+        <p className="text-amber-200">
+          {missing
+            ? "Прежняя сборка недоступна. Выберите другую."
+            : "Укажите название, порт от 1 до 65535 и от 2 до 16 мест."}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!active && (
+          <button className="ui-btn-primary grow" disabled={!valid || missing} onClick={() => submit(true)}>
+            {initial ? "Открыть доступ" : "Создать и открыть"}
+          </button>
+        )}
+        <button
+          className={(active ? "ui-btn-primary" : "ui-btn") + " grow"}
+          disabled={!valid || missing}
+          onClick={() => submit(false)}
+        >
+          {initial ? "Сохранить" : active ? "Создать комнату" : "Только создать"}
+        </button>
+      </div>
+    </fieldset>
+  );
+}
