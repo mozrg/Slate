@@ -64,6 +64,7 @@ struct Member {
 
 #[derive(Default)]
 struct Room {
+    name: String,
     members: std::collections::BTreeMap<u64, Member>,
     next_id: u64,
     max: usize,
@@ -102,6 +103,10 @@ struct Hello {
 
 #[derive(Serialize, Deserialize)]
 struct RoomUpdate {
+    #[serde(default)]
+    self_id: Option<u64>,
+    #[serde(default)]
+    name: Option<String>,
     players: Vec<PlayerInfo>,
     max: usize,
     pack: Option<String>,
@@ -166,7 +171,7 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
             loop {
                 let line = {
                     let r = room.lock().unwrap();
-                    let update = RoomUpdate { players: r.players(), max: r.max, pack: r.pack.clone() };
+                    let update = RoomUpdate { self_id: Some(id), name: Some(r.name.clone()), players: r.players(), max: r.max, pack: r.pack.clone() };
                     serde_json::to_string(&update).unwrap_or_default() + "\n"
                 };
                 if control.write_all(line.as_bytes()).await.is_err() { break; }
@@ -214,6 +219,8 @@ impl ActiveSession {
         if let Some(roster) = &self.roster {
             let r = roster.lock().unwrap();
             st.players = r.players.clone();
+            st.self_id = r.self_id;
+            if let Some(name) = &r.name { st.room_name = name.clone(); }
             st.max_players = r.max;
             st.pack = r.pack.clone();
             let speed = self.room.lock().unwrap().speed;
@@ -275,6 +282,28 @@ impl CoopManager {
         Ok(())
     }
 
+    pub async fn update_pack(&self, key: &str, pack: String) {
+        let guard = self.session.lock().await;
+        if let Some(s) = guard.as_ref().filter(|s| s.status.mode == "host" && s.status.room_key.as_deref() == Some(key)) {
+            s.room.lock().unwrap().pack = Some(pack);
+        }
+    }
+
+    pub async fn delete_room(&self, app: &StatusSink, key: &str) {
+        let mut guard = self.session.lock().await;
+        if guard.as_ref().is_some_and(|s| s.status.mode == "host" && s.status.room_key.as_deref() == Some(key)) {
+            if let Some(mut s) = guard.take() {
+                for member in s.room.lock().unwrap().members.values() {
+                    if let Some(conn) = &member.conn {
+                        conn.close(3u32.into(), "Хозяин удалил комнату".as_bytes());
+                    }
+                }
+                if let Some(tx) = s.stop_tx.take() { let _ = tx.send(()); }
+            }
+            (app.0)(&CoopStatus::default());
+        }
+    }
+
     pub async fn stop(&self, app: &StatusSink) -> CoopStatus {
         let mut guard = self.session.lock().await;
         if let Some(mut s) = guard.take() {
@@ -333,7 +362,7 @@ impl CoopManager {
         let invite_code = format!("SLATE-{}", encoded);
 
         let peers = Arc::new(AtomicUsize::new(0));
-        let room = Arc::new(std::sync::Mutex::new(Room { max: max_players.clamp(2, 16), approval, pack, ..Room::default() }));
+        let room = Arc::new(std::sync::Mutex::new(Room { name: clean_name.clone(), max: max_players.clamp(2, 16), approval, pack, ..Room::default() }));
         room.lock().unwrap().add(&player_name, true, false, None);
         let streams = Arc::new(AtomicUsize::new(0));
         let bytes_sent = Arc::new(AtomicU64::new(0));
@@ -342,6 +371,8 @@ impl CoopManager {
 
         let status = CoopStatus {
             mode: "host".to_string(),
+            room_key: Some(endpoint.id().to_string()),
+            self_id: Some(1),
             room_name: clean_name,
             invite_code: Some(invite_code),
             local_port: None,
@@ -369,6 +400,7 @@ impl CoopManager {
             });
         }
 
+        let status = self.status().await;
         (app.0)(&status);
 
         let sessions = self.session.clone();
@@ -488,6 +520,7 @@ impl CoopManager {
 
         let status = CoopStatus {
             mode: "guest".to_string(),
+            room_key: Some(payload.addr.id.to_string()),
             room_name: payload.room_name.clone(),
             invite_code: Some(clean.to_string()),
             local_port: Some(local_port),
@@ -515,6 +548,7 @@ impl CoopManager {
             });
         }
 
+        let status = self.status().await;
         (app.0)(&status);
 
         // Spawn Minecraft LAN Multicast Announcer (224.0.2.60:4445)
@@ -567,13 +601,18 @@ impl CoopManager {
                     _ = conn.closed() => {
                         let mut guard = sessions.lock().await;
                         if guard.as_ref().is_some_and(|s| Arc::ptr_eq(&s.peers, &peers)) {
+                            let deleted_room = match conn.close_reason() {
+                                Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code == 3u32.into() =>
+                                    guard.as_ref().and_then(|s| s.status.room_key.clone()),
+                                _ => None,
+                            };
                             guard.take();
                             let notice = match conn.close_reason() {
                                 Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code != 0u32.into() =>
                                     Some(String::from_utf8_lossy(&c.reason).into_owned()),
                                 _ => Some("Комната закрыта".to_string()),
                             };
-                            (app.0)(&CoopStatus { notice, ..CoopStatus::default() });
+                            (app.0)(&CoopStatus { notice, deleted_room, ..CoopStatus::default() });
                         }
                         drop(guard);
                         let _ = lan_stop_tx.send(());
@@ -635,12 +674,19 @@ async fn local_room_round_trip_and_host_disconnect() {
             .await
             .unwrap();
         assert_eq!(joined.room_name, "Мир");
+        assert_eq!(joined.room_key, room.room_key);
+        assert!(joined.players.iter().any(|p| Some(p.id) == joined.self_id && p.pending));
         let port = joined.local_port.unwrap();
         // Approval is on: the guest waits until the host lets them in.
         let waiting = host.status().await.players;
         assert_eq!(waiting.len(), 2);
         assert!(waiting[1].pending);
         host.player(waiting[1].id, true).await.unwrap();
+        host.update_pack(room.room_key.as_deref().unwrap(), "updated".into()).await;
+        while guest.status().await.pack.as_deref() != Some("updated") {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!guest.status().await.players[1].pending);
         assert_eq!(host.status().await.connected_peers, 1);
         for _ in 0..2 {
             let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -660,4 +706,31 @@ async fn local_room_round_trip_and_host_disconnect() {
     })
     .await
     .expect("local room timed out");
+}
+
+#[tokio::test]
+async fn room_reopens_with_previous_invite_and_signals_deletion() {
+    let sink = || StatusSink(Arc::new(|_| {}));
+    let deleted = Arc::new(std::sync::Mutex::new(None));
+    let host = CoopManager::new();
+    let guest = CoopManager::new();
+    let key = iroh::SecretKey::generate();
+    let first = host.start_host(sink(), 25565, "Первое имя".into(), "A".into(), 4, false, None, Some(key.clone())).await.unwrap();
+    host.stop(&sink()).await;
+    let second = host.start_host(sink(), 25566, "Новое имя".into(), "A".into(), 4, false, None, Some(key)).await.unwrap();
+    assert_eq!(first.room_key, second.room_key);
+    let mut payload: InvitePayload = serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(second.invite_code.unwrap().trim_start_matches("SLATE-")).unwrap()).unwrap();
+    // Minimal test endpoints have no relay/discovery, so supply the current local address.
+    payload.room_name = first.room_name;
+    let code = format!("SLATE-{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap()));
+    let record = deleted.clone();
+    let joined = guest.join_room(StatusSink(Arc::new(move |st| {
+        *record.lock().unwrap() = st.deleted_room.clone();
+    })), code, "B".into()).await.unwrap();
+    assert_eq!(joined.room_name, "Новое имя");
+    host.delete_room(&sink(), second.room_key.as_deref().unwrap()).await;
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while guest.status().await.mode != "idle" { tokio::time::sleep(Duration::from_millis(50)).await; }
+    }).await.unwrap();
+    assert_eq!(*deleted.lock().unwrap(), second.room_key);
 }

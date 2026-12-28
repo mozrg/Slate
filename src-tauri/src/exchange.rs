@@ -97,11 +97,18 @@ fn decode(code: &str) -> Result<Pack> {
     );
     Ok(p)
 }
+fn compatible(local: &Pack, other: &Pack) -> bool {
+    (&local.mc, &local.loader, &local.version) == (&other.mc, &other.loader, &other.version)
+}
+fn revision(local: &Pack) -> String {
+    format!(
+        "{:x}",
+        Sha1::digest(serde_json::to_vec(&local.mods).unwrap_or_default())
+    )
+}
 fn compare(local: &Pack, other: &Pack) -> Value {
     let mut differences = vec![];
-    if (local.mc.as_str(), &local.loader, &local.version)
-        != (other.mc.as_str(), &other.loader, &other.version)
-    {
+    if !compatible(local, other) {
         differences.push(format!(
             "Нужна версия {} · {} {}",
             other.mc,
@@ -124,11 +131,18 @@ fn compare(local: &Pack, other: &Pack) -> Value {
             differences.push(format!("Лишний: {n}"))
         }
     }
-    json!({"changes":differences,"name":other.name,"count":other.mods.len()})
+    json!({"changes":differences,"name":other.name,"count":other.mods.len(),
+        "compatible":compatible(local,other),"revision":revision(local)})
 }
-async fn import(state: &AppState, p: Pack) -> Result<Instance> {
+async fn downloads(state: &AppState, p: &Pack, local: Option<&Pack>) -> Result<Vec<Pending>> {
     let mut jobs = vec![];
-    for hashes in p.mods.keys().collect::<Vec<_>>().chunks(100) {
+    for hashes in p
+        .mods
+        .keys()
+        .filter(|h| local.is_none_or(|l| !l.mods.contains_key(*h)))
+        .collect::<Vec<_>>()
+        .chunks(100)
+    {
         let versions = state
             .client
             .post("https://api.modrinth.com/v2/version_files")
@@ -178,6 +192,43 @@ async fn import(state: &AppState, p: Pack) -> Result<Instance> {
             });
         }
     }
+    Ok(jobs)
+}
+async fn sync(
+    state: &AppState,
+    id: &str,
+    local: &Pack,
+    other: &Pack,
+    expected: Option<String>,
+) -> Result<()> {
+    ensure!(
+        compatible(local, other),
+        "Версия игры или загрузчик отличаются. Создайте отдельную сборку."
+    );
+    ensure!(
+        expected == Some(revision(local)),
+        "Состав модов изменился. Сравните сборки ещё раз."
+    );
+    let old = local
+        .mods
+        .iter()
+        .filter(|(h, _)| !other.mods.contains_key(*h))
+        .map(|(_, n)| n.clone())
+        .collect();
+    let jobs = downloads(state, other, Some(local)).await?;
+    crate::mods::extra::replace_files(
+        &state.client,
+        &state.storage,
+        id,
+        &ContentKind::Mod,
+        jobs,
+        old,
+    )
+    .await?;
+    Ok(())
+}
+async fn import(state: &AppState, p: Pack) -> Result<Instance> {
+    let jobs = downloads(state, &p, None).await?;
     let id = uuid::Uuid::new_v4().to_string();
     let inst = Instance {
         id: id.clone(),
@@ -207,8 +258,82 @@ async fn import(state: &AppState, p: Pack) -> Result<Instance> {
     staging.save_instance(&inst)?;
     commit(&state.client, &staging, &id, &ContentKind::Mod, jobs).await?;
     fs::rename(staging.instance_dir(&id), state.storage.instance_dir(&id))?;
+    crate::game_options::prepare(&state.storage, &inst)?;
     Ok(inst)
 }
+fn encode(pack: &Pack) -> Result<String> {
+    let code = format!("SLATE-PACK-{}", B64.encode(serde_json::to_vec(pack)?));
+    ensure!(
+        code.len() < 300000,
+        "Слишком большой список модов для комнаты"
+    );
+    Ok(code)
+}
+
+// Poll inexpensive file metadata while hosting. Hash jars again only after a change.
+#[tauri::command]
+pub async fn refresh_room_pack(
+    state: tauri::State<'_, AppState>,
+    instance_id: String,
+    key: String,
+    previous: Option<String>,
+    required: Vec<String>,
+) -> Result<String, String> {
+    let _guard = crate::workshop::lock(&instance_id)?;
+    let store = state.storage.clone();
+    let (stamp, code) = tokio::task::spawn_blocking(move || -> Result<_> {
+        let dir = store.instance_dir(&instance_id);
+        let mut files = vec![dir.join("instance.json")];
+        if dir.join("mods").is_dir() {
+            for entry in fs::read_dir(dir.join("mods"))? {
+                let path = entry?.path();
+                if path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+                {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        let mut digest = Sha1::new();
+        digest.update(serde_json::to_vec(&required)?);
+        for path in files {
+            let m = path.metadata()?;
+            digest.update(path.as_os_str().as_encoded_bytes());
+            digest.update(m.len().to_le_bytes());
+            digest.update(
+                m.modified()?
+                    .duration_since(std::time::UNIX_EPOCH)?
+                    .as_nanos()
+                    .to_le_bytes(),
+            );
+        }
+        let stamp = format!("{:x}", digest.finalize());
+        if previous.as_ref() == Some(&stamp) {
+            return Ok((stamp, None));
+        }
+        let mut pack = scan(&store, &instance_id)?;
+        mark_required(&mut pack, &required);
+        Ok((stamp, Some(encode(&pack)?)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    if let Some(code) = code {
+        state.coop.update_pack(&key, code).await;
+    }
+    Ok(stamp)
+}
+
+fn mark_required(p: &mut Pack, files: &[String]) {
+    for (h, n) in &p.mods {
+        if files.contains(n) {
+            p.sides.insert(h.clone(), "Обязательный для сервера".into());
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn exchange(
     state: tauri::State<'_, AppState>,
@@ -216,8 +341,13 @@ pub async fn exchange(
     action: String,
     code: Option<String>,
     required: Option<Vec<String>>,
+    expected: Option<String>,
 ) -> Result<Value, String> {
-    let _guard = crate::workshop::lock(&instance_id)?;
+    let _guard = if action == "sync" {
+        crate::maintenance::before_mod_change(&state, &instance_id).await?
+    } else {
+        crate::workshop::lock(&instance_id)?
+    };
     async {
         if action == "import" {
             return Ok::<_, anyhow::Error>(json!(
@@ -225,21 +355,20 @@ pub async fn exchange(
             ));
         }
         let store = state.storage.clone();
-        let mut p = tokio::task::spawn_blocking(move || scan(&store, &instance_id)).await??;
+        let id = instance_id.clone();
+        let mut p = tokio::task::spawn_blocking(move || scan(&store, &id)).await??;
         if let Some(files) = required {
-            for (h, n) in &p.mods {
-                if files.contains(n) {
-                    p.sides.insert(h.clone(), "Обязательный для сервера".into());
-                }
-            }
+            mark_required(&mut p, &files);
         }
         if action == "copy" {
-            return Ok(json!(format!(
-                "SLATE-PACK-{}",
-                B64.encode(serde_json::to_vec(&p)?)
-            )));
+            return Ok(json!(encode(&p)?));
         }
-        Ok(compare(&p, &decode(&code.unwrap_or_default())?))
+        let other = decode(&code.unwrap_or_default())?;
+        if action == "sync" {
+            sync(&state, &instance_id, &p, &other, expected).await?;
+            return Ok(Value::Null);
+        }
+        Ok(compare(&p, &other))
     }
     .await
     .map_err(|e| format!("{e:#}"))
@@ -249,6 +378,65 @@ fn rejects_bad_code() {
     assert!(decode("SLATE-abc").is_err());
     let raw = json!({"name":"Test","mc":"../bad","loader":"forge","memory":2048,"mods":{}});
     assert!(decode(&format!("SLATE-PACK-{}", B64.encode(raw.to_string()))).is_err());
+}
+
+#[tokio::test]
+async fn sync_keeps_preferences_worlds_and_disabled_mods() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let storage = Storage {
+        base_dir: tmp.path().into(),
+    };
+    let instance: Instance = serde_json::from_value(json!({
+        "id":"a","name":"Личная","mcVersion":"1.21","loader":"fabric","memoryMb":4096,
+        "jvmArgs":"-Dcustom=true","windowWidth":900,"windowHeight":600,"createdAt":0,"playTimeSecs":9
+    }))?;
+    storage.save_instance(&instance)?;
+    let dir = storage.instance_dir("a");
+    for path in [
+        "mods/old.jar",
+        "mods/keep.jar",
+        "mods/off.jar.disabled",
+        "config/local.toml",
+        "options.txt",
+        "saves/test/level.dat",
+    ] {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(file, path)?;
+    }
+    let state = AppState {
+        storage: std::sync::Arc::new(storage),
+        client: reqwest::Client::new(),
+        running: Default::default(),
+        coop: std::sync::Arc::new(crate::multiplayer::CoopManager::new()),
+    };
+    let local = scan(&state.storage, "a")?;
+    let mut remote = scan(&state.storage, "a")?;
+    remote.mods.retain(|_, name| name != "old.jar");
+    remote.memory = 8192;
+    remote.name = "Другая".into();
+    assert!(sync(&state, "a", &local, &remote, None).await.is_err());
+    assert!(dir.join("mods/old.jar").exists());
+    let _guard = crate::maintenance::before_mod_change(&state, "a")
+        .await
+        .map_err(anyhow::Error::msg)?;
+    sync(&state, "a", &local, &remote, Some(revision(&local))).await?;
+    assert!(!dir.join("mods/old.jar").exists());
+    assert_eq!(scan(&state.storage, "a")?.mods, remote.mods);
+    for path in [
+        "mods/keep.jar",
+        "mods/off.jar.disabled",
+        "config/local.toml",
+        "options.txt",
+        "saves/test/level.dat",
+    ] {
+        assert_eq!(fs::read_to_string(dir.join(path))?, path);
+    }
+    let after = state.storage.load_instance("a")?;
+    assert_eq!(after.name, instance.name);
+    assert_eq!(after.memory_mb, 4096);
+    assert_eq!(after.jvm_args, instance.jvm_args);
+    Ok(())
 }
 
 #[test]

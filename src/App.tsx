@@ -1,4 +1,5 @@
 import { morph } from "./transitions";
+import { currentGuest, displayName, invitations, proxyRoom, useRoomSession } from "./rooms";
 import { askConfirm, ConfirmHost } from "./components/Dialog";
 import { LaunchStages } from "./components/LaunchStages";
 import { DuplicateDialog } from "./components/InstanceExtras";
@@ -497,6 +498,7 @@ export const App: React.FC = () => {
   );
 
   const modHelper = useRef<ModHelperHandle>(null);
+  useRoomSession(coopStatus, error => notify(error, "error"));
 
   const handleLaunch = useCallback(
     async (inst: Instance, server?: string, mode?: string) => {
@@ -505,10 +507,31 @@ export const App: React.FC = () => {
         notify(t.accounts.noAccountHint, "error");
         return;
       }
-      if (!mode && modHelper.current && !(await modHelper.current.precheck(inst))) return;
+      if ((!mode || mode === "resume") && modHelper.current && !(await modHelper.current.precheck(inst))) return;
       setPreparingId(inst.id);
       try {
         setLogs(prev => prev.filter(row => row.instanceId !== inst.id));
+        const key = mode === "resume" && proxyRoom(server);
+        if (key) {
+          const invite = invitations().find(i => i.key === key);
+          if (!invite) throw Error("Комната больше недоступна. Запросите новое приглашение.");
+          const name = displayName(activeAccount.username);
+          let session = await api.coopGetStatus();
+          if (session.mode === "idle") {
+            session = await api.coopJoinRoom(invite.code, name);
+            setCoopStatus(session);
+          }
+          if (session.mode !== "guest" || session.roomKey !== key || !session.localPort)
+            throw Error("Сначала выйдите из другой комнаты.");
+          if (currentGuest(session, name)?.pending) {
+            setActivePage("coop");
+            setPreparingId(null);
+            notify("Дождитесь разрешения хозяина и нажмите «Зайти на сервер»");
+            return;
+          }
+          server = "127.0.0.1:" + session.localPort;
+          mode = undefined;
+        }
         await api.launchInstance(inst.id, activeAccount.id, server, mode);
         if(mode==="repair"){ setPreparingId(null); notify("Клиент, библиотеки и ресурсы проверены"); }
       } catch (err) {
@@ -748,6 +771,8 @@ export const App: React.FC = () => {
               detectedLanPort={detectedLanPort}
               activeInstance={activeInstance}
               playerName={activeAccount?.username ?? "Player"}
+              preparing={preparingId !== null}
+              refreshed={refreshInstances}
               launch={handleLaunch}
               imported={async inst=>{await refreshInstances();setActiveInstanceId(inst.id);notify("Создана сборка "+inst.name)}}
               onStatusChanged={setCoopStatus}
@@ -782,6 +807,7 @@ export const App: React.FC = () => {
 
           {activePage === "settings" && config && (
             <SettingsView
+              instances={instances}
               key={"settings-" + updateShortcut}
               t={t}
               config={{ ...config, language: lang }}

@@ -485,6 +485,7 @@ pub async fn execute_import_plan(
                 target_instance_id: Some(inst.id.clone()),
                 message: inst.name.clone(),
             });
+            crate::game_options::prepare(storage, &inst)?;
             return Ok(ImportResult {
                 imported,
                 created_instance: Some(inst),
@@ -626,6 +627,7 @@ pub async fn execute_import_plan(
         }
 
         let final_inst = storage.load_instance(&instance_id)?;
+        crate::game_options::prepare(storage, &final_inst)?;
         return Ok(ImportResult {
             imported,
             created_instance: Some(final_inst),
@@ -1187,6 +1189,7 @@ pub async fn install_from_url(
                     storage.save_instance(&inst)?;
                 }
             }
+            crate::game_options::prepare(storage, &inst)?;
             return Ok(ImportResult {
                 imported: vec![ImportedEntry {
                     file_name: inst.name.clone(),

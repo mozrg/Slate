@@ -1,4 +1,6 @@
 mod watch;
+mod resume;
+mod game_options;
 mod friends;
 mod presence;
 mod exchange;
@@ -68,6 +70,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::show_main_window,
+            resume::last_destination,
+            game_options::game_options,
             commands::get_system_info,
             commands::get_config,
             commands::save_config,
@@ -135,6 +139,8 @@ pub fn run() {
             commands::coop_start_host,
             commands::coop_join_room,
             commands::coop_stop,
+            commands::coop_delete_room,
+            exchange::refresh_room_pack,
             commands::coop_player,
             commands::get_app_version,
             commands::check_for_updates,

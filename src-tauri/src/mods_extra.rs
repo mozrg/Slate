@@ -17,20 +17,36 @@ pub(crate) async fn commit(
     kind: &ContentKind,
     jobs: Vec<Pending>,
 ) -> Result<Vec<String>> {
+    replace_files(client, storage, id, kind, jobs, vec![]).await
+}
+
+// Stage downloads first. Move all superseded files together, including removals
+// without a replacement. Restore the original set on any commit error.
+pub(crate) async fn replace_files(
+    client: &Client,
+    storage: &Storage,
+    id: &str,
+    kind: &ContentKind,
+    jobs: Vec<Pending>,
+    mut old: Vec<String>,
+) -> Result<Vec<String>> {
     let dir = storage.instance_dir(id).join(kind.folder_name());
     fs::create_dir_all(&dir)?;
     let tmp = tempfile::tempdir_in(&dir)?;
     let mut store = storage.load_mods_meta(id);
     let mut names = vec![];
-    let mut old = vec![];
+    for name in &old {
+        ensure!(crate::workshop::valid(name) && name.to_ascii_lowercase().ends_with(".jar"));
+        store.items.remove(name);
+    }
     for job in &jobs {
         let name = &job.meta.file_name;
         ensure!(
-            crate::workshop::valid(name) && !names.contains(name),
+            crate::workshop::valid(name) && !names.iter().any(|n: &String| n.eq_ignore_ascii_case(name)),
             "Некорректное или повторное имя файла {name}"
         );
         ensure!(
-            !dir.join(name).try_exists()? || job.previous.as_ref() == Some(name),
+            !dir.join(name).try_exists()? || job.previous.as_ref() == Some(name) || old.contains(name),
             "Файл {name} уже существует"
         );
         if let Some(prev) = &job.previous {

@@ -8,6 +8,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Appearance, appearanceLabel } from "./Appearance";
+import { GameOptions } from "./GameOptions";
+import type { Instance } from "../types";
 import { listen } from "@tauri-apps/api/event";
 import { UpdateDialog, type UpdateProgress } from "./UpdateDialog";
 import { api } from "../api";
@@ -23,6 +25,7 @@ import { SlateSegmented, SlateSlider, SlateSpinner } from "./SlateUI";
 import { formatBytes } from "../utils/format";
 
 interface SettingsViewProps {
+  instances: Instance[];
   t: LocaleStrings;
   config: AppConfig;
   appVersion: string;
@@ -36,6 +39,7 @@ interface SettingsViewProps {
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
+  instances,
   t,
   config,
   appVersion,
@@ -135,6 +139,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <nav className="flex items-center gap-1 flex-wrap p-1 bg-[#19191b] rounded-xl border border-white/10">
           {[
             ["appearance", appearanceLabel(config.language)],
+            ["game", "Minecraft"],
             ["java", t.settings.javaSection],
             ["downloads", t.settings.downloadsSection],
             ["updates", t.updater.sectionTitle],
@@ -147,6 +152,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           ))}
         </nav>
         {category === "appearance" && <Appearance lang={config.language}/>}
+        {category === "game" && <GameOptions instances={instances} />}
 
         {/* Slate Auto-Updater (GitHub Releases mozrg/Slate) */}
         {category === "updates" && <section className="rounded-[14px] bg-[#19191b] border border-[rgba(237,237,237,0.08)] p-5 flex flex-col gap-4">

@@ -203,6 +203,9 @@ pub async fn launch_instance(
     }
     let inst_dir = if safe { storage.base_dir.join("diagnostics").join(&inst_id) }
         else { storage.instance_dir(&inst_id) };
+    if !safe {
+        crate::game_options::prepare(&storage, &instance)?;
+    }
     let natives_dir = inst_dir.join("natives");
     let _ = std::fs::create_dir_all(natives_dir.join("java"));
     let _ = std::fs::create_dir_all(natives_dir.join("jna"));
@@ -413,15 +416,7 @@ pub async fn launch_instance(
         }
     }
 
-    if let Some(address) = server {
-        let (host, port) = crate::servers::address(&address)?;
-        let mut parts = instance.mc_version.split('.').map(|s| s.parse::<u32>().unwrap_or_default());
-        if (parts.next().unwrap_or_default(), parts.next().unwrap_or_default()) >= (1, 20) {
-            game_args.extend(["--quickPlayMultiplayer".into(), format!("{host}:{port}")]);
-        } else {
-            game_args.extend(["--server".into(), host.to_string(), "--port".into(), port.to_string()]);
-        }
-    }
+    crate::resume::arguments(&mut game_args, &inst_dir, &instance.mc_version, server, mode.as_deref() == Some("resume"))?;
 
     emit_stage(&app, &inst_id, 5);
     // 9. Spawn Minecraft process!

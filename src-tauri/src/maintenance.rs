@@ -186,6 +186,7 @@ pub fn duplicate(store: &Storage, id: &str, name: &str, skip: &[String]) -> Resu
         serde_json::to_vec_pretty(&inst)?,
     )?;
     fs::rename(tmp.path(), store.instance_dir(&inst.id))?;
+    crate::game_options::prepare(store, &inst)?;
     store.load_instance(&inst.id)
 }
 fn configs(dir: &Path) -> Result<Vec<PathBuf>> {

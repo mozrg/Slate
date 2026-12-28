@@ -496,6 +496,7 @@ pub async fn install_modrinth_modpack(
     .await??;
 
     let _ = std::fs::remove_file(&tmp_pack);
+    crate::game_options::prepare(storage, &instance)?;
     storage.load_instance(&instance_id)
 }
 

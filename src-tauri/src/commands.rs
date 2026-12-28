@@ -329,6 +329,7 @@ pub fn create_instance(
         is_running: false,
     };
     state.storage.save_instance(&instance).map_err(map_err)?;
+    crate::game_options::prepare(&state.storage, &instance).map_err(map_err)?;
 
     let mut cfg = state.storage.load_config();
     cfg.active_instance_id = Some(instance.id.clone());
@@ -904,6 +905,20 @@ pub async fn coop_join_room(
 #[tauri::command]
 pub async fn coop_player(state: State<'_, AppState>, id: u64, accept: bool) -> Result<(), String> {
     state.coop.player(id, accept).await.map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn coop_delete_room(app: AppHandle, state: State<'_, AppState>, room_id: String) -> Result<(), String> {
+    let id = uuid::Uuid::parse_str(&room_id).map_err(|e|e.to_string())?;
+    let dir = state.storage.base_dir.join("rooms").join(id.to_string());
+    let path = dir.join("friend.key");
+    if path.exists() {
+        let key = crate::friends::secret(&dir).map_err(map_err)?;
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        state.coop.delete_room(&app.into(), &key.public().to_string()).await;
+        let _ = std::fs::remove_dir(dir);
+    }
+    Ok(())
 }
 
 #[tauri::command]

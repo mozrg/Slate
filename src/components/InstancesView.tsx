@@ -4,6 +4,7 @@ import { DependencyTree } from "./DependencyTree";
 import "./instances.css";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "../api";
+import { proxyRoom, invitations } from "../rooms";
 import { menu, Skeleton, useSession, useScroll } from "./WorkspaceUI";
 import { FileName, FileSearch, ModList } from "./ModList";
 import { Cover, InstalledIcon } from "./Cover";
@@ -200,6 +201,21 @@ function InstanceDetail({
 }: InstancesViewProps & { activeInstance: Instance }) {
   const [savedTab, setTab] = useSession<InstanceTab>("instance.tab:" + activeInstance.id, "content");
   const tab = instanceTab(savedTab);
+  const [last, setLast] = useState<{ name: string; server: string | null } | null>(null);
+  React.useEffect(() => {
+    let current = true;
+    setLast(null);
+    if (!activeInstance.isRunning && isTauri()) {
+      invoke<typeof last>("last_destination", { instanceId: activeInstance.id })
+        .then(value => {
+          if (!current) return;
+          const key = proxyRoom(value?.server);
+          const room = key && invitations().find(i => i.key === key);
+          setLast(key && value ? (room ? { ...value, name: room.name } : null) : value);
+        }).catch(() => {});
+    }
+    return () => { current = false; };
+  }, [activeInstance.id, activeInstance.isRunning, activeInstance.mcVersion]);
   const [exporting, setExporting] = useState(false);
   const [preview, setPreview] = useState<{ title: string; url: string } | null>(null);
   async function showShader(item: InstalledMod) {
@@ -577,6 +593,11 @@ function InstanceDetail({
                   </button>
                 )}
 
+                {last && !activeInstance.isRunning && <button
+                  type="button" className="ui-btn" disabled={isPreparingActive}
+                  title={last.name} onClick={() => onLaunch(activeInstance, last.server ?? undefined, "resume")}>
+                  Продолжить игру <span className="truncate max-w-32 text-white/60">{last.name}</span>
+                </button>}
                 {layout.show("browse") && <button
                   type="button"
                   onClick={onOpenBrowse}
