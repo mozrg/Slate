@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import {ImagePlus,X as RemoveImage} from "lucide-react"
 import { useEffect, useState } from "react";
 import { SlateMark } from "./SlateVisuals";
@@ -75,10 +76,11 @@ export function useMedia(id: string) {
   return asset;
 }
 export function Picker({ id, video = false, compact=false,hasImage=true }: { id: string; video?: boolean;compact?:boolean;hasImage?:boolean }) {
+  const tr = useText();
   const [error, set] = useState("");
   async function save(file: File | null) {
     try {
-      if (file && file.size > (video ? 100 : 8) * 1024 * 1024) throw Error("Слишком большой файл");
+      if (file && file.size > (video ? 100 : 8) * 1024 * 1024) throw Error(tr("Слишком большой файл"));
       await media(id, file);
       window.dispatchEvent(new Event("media:" + id));
       set("");
@@ -88,11 +90,11 @@ export function Picker({ id, video = false, compact=false,hasImage=true }: { id:
   }
   return (
     <div className={compact?"library-picker":"flex items-center gap-2"}>
-      <label className={compact?"library-edit":btn} title={compact?"Изменить обложку":undefined}>
-        {compact?<ImagePlus size={15}/>:video?"Фон · фото или видео":"Обложка"}
+      <label className={compact?"library-edit":btn} title={compact?tr("Изменить обложку"):undefined}>
+        {compact?<ImagePlus size={15}/>:video?tr("Фон · фото или видео"):tr("Обложка")}
         <input
           type="file"
-          aria-label={video?"Фон":"Изменить обложку"} className="sr-only"
+          aria-label={video?tr("Фон"):tr("Изменить обложку")} className="sr-only"
           accept={"image/png,image/jpeg,image/webp" + (video ? ",video/mp4,video/webm" : "")}
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -101,8 +103,8 @@ export function Picker({ id, video = false, compact=false,hasImage=true }: { id:
           }}
         />
       </label>
-      {hasImage&&<button className={compact?"library-edit":btn} aria-label="Убрать обложку" title={compact?"Убрать обложку":undefined} onClick={() => save(null)}>
-        {compact?<RemoveImage size={14}/>:"Убрать"}
+      {hasImage&&<button className={compact?"library-edit":btn} aria-label={tr("Убрать обложку")} title={compact?tr("Убрать обложку"):undefined} onClick={() => save(null)}>
+        {compact?<RemoveImage size={14}/>:tr("Убрать")}
       </button>}
       {error&&<span role="alert">{error}</span>}
     </div>
@@ -150,6 +152,7 @@ export function Wallpaper() {
   );
 }
 export function ThemeOptions() {
+  const tr = useText();
   const [prefs, set] = useState(read);
   function change(p: Partial<Theme>) {
     const next = { ...prefs, ...p };
@@ -159,23 +162,23 @@ export function ThemeOptions() {
   }
   return (
     <details className="text-[13px]">
-      <summary className="cursor-pointer">Фон, цвета и шрифт</summary>
+      <summary className="cursor-pointer">{tr("Фон, цвета и шрифт")}</summary>
       <div className="mt-4 grid gap-4">
         <Picker id="background" video />
         <div className="grid grid-cols-2 gap-6">
           <div>
-            Затемнение · {prefs.dim}%
+            {tr("Затемнение ·")} {prefs.dim}%
             <SlateSlider min={0} max={95} step={5} value={prefs.dim} onChange={(dim) => change({ dim })} />
           </div>
           <div>
-            Размытие · {prefs.blur} px
+            {tr("Размытие ·")} {prefs.blur} px
             <SlateSlider min={0} max={25} step={1} value={prefs.blur} onChange={(blur) => change({ blur })} />
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
           {(["page", "card", "text", "button"] as const).map((field, i) => (
             <label key={field} className="flex items-center gap-2">
-              {["Фон", "Карточки", "Текст", "Кнопки"][i]}
+              {[tr("Фон"), tr("Карточки"), tr("Текст"), tr("Кнопки")][i]}
               <input
                 aria-label={field}
                 className="ui-input !w-24 font-mono"
@@ -206,7 +209,7 @@ export function ThemeOptions() {
             className="w-44"
           />
           <div className="flex-1">
-            Масштаб · {prefs.scale}%
+            {tr("Масштаб ·")} {prefs.scale}%
             <SlateSlider
               min={85}
               max={120}
@@ -216,7 +219,7 @@ export function ThemeOptions() {
             />
           </div>
           <button className={btn} onClick={() => change(defaults)}>
-            Сбросить цвета и шрифт
+            {tr("Сбросить цвета и шрифт")}
           </button>
         </div>
       </div>
@@ -240,6 +243,7 @@ export function MiniPlayer({
   stop: (id: string) => void;
   preparing: string | null;
 }) {
+  const tr = useText();
   const win = getCurrentWindow();
   return (
     <div className="flex flex-col h-full bg-[#141415] animate-page-enter">
@@ -248,14 +252,14 @@ export function MiniPlayer({
         className="flex gap-2 items-center px-4 h-10 border-b border-white/10 bg-[#0f0f10]"
       >
         <strong className="pointer-events-none">Slate</strong>
-        <span className="mr-auto text-xs text-[#85858b] pointer-events-none">Мини</span>
-        <button className="mini-control" title="Развернуть Slate" onClick={restore}>
+        <span className="mr-auto text-xs text-[#85858b] pointer-events-none">{tr("Мини")}</span>
+        <button className="mini-control" title={tr("Развернуть Slate")} onClick={restore}>
           <Maximize2 size={14} />
         </button>
-        <button className="mini-control" title="Свернуть" onClick={() => win.minimize()}>
+        <button className="mini-control" title={tr("Свернуть")} onClick={() => win.minimize()}>
           <Minus size={15} />
         </button>
-        <button className="mini-control hover:bg-red-500/30" title="Закрыть" onClick={() => win.close()}>
+        <button className="mini-control hover:bg-red-500/30" title={tr("Закрыть")} onClick={() => win.close()}>
           <X size={15} />
         </button>
       </div>
@@ -282,13 +286,13 @@ export function MiniPlayer({
             />
           </div>
           <div className="flex items-center gap-2 text-[12px] text-[#a1a1a6]">
-            <span className="capitalize">{active.loader}</span> · {active.mcVersion} · {active.memoryMb} МБ
+            <span className="capitalize">{active.loader}</span> · {active.mcVersion} · {active.memoryMb} {tr("МБ")}
             <span className="ml-auto flex gap-2 items-center">
               <span
                 className="size-1.5 rounded-full"
                 style={{ background: preparing ? "#f7de77" : "var(--accent)" }}
               />
-              {active.isRunning ? "В игре" : preparing ? "Подготовка" : "Готово"}
+              {active.isRunning ? tr("В игре") : preparing ? tr("Подготовка") : tr("Готово")}
             </span>
           </div>
           <button
@@ -303,12 +307,12 @@ export function MiniPlayer({
             ) : (
               <Play size={15} fill="currentColor" />
             )}
-            {active.isRunning ? "Остановить" : preparing ? "Запускаем…" : "Играть"}
+            {active.isRunning ? tr("Остановить") : preparing ? tr("Запускаем…") : tr("Играть")}
           </button>
         </div>
       ) : (
         <button className="m-auto" onClick={restore}>
-          Открыть сборки
+          {tr("Открыть сборки")}
         </button>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { CompareDialog, usePageSettings } from "./InstanceExtras";
 import { SlateDialog, askConfirm } from "./Dialog";
 import { DependencyTree } from "./DependencyTree";
@@ -69,6 +70,7 @@ export interface InstancesViewProps {
 }
 
 export function InstancesView(props: InstancesViewProps) {
+  const tr = useText();
   const {
     activeInstance,
     detailId,
@@ -100,7 +102,7 @@ export function InstancesView(props: InstancesViewProps) {
                 onClick={() => window.dispatchEvent(new Event("mini"))}
               >
                 <Minimize2 size={14} />
-                Мини
+                {tr("Мини")}
               </button>
             )}
             <button
@@ -169,7 +171,7 @@ export function InstancesView(props: InstancesViewProps) {
                   {t.import.addByUrl}
                 </button>
               </div>
-              <ViewSwitch label="Вид библиотеки" mode={mode} onChange={(id) => {
+              <ViewSwitch label={tr("Вид библиотеки")} mode={mode} onChange={(id) => {
                 localStorage.setItem("slate.library.view", id);
                 setMode(id);
               }} />
@@ -199,6 +201,7 @@ function InstanceDetail({
   onBack,
   onOpenUrlImport,
 }: InstancesViewProps & { activeInstance: Instance }) {
+  const tr = useText();
   const [savedTab, setTab] = useSession<InstanceTab>("instance.tab:" + activeInstance.id, "content");
   const tab = instanceTab(savedTab);
   const [last, setLast] = useState<{ name: string; server: string | null } | null>(null);
@@ -294,7 +297,7 @@ function InstanceDetail({
       e.preventDefault();
       try {
         const done = await invoke<boolean>("maintenance", { instanceId: activeInstance.id, action: "undo" });
-        setUndoNote(done ? "Изменение модов отменено" : "Отменять нечего");
+        setUndoNote(done ? tr("Изменение модов отменено") : tr("Отменять нечего"));
         const saved = cache.current.get(activeInstance.id + ":mod");
         if (saved) saved.at = 0;
         refreshFiles((v) => v + 1);
@@ -409,12 +412,12 @@ function InstanceDetail({
     </div>
   );
   const addButton = (
-    <button className="ui-btn file-add" aria-label="Добавить" aria-haspopup="menu" onClick={(e) => menu(e, [
+    <button className="ui-btn file-add" aria-label={tr("Добавить")} aria-haspopup="menu" onClick={(e) => menu(e, [
       [t.instances.browseModsForInstance, onOpenBrowse],
       [t.instances.importFile, onImportFile],
       [t.import.addByUrl, onOpenUrlImport],
     ])}>
-      <Plus size={15} /> Добавить
+      <Plus size={15} /> {tr("Добавить")}
     </button>
   );
   const openMods = () => api.openFolder(`mods:${activeInstance.id}`);
@@ -464,7 +467,7 @@ function InstanceDetail({
             onClick={() => window.dispatchEvent(new Event("mini"))}
           >
             <Minimize2 size={14} />
-            Мини
+            {tr("Мини")}
           </button>
         </div>
         {/* Active Instance Spotlight Panel */}
@@ -596,7 +599,7 @@ function InstanceDetail({
                 {last && !activeInstance.isRunning && <button
                   type="button" className="ui-btn" disabled={isPreparingActive}
                   title={last.name} onClick={() => onLaunch(activeInstance, last.server ?? undefined, "resume")}>
-                  Продолжить игру <span className="truncate max-w-32 text-white/60">{last.name}</span>
+                  {tr("Продолжить игру")} <span className="truncate max-w-32 text-white/60">{last.name}</span>
                 </button>}
                 {layout.show("browse") && <button
                   type="button"
@@ -626,20 +629,20 @@ function InstanceDetail({
                 </button>}
                 <button type="button" className="instance-action" aria-haspopup="menu"
                   onClick={(e) => menu(e, [
-                    ["Экспорт сборки (.mrpack)", () => setExporting(true)],
-                    ["Сравнить сборки", () => setComparing(activeInstance.id)],
-                    ["Создать ярлык", async () => {
+                    [tr("Экспорт сборки (.mrpack)"), () => setExporting(true)],
+                    [tr("Сравнить сборки"), () => setComparing(activeInstance.id)],
+                    [tr("Создать ярлык"), async () => {
                       try {
                         await invoke("create_shortcut", { instanceId: activeInstance.id });
-                        setUndoNote("Ярлык создан на рабочем столе");
+                        setUndoNote(tr("Ярлык создан на рабочем столе"));
                       } catch (e) {
                         setUndoNote(String(e));
                       }
                       setTimeout(() => setUndoNote(""), 4000);
                     }],
-                    ["Настроить страницу", layout.open],
+                    [tr("Настроить страницу"), layout.open],
                   ])}>
-                  Ещё <ChevronDown size={14} />
+                  {tr("Ещё")} <ChevronDown size={14} />
                 </button>
                 {exporting && <ExportDialog instance={activeInstance} close={() => setExporting(false)} />}
                 {layout.dialog}
@@ -724,7 +727,7 @@ function InstanceDetail({
                 {picker}
                 {!!contentItems.length && contentKind !== "mod" &&
                   <FileSearch value={fileSearch} onChange={setFileSearch}
-                    label={contentKind === "shader" ? "Поиск шейдеров" : "Поиск ресурспаков"} />}
+                    label={contentKind === "shader" ? tr("Поиск шейдеров") : tr("Поиск ресурспаков")} />}
                 {addButton}
                 {contentKind === "mod" && <button className="instance-icon-action" title={t.instances.modFilesDir}
                   aria-label={t.instances.modFilesDir} onClick={openMods}><FolderOpen size={16} /></button>}
@@ -735,7 +738,7 @@ function InstanceDetail({
               <SlateDialog title={preview.title} close={() => setPreview(null)}>
                 {preview.url ? (
                   <img src={preview.url} alt={preview.title} className="w-full max-h-[60vh] rounded-lg object-contain" />
-                ) : "Автор не добавил превью"}
+                ) : tr("Автор не добавил превью")}
               </SlateDialog>
             )}
             {/* Content list */}
@@ -773,27 +776,27 @@ function InstanceDetail({
               <div className="instance-empty">
                 <Package size={24} strokeWidth={1.5} />
                 <strong>{contentKind === "mod" ? t.instances.noModsHint
-                  : contentKind === "shader" ? "В сборке пока нет шейдеров" : "В сборке пока нет ресурспаков"}</strong>
+                  : contentKind === "shader" ? tr("В сборке пока нет шейдеров") : tr("В сборке пока нет ресурспаков")}</strong>
               </div>
             ) : (
               <div className="max-h-[336px] overflow-y-auto">
-                {!filteredFiles.length && <p className="p-4 text-[var(--text-secondary)]">Ничего не найдено</p>}
+                {!filteredFiles.length && <p className="p-4 text-[var(--text-secondary)]">{tr("Ничего не найдено")}</p>}
                 {filteredFiles.map((item) => (
                   <div key={item.fileName.replace(/\.disabled$/, "")} className="file-row">
                     <InstalledIcon item={item} instanceId={activeInstance.id} />
                     <FileName item={item} enabled={busyFiles.get(item.fileName) ?? item.enabled} />
                     {contentKind === "shader" && (
-                      <button className="instance-icon-action row-more" title="Превью шейдера"
-                        aria-label={"Превью · " + item.name} onClick={() => showShader(item)}>
+                      <button className="instance-icon-action row-more" title={tr("Превью шейдера")}
+                        aria-label={tr("Превью · ") + item.name} onClick={() => showShader(item)}>
                         <Eye size={16} />
                       </button>
                     )}
                     <button className="instance-icon-action row-more" aria-haspopup="menu"
-                      aria-label={"Действия · " + item.name}
+                      aria-label={tr("Действия · ") + item.name}
                       onClick={(e) => menu(e, [
-                        [item.enabled ? "Отключить" : "Включить", () => changeFile(item), busyFiles.has(item.fileName)],
+                        [item.enabled ? tr("Отключить") : tr("Включить"), () => changeFile(item), busyFiles.has(item.fileName)],
                         [t.common.delete, async () => {
-                          if (await askConfirm("Удалить «" + item.name + "»?", t.common.delete, true)) {
+                          if (await askConfirm(tr("Удалить «") + item.name + "»?", t.common.delete, true)) {
                             void changeFile(item, true);
                           }
                         }, busyFiles.has(item.fileName)],

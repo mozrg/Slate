@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useText, type Translate, Language, translate } from "../translate";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 export const btn = "ui-btn";
@@ -10,13 +11,15 @@ interface State { state: "online" | "playing" | "hosting" | "offline"; detail?: 
 interface Props { hosting: boolean; canJoin: boolean; join: (code: string) => void }
 
 const social = <T,>(action: string, name?: string, code?: string) => invoke<T>("social", { action, name, code });
-const label = (s?: State) =>
-  !s ? "Проверяем…"
-  : s.state === "hosting" ? `Открыл комнату «${s.detail}»`
-  : s.state === "playing" ? "Играет"
-  : s.state === "online" ? "В лаунчере" : "Не в сети";
+const label = (tr: Translate, s?: State) =>
+  !s ? tr("Проверяем…")
+  : s.state === "hosting" ? tr("Открыл комнату «{0}»", s.detail)
+  : s.state === "playing" ? tr("Играет")
+  : s.state === "online" ? tr("В лаунчере") : tr("Не в сети");
 
 export function Friends({ hosting, canJoin, join }: Props) {
+  const tr = useText();
+  const lang = useContext(Language);
   const [names, setNames] = useState<string[]>([]);
   const [states, setStates] = useState<Record<string, State>>({});
   const [name, setName] = useState("");
@@ -25,7 +28,7 @@ export function Friends({ hosting, canJoin, join }: Props) {
 
   const run = async (task: () => Promise<void>) => {
     tell("");
-    try { await task(); } catch (e) { tell(String(e)); }
+    try { await task(); } catch (e) { tell(translate(lang, String(e))); }
   };
   const load = useCallback(() => social<string[]>("list").then(list => setNames(list.sort())), []);
   useEffect(() => { void run(load); }, [load]);
@@ -43,29 +46,29 @@ export function Friends({ hosting, canJoin, join }: Props) {
   const online = names.filter(n => states[n] && states[n].state !== "offline").length;
   return <div className="space-y-4">
     <section className={card}>
-      <strong>Друзья · в сети {online} из {names.length}</strong>
-      {names.length === 0 && <p className="text-white/60">Пока никого. Обменяйтесь личными кодами ниже.</p>}
+      <strong>{tr("Друзья · в сети")} {online} {tr("из")} {names.length}</strong>
+      {names.length === 0 && <p className="text-white/60">{tr("Пока никого. Обменяйтесь личными кодами ниже.")}</p>}
       {names.map(n => {
         const s = states[n];
         return <div key={n} className="flex items-center gap-3 flex-wrap">
           <span className={`size-2 rounded-full ${s && s.state !== "offline" ? "bg-[#4cc38a]" : "bg-white/20"}`} />
           <b>{n}</b>
-          <span className="mr-auto text-white/60">{label(s)}{s?.instance&&" · "+s.instance+" · MC "+s.mc+(s.since?" · "+Math.max(0,Math.floor((Date.now()/1000-s.since)/60))+" мин":"")}</span>
-          {s?.state === "hosting" && s.code && <button className={primary} disabled={!canJoin} onClick={() => join(s.code!)}>Присоединиться</button>}
-          {hosting && s && s.state !== "offline" && <button className={btn} onClick={() => run(async () => { await social("invite", n); tell("Приглашение доставлено"); })}>Пригласить</button>}
-          <button className={btn} onClick={() => run(async () => { await social("remove", n); await load(); })}>Удалить</button>
+          <span className="mr-auto text-white/60">{label(tr, s)}{s?.instance&&" · "+s.instance+" · MC "+s.mc+(s.since?" · "+Math.max(0,Math.floor((Date.now()/1000-s.since)/60))+tr(" мин"):"")}</span>
+          {s?.state === "hosting" && s.code && <button className={primary} disabled={!canJoin} onClick={() => join(s.code!)}>{tr("Присоединиться")}</button>}
+          {hosting && s && s.state !== "offline" && <button className={btn} onClick={() => run(async () => { await social("invite", n); tell(tr("Приглашение доставлено")); })}>{tr("Пригласить")}</button>}
+          <button className={btn} onClick={() => run(async () => { await social("remove", n); await load(); })}>{tr("Удалить")}</button>
         </div>;
       })}
     </section>
     <section className={card}>
-      <strong>Добавить друга</strong>
-      <p className="text-white/60">Обменяться кодами нужно один раз. Друг тоже должен добавить ваш код, иначе статус не появится.</p>
-      <button className={btn} onClick={() => run(async () => { await navigator.clipboard.writeText(await social<string>("copy")); tell("Ваш код скопирован"); })}>Скопировать мой код</button>
+      <strong>{tr("Добавить друга")}</strong>
+      <p className="text-white/60">{tr("Обменяться кодами нужно один раз. Друг тоже должен добавить ваш код, иначе статус не появится.")}</p>
+      <button className={btn} onClick={() => run(async () => { await navigator.clipboard.writeText(await social<string>("copy")); tell(tr("Ваш код скопирован")); })}>{tr("Скопировать мой код")}</button>
       <div className="grid gap-2 sm:grid-cols-[180px_1fr_auto]">
-        <input className={field} placeholder="Имя друга" maxLength={48} value={name} onChange={e => setName(e.target.value)} />
-        <input className={field} placeholder="Код друга SLATE-ID-…" value={code} onChange={e => setCode(e.target.value)} />
+        <input className={field} placeholder={tr("Имя друга")} maxLength={48} value={name} onChange={e => setName(e.target.value)} />
+        <input className={field} placeholder={tr("Код друга SLATE-ID-…")} value={code} onChange={e => setCode(e.target.value)} />
         <button className={primary} disabled={!name.trim() || !code.trim().startsWith("SLATE-ID-")}
-          onClick={() => run(async () => { await social("link", name.trim(), code.trim()); setName(""); setCode(""); await load(); })}>Добавить</button>
+          onClick={() => run(async () => { await social("link", name.trim(), code.trim()); setName(""); setCode(""); await load(); })}>{tr("Добавить")}</button>
       </div>
     </section>
     {message && <p className="text-white/70">{message}</p>}

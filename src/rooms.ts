@@ -1,3 +1,4 @@
+import { type Translate } from "./translate";
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./api";
@@ -64,7 +65,7 @@ export function mergeConnections(history: CoopPlayer[], players: CoopPlayer[]) {
 }
 
 // Keep recording while the user is in the library or in Minecraft.
-export function useRoomSession(st: CoopStatus, report: (error: string) => void) {
+export function useRoomSession(st: CoopStatus, report: (error: string) => void, tr: Translate) {
   const saved = useRef("");
   const { roomKey, mode, inviteCode, roomName, deletedRoom, localPort } = st;
   useEffect(() => {
@@ -88,7 +89,7 @@ export function useRoomSession(st: CoopStatus, report: (error: string) => void) 
     try {
       localStorage.setItem("connections:" + roomKey, JSON.stringify(history));
     } catch {
-      report("Не удалось сохранить историю комнаты");
+      report(tr("Не удалось сохранить историю комнаты"));
     }
   }, [st]);
 
@@ -113,7 +114,7 @@ export function useRoomSession(st: CoopStatus, report: (error: string) => void) 
       } catch (e) {
         if (!cancelled && String(e) !== error && !String(e).includes("занята")) {
           error = String(e);
-          report("Не удалось обновить список модов комнаты. " + error);
+          report(tr("Не удалось обновить список модов комнаты. ") + error);
         }
       }
       if (!cancelled) timer = setTimeout(refresh, 5000);
@@ -123,7 +124,7 @@ export function useRoomSession(st: CoopStatus, report: (error: string) => void) 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [mode, roomKey]);
+  }, [mode, roomKey, tr]);
 }
 
 export function proxyRoom(server?: string | null) {

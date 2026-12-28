@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -37,17 +38,18 @@ interface Props {
 }
 
 function Gallery({ images }: { images: string[] }) {
+  const tr = useText();
   const [index, show] = useState(0);
   const [zoom, setZoom] = useState(false);
   if (!images.length) return null;
   return (
     <figure className="catalog-gallery">
-      <img loading="lazy" src={images[index]} alt={"Снимок " + (index + 1)} className="cursor-zoom-in" onClick={() => setZoom(true)} />
+      <img loading="lazy" src={images[index]} alt={tr("Снимок ") + (index + 1)} className="cursor-zoom-in" onClick={() => setZoom(true)} />
       {zoom && <Lightbox images={images} start={index} close={() => setZoom(false)} />}
       {images.length > 1 && (
         <div>
           <button
-            aria-label="Предыдущий снимок"
+            aria-label={tr("Предыдущий снимок")}
             onClick={() => show((index + images.length - 1) % images.length)}
           >
             <ChevronLeft size={16} />
@@ -55,7 +57,7 @@ function Gallery({ images }: { images: string[] }) {
           <span>
             {index + 1} / {images.length}
           </span>
-          <button aria-label="Следующий снимок" onClick={() => show((index + 1) % images.length)}>
+          <button aria-label={tr("Следующий снимок")} onClick={() => show((index + 1) % images.length)}>
             <ChevronRight size={16} />
           </button>
         </div>
@@ -80,6 +82,7 @@ export function CatalogProject({
   t,
   lang,
 }: Props) {
+  const tr = useText();
   const [full, expand] = useState(false);
   const [query, filter] = useState("");
   const [limit, more] = useState(12);
@@ -126,12 +129,12 @@ export function CatalogProject({
         <div className="project-controls">
           {full ? (
             <button ref={back} className="catalog-action" onClick={close}>
-              <ArrowLeft size={16} />К результатам
+              <ArrowLeft size={16} />{tr("К результатам")}
             </button>
           ) : (
             <button ref={back} className="catalog-action" onClick={() => expand(true)}>
               <Maximize2 size={15} />
-              Открыть страницу
+              {tr("Открыть страницу")}
             </button>
           )}
           <button
@@ -143,7 +146,7 @@ export function CatalogProject({
             <ExternalLink size={14} />
           </button>
           {!full && (
-            <button aria-label="Закрыть" className="catalog-action" onClick={close}>
+            <button aria-label={tr("Закрыть")} className="catalog-action" onClick={close}>
               <X size={16} />
             </button>
           )}
@@ -157,7 +160,7 @@ export function CatalogProject({
                 <p>
                   {[
                     item.author,
-                    formatDownloads(item.downloads) + (item.source === "github" ? " звёзд" : " загрузок"),
+                    formatDownloads(item.downloads) + (item.source === "github" ? tr(" звёзд") : tr(" загрузок")),
                     formatShortDate(item.updatedAt, lang),
                   ]
                     .filter(Boolean)
@@ -193,7 +196,7 @@ export function CatalogProject({
                       <SlateCheckbox
                         checked={match}
                         onChange={setMatch}
-                        label="Только для выбранной сборки"
+                        label={tr("Только для выбранной сборки")}
                       />
                     </>
                   ) : (
@@ -202,13 +205,13 @@ export function CatalogProject({
                 {full && (
                   <input
                     type="search"
-                    aria-label="Найти версию"
+                    aria-label={tr("Найти версию")}
                     value={query}
                     onChange={(e) => {
                       filter(e.target.value);
                       more(12);
                     }}
-                    placeholder="Версия, загрузчик или Minecraft"
+                    placeholder={tr("Версия, загрузчик или Minecraft")}
                   />
                 )}
                 {error && <p role="alert">{error}</p>}
@@ -254,14 +257,14 @@ export function CatalogProject({
                         </small>
                       )}
                       {!!v.requiredDependencies.length && (
-                        <p>Зависимости · {v.requiredDependencies.map((id) => deps[id] || id).join(", ")}</p>
+                        <p>{tr("Зависимости ·")} {v.requiredDependencies.map((id) => deps[id] || id).join(", ")}</p>
                       )}
                     </div>
                   ))
                 )}
                 {!pending && filtered.length > (full ? limit : 5) && (
                   <button className="catalog-action" onClick={() => (full ? more(limit + 12) : expand(true))}>
-                    {full ? "Показать ещё" : "Все версии · " + versions.length}
+                    {full ? tr("Показать ещё") : tr("Все версии · ") + versions.length}
                   </button>
                 )}
               </section>

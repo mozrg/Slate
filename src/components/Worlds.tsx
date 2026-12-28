@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useText, Language } from "../translate";
+import { useContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, Globe2, History, Plus } from "lucide-react";
 import { askConfirm } from "./Dialog";
@@ -16,8 +17,8 @@ export function backupEntry(name: string, automatic: boolean): Backup {
   return { name, automatic, date: new Date(stamp) };
 }
 
-function timestamp(date: Date, fallback: string) {
-  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleString("ru-RU", {
+function timestamp(date: Date, fallback: string, lang: string) {
+  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleString(lang, {
     day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
 }
@@ -28,6 +29,8 @@ export function Worlds({ instanceId, disabled, busy, onBusy }: {
   busy: boolean;
   onBusy: (busy: boolean) => void;
 }) {
+  const tr = useText();
+  const lang = useContext(Language);
   const [worlds, setWorlds] = useState<World[]>();
   const [backups, setBackups] = useState<Backup[]>();
   const [expanded, setExpanded] = useState(false);
@@ -70,7 +73,7 @@ export function Worlds({ instanceId, disabled, busy, onBusy }: {
   async function run(copy?: Backup) {
     if (busy || disabled) return;
     if (copy && !(await askConfirm(
-      "Заменить все миры этой сборки копией от " + timestamp(copy.date, copy.name) + "?", "Восстановить", true,
+      tr("Заменить все миры этой сборки копией от ") + timestamp(copy.date, copy.name, lang) + "?", tr("Восстановить"), true,
     ))) return;
     onBusy(true);
     setError("");
@@ -81,7 +84,7 @@ export function Worlds({ instanceId, disabled, busy, onBusy }: {
       } else {
         await invoke("world_backup", { instanceId, restoreName: copy?.name ?? null });
       }
-      setMessage(copy ? "Миры восстановлены" : "Копия создана");
+      setMessage(copy ? tr("Миры восстановлены") : tr("Копия создана"));
       refresh((n) => n + 1);
     } catch (e) {
       setError(String(e));
@@ -98,32 +101,32 @@ export function Worlds({ instanceId, disabled, busy, onBusy }: {
             <div key={w.name} className="instance-item">
               {w.image ? <img className="rounded-lg size-10" src={w.image} alt="" /> : <Globe2 size={19} />}
               <span className="flex-1 truncate">{w.name}</span>
-              <span className="item-meta">{timestamp(new Date(w.date), "")}</span>
+              <span className="item-meta">{timestamp(new Date(w.date), "", lang)}</span>
               <span className="item-meta text-right min-w-16">{formatBytes(w.size)}</span>
             </div>
           ))}
         </div>
-      ) : <div className="instance-empty"><Globe2 size={24} /><strong>В сборке пока нет миров</strong></div>}
+      ) : <div className="instance-empty"><Globe2 size={24} /><strong>{tr("В сборке пока нет миров")}</strong></div>}
       <div className="world-actions">
         <button className="history-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <History size={16} /> Резервные копии <ChevronDown size={14} />
+          <History size={16} /> {tr("Резервные копии")} <ChevronDown size={14} />
         </button>
         {busy && <SlateSpinner />}
         <button className="ui-btn ml-auto" disabled={busy || disabled || !worlds?.length} onClick={() => run()}>
-          <Plus size={14} /> Создать копию
+          <Plus size={14} /> {tr("Создать копию")}
         </button>
       </div>
       {error && <p role="alert" className="text-red-300 break-words">{error}</p>}
       {message && <p role="status" className="item-meta">{message}</p>}
       {expanded && <div className="animate-page-enter">
-        <p className="item-meta">Хранятся 3 сохранённые и 5 автоматических копий. Автокопии создаются перед запуском и изменением модов, если миры изменились.</p>
+        <p className="item-meta">{tr("Хранятся 3 сохранённые и 5 автоматических копий. Автокопии создаются перед запуском и изменением модов, если миры изменились.")}</p>
         {historyError && <p role="alert" className="text-red-300 break-words">{historyError}</p>}
-        {!backups ? <SlateSpinner /> : !historyError && !backups.length && <p>Копий пока нет.</p>}
+        {!backups ? <SlateSpinner /> : !historyError && !backups.length && <p>{tr("Копий пока нет.")}</p>}
         {backups?.map((copy) => (
           <div className="instance-item" key={copy.name}>
-            <span>{timestamp(copy.date, copy.name)}</span>
-            <span className="item-meta">{copy.automatic ? "Автоматическая" : "Сохранённая"}</span>
-            <button className="ui-btn ml-auto" disabled={busy || disabled} onClick={() => run(copy)}>Восстановить</button>
+            <span>{timestamp(copy.date, copy.name, lang)}</span>
+            <span className="item-meta">{copy.automatic ? tr("Автоматическая") : tr("Сохранённая")}</span>
+            <button className="ui-btn ml-auto" disabled={busy || disabled} onClick={() => run(copy)}>{tr("Восстановить")}</button>
           </div>
         ))}
       </div>}

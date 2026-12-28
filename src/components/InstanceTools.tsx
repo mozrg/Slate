@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { menu } from "./WorkspaceUI";
 import { SlateSpinner } from "./SlateUI";
 import { SlateDialog } from "./Dialog";
@@ -35,6 +36,7 @@ export function instanceTab(value: string): InstanceTab {
 }
 
 export function ExportDialog({ instance, close }: { instance: Instance; close: () => void }) {
+  const tr = useText();
   const [busy, setBusy] = useState(false);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -50,24 +52,24 @@ export function ExportDialog({ instance, close }: { instance: Instance; close: (
     }
   }
   return (
-    <SlateDialog title="Экспорт сборки" close={() => { if (!busy) close(); }}>
+    <SlateDialog title={tr("Экспорт сборки")} close={() => { if (!busy) close(); }}>
       <div className="flex items-center gap-2">
         <PackageOpen size={17} className="shrink-0 text-[var(--accent)]" />
         <strong className="truncate">{instance.name}</strong>
       </div>
       {path ? (
-        <p role="status" className="break-all">Сохранено в {path}</p>
+        <p role="status" className="break-all">{tr("Сохранено в")} {path}</p>
       ) : (
         <>
-          <p>В архив войдут активные моды, ресурспаки и шейдеры в формате JAR и ZIP. Миры, аккаунты и настройки останутся на компьютере.</p>
-          <p className="text-[var(--text-secondary)]">Перед отправкой проверьте права на распространение файлов.</p>
+          <p>{tr("В архив войдут активные моды, ресурспаки и шейдеры в формате JAR и ZIP. Миры, аккаунты и настройки останутся на компьютере.")}</p>
+          <p className="text-[var(--text-secondary)]">{tr("Перед отправкой проверьте права на распространение файлов.")}</p>
           {error && <p role="alert" className="break-words text-red-300">{error}</p>}
         </>
       )}
       <div className="flex justify-end gap-2">
-        <button className="ui-btn" disabled={busy} onClick={close}>{path ? "Готово" : "Отмена"}</button>
+        <button className="ui-btn" disabled={busy} onClick={close}>{path ? tr("Готово") : tr("Отмена")}</button>
         {!path && <button autoFocus className="ui-btn-primary" disabled={busy} onClick={save}>
-          {busy && <SlateSpinner />} Сохранить .mrpack
+          {busy && <SlateSpinner />} {tr("Сохранить .mrpack")}
         </button>}
       </div>
     </SlateDialog>
@@ -86,6 +88,7 @@ function ServerRow({
   join: () => void;
   disabled: boolean;
 }) {
+  const tr = useText();
   const [status, setStatus] = useState<Status | null>();
   const [revision, retry] = useState(0);
   useEffect(() => {
@@ -104,10 +107,10 @@ function ServerRow({
   }, [address, revision]);
   function options(e: React.MouseEvent) {
     menu(e, [
-      ["Скопировать адрес", () => navigator.clipboard.writeText(address)],
-      ["Обновить пинг", () => retry(revision + 1), status === undefined],
-      ["Подключиться", join, disabled],
-      ["Удалить сервер", remove],
+      [tr("Скопировать адрес"), () => navigator.clipboard.writeText(address)],
+      [tr("Обновить пинг"), () => retry(revision + 1), status === undefined],
+      [tr("Подключиться"), join, disabled],
+      [tr("Удалить сервер"), remove],
     ]);
   }
   return (
@@ -115,17 +118,18 @@ function ServerRow({
       <span className="server-dot" data-state={status === undefined ? "loading" : status ? "online" : "offline"} />
       <span className="min-w-0 flex-1 truncate" data-hint={address}>{address}</span>
       <span className="item-meta">
-        {status === undefined ? "Проверяем…" : status === null ? "Нет ответа"
-          : (status.online ?? "–") + " / " + (status.max ?? "–") + " · " + status.ms + " мс"}
+        {status === undefined ? tr("Проверяем…") : status === null ? tr("Нет ответа")
+          : (status.online ?? "–") + " / " + (status.max ?? "–") + " · " + status.ms + tr(" мс")}
       </span>
-      <button className={btn} disabled={disabled} onClick={join}>Войти</button>
-      <button className="instance-icon-action" aria-label={"Действия · " + address}
+      <button className={btn} disabled={disabled} onClick={join}>{tr("Войти")}</button>
+      <button className="instance-icon-action" aria-label={tr("Действия · ") + address}
         aria-haspopup="menu" onClick={options}><Ellipsis size={16} /></button>
     </div>
   );
 }
 
 function Shot({ id, name, open }: { id: string; name: string; open: (src: string) => void }) {
+  const tr = useText();
   const [src, setSrc] = useState("");
   useEffect(() => {
     let active = true;
@@ -149,7 +153,7 @@ function Shot({ id, name, open }: { id: string; name: string; open: (src: string
     >
       {src && src !== "error" ? (
         <img src={src} alt="" />
-      ) : src ? "Снимок недоступен" : <SlateSpinner />}
+      ) : src ? tr("Снимок недоступен") : <SlateSpinner />}
       <span className="truncate">{name}</span>
     </button>
   );
@@ -172,6 +176,7 @@ export function InstanceTools({
   launch: (instance: Instance, server?: string, mode?: string) => void;
   changed: () => void;
 }) {
+  const tr = useText();
   const instanceId = instance.id;
   const prefix = useId();
   const key = "slate.servers." + instanceId;
@@ -218,12 +223,12 @@ export function InstanceTools({
       setAddress("");
       setError("");
     } catch {
-      setError("Не удалось сохранить серверы");
+      setError(tr("Не удалось сохранить серверы"));
     }
   }
   return (
     <section className="instance-tools text-[13px]">
-      <div className="instance-tabs" role="tablist" aria-label="Разделы сборки">
+      <div className="instance-tabs" role="tablist" aria-label={tr("Разделы сборки")}>
         {tabs.map(([id, label, Icon], index) => (
           <button
             key={id}
@@ -250,14 +255,14 @@ export function InstanceTools({
             }}
           >
             <Icon size={16} strokeWidth={1.6} aria-hidden />
-            {label}
+            {tr(label)}
           </button>
         ))}
       </div>
       <div id={prefix + "panel"} role="tabpanel" aria-labelledby={prefix + tab} className="instance-panel">
         <div key={tab} className="animate-page-enter space-y-3">
           {loading && (
-            <span role="status" aria-label="Выполняется">
+            <span role="status" aria-label={tr("Выполняется")}>
               <SlateSpinner />
             </span>
           )}
@@ -267,8 +272,8 @@ export function InstanceTools({
             <>
               {servers.length > 0 && !adding ? (
                 <div className="flex items-center justify-between">
-                  <span className="item-meta">Сохранено · {servers.length}</span>
-                  <button className={btn} onClick={() => setAdding(true)}><Plus size={14} /> Добавить сервер</button>
+                  <span className="item-meta">{tr("Сохранено ·")} {servers.length}</span>
+                  <button className={btn} onClick={() => setAdding(true)}><Plus size={14} /> {tr("Добавить сервер")}</button>
                 </div>
               ) : <form
                 className="flex gap-2"
@@ -280,7 +285,7 @@ export function InstanceTools({
                     Number(host.split(":")[1] ?? 25565) < 1 ||
                     Number(host.split(":")[1]) > 65535
                   ) {
-                    setError("Введите домен или IPv4 и порт от 1 до 65535");
+                    setError(tr("Введите домен или IPv4 и порт от 1 до 65535"));
                     return;
                   }
                   save([...new Set([...servers, host])]);
@@ -290,12 +295,12 @@ export function InstanceTools({
                   autoFocus={adding}
                   className="ui-input flex-1"
                   placeholder="mc.example.org:25565"
-                  aria-label="Адрес сервера"
+                  aria-label={tr("Адрес сервера")}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                 />
-                <button className={btn}>Добавить сервер</button>
-                {adding && <button type="button" className="instance-icon-action" aria-label="Отмена"
+                <button className={btn}>{tr("Добавить сервер")}</button>
+                {adding && <button type="button" className="instance-icon-action" aria-label={tr("Отмена")}
                   onClick={() => { setAdding(false); setAddress(""); setError(""); }}><X size={15} /></button>}
               </form>}
               {servers.map((address) => (
@@ -317,8 +322,8 @@ export function InstanceTools({
               {!loading && !error && !files.length && (
                 <div className="instance-empty">
                   <Images size={24} strokeWidth={1.5} />
-                  <strong>Пока нет скриншотов</strong>
-                  <p>Нажмите <kbd>F2</kbd> в игре, и снимок появится здесь.</p>
+                  <strong>{tr("Пока нет скриншотов")}</strong>
+                  <p>{tr("Нажмите")} <kbd>F2</kbd> {tr("в игре, и снимок появится здесь.")}</p>
                 </div>
               )}
               {zoom && <Lightbox images={[zoom]} start={0} close={() => setZoom("")} />}
@@ -333,7 +338,7 @@ export function InstanceTools({
                 <div className="flex justify-center items-center gap-3 item-meta">
                   <button
                     className={btn}
-                    aria-label="Назад"
+                    aria-label={tr("Назад")}
                     disabled={!page}
                     onClick={() => setPage(page - 1)}
                   >
@@ -342,7 +347,7 @@ export function InstanceTools({
                   {page + 1} / {Math.ceil(files.length / 6)}
                   <button
                     className={btn}
-                    aria-label="Далее"
+                    aria-label={tr("Далее")}
                     disabled={(page + 1) * 6 >= files.length}
                     onClick={() => setPage(page + 1)}
                   >

@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import React from "react";
 import { PanelLeftClose, PanelLeftOpen, ArrowUpCircle, Minus, Radio, Square, X } from "lucide-react";
 import { api } from "../api";
@@ -39,6 +40,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onOpenCoop,
   onOpenUpdates,
 }) => {
+  const tr = useText();
   const pageTitle =
     activePage === "instances"
       ? t.nav.instances
@@ -62,12 +64,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         data-tauri-drag-region
         className="flex items-center gap-2 min-w-0 text-[12px]">
         <button className="size-8 grid place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-white cursor-pointer"
-          title={(sidebar==="full"?"Только значки":sidebar==="icons"?"Скрыть панель":"Показать панель")+" · Ctrl+B"}
-          aria-label="Боковая панель" aria-expanded={sidebar!=="hidden"}
+          title={(sidebar==="full"?tr("Только значки"):sidebar==="icons"?tr("Скрыть панель"):tr("Показать панель"))+" · Ctrl+B"}
+          aria-label={tr("Боковая панель")} aria-expanded={sidebar!=="hidden"}
           aria-controls="slate-sidebar" onClick={onToggleSidebar}>
           {sidebar==="hidden"?<PanelLeftOpen size={16} strokeWidth={1.5}/>:<PanelLeftClose size={16} strokeWidth={1.5}/>}
         </button>
-        {([[-1, "Назад · Alt+←", "←", nav.canBack], [1, "Вперёд · Alt+→", "→", nav.canForward]] as const).map(([step, title, arrow, can]) =>
+        {([[-1, tr("Назад · Alt+←"), "←", nav.canBack], [1, tr("Вперёд · Alt+→"), "→", nav.canForward]] as const).map(([step, title, arrow, can]) =>
           <button key={step} title={title} aria-label={title} disabled={!can} onClick={() => nav.go(step)}
             className="size-8 grid place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-raised)] hover:text-white disabled:opacity-30 cursor-pointer">{arrow}</button>)}
         <div

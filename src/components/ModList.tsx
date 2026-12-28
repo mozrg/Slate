@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { askConfirm, SlateDialog } from "./Dialog";
 import { api, isTauri } from "../api";
 import { InstalledIcon } from "./Cover";
@@ -30,7 +31,7 @@ const filters = {
   off: "Отключённые",
   bad: "Несовместимые",
   updates: "Есть обновление",
-};
+} as const;
 
 export function FileName({ item, enabled = item.enabled }: { item: Mod; enabled?: boolean }) {
   return (
@@ -48,12 +49,13 @@ export function FileSearch({ value, label, onChange, children }: {
   onChange: (value: string) => void;
   children?: React.ReactNode;
 }) {
+  const tr = useText();
   return (
     <div className="file-search">
       <Search size={15} aria-hidden />
       <input aria-label={label} placeholder={label} value={value}
         onChange={(e) => onChange(e.target.value)} />
-      {value && <button className="instance-icon-action" aria-label="Очистить поиск" onClick={() => onChange("")}>
+      {value && <button className="instance-icon-action" aria-label={tr("Очистить поиск")} onClick={() => onChange("")}>
         <X size={14} />
       </button>}
       {children}
@@ -80,6 +82,7 @@ const Row = memo(function Row({
   detail?: Detail;
   actions: React.RefObject<Actions | null>;
 }) {
+  const tr = useText();
   const ref = useRef<HTMLDivElement>(null);
   const old = useRef<number>(undefined);
   useLayoutEffect(() => {
@@ -106,7 +109,7 @@ const Row = memo(function Row({
       className="file-row absolute inset-x-0 select-none cursor-pointer"
     >
       <button type="button" className="file-check" aria-pressed={selected}
-        aria-label={"Выбрать · " + m.name}
+        aria-label={tr("Выбрать · ") + m.name}
         onClick={(e) => {
           e.stopPropagation();
           actions.current?.select(e, index, true);
@@ -115,13 +118,13 @@ const Row = memo(function Row({
         <span>{selected && <Check size={14} />}</span>
       </button>
       <FileName item={m} />
-      {detail?.incompatible && <span className="text-orange-300">Несовместим</span>}
+      {detail?.incompatible && <span className="text-orange-300">{tr("Несовместим")}</span>}
       <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
         {locked && <LockKeyhole size={13} />}
         {detail?.next && (
           <button
             className="file-update"
-            title={"Что изменилось · " + detail.next}
+            title={tr("Что изменилось · ") + detail.next}
             onClick={() => actions.current?.info(m)}
           >
             <ArrowUpCircle size={16} className="text-[var(--accent)]" />
@@ -130,7 +133,7 @@ const Row = memo(function Row({
         )}
         <button
           className="instance-icon-action row-more"
-          aria-label={"Действия · " + m.name}
+          aria-label={tr("Действия · ") + m.name}
           aria-haspopup="menu"
           onClick={(e) => actions.current?.context(e, m)}
         >
@@ -167,6 +170,7 @@ export function ModList({
   changed: (force: boolean) => void;
   replace: (items: Mod[]) => void;
 }) {
+  const tr = useText();
   const [query, search] = useSession("q:" + id, ""),
     [filter, filterBy] = useSession<keyof typeof filters>("filter:" + id, "all");
   const [selected, select] = useState(new Set<string>()),
@@ -205,7 +209,7 @@ export function ModList({
   latest.current = items;
   async function change(rows: Mod[], remove = false) {
     if (disabled || !rows.length || busy || rows.some((m) => pending.has(name(m)))) return;
-    if (remove && !(await askConfirm("Переместить в корзину модов: " + rows.length + "?", "В корзину", true))) return;
+    if (remove && !(await askConfirm(tr("Переместить в корзину модов: ") + rows.length + "?", tr("В корзину"), true))) return;
     const keys = new Set(rows.map(name));
     setPending((p) => new Set([...p, ...keys]));
     tell("");
@@ -270,10 +274,10 @@ export function ModList({
         setDetails({});
         select(new Set());
         filterBy("all");
-        tell("Изменено модов: " + result.changes.length);
+        tell(tr("Изменено модов: ") + result.changes.length);
       } else {
         setDetails(Object.fromEntries(result.details.map((d) => [base(d.file), d])));
-        tell("Обновлений: " + result.changes.length + " · Не распознано: " + result.unknown);
+        tell(tr("Обновлений: ") + result.changes.length + tr(" · Не распознано: ") + result.unknown);
       }
     } catch (e) {
       tell(String(e));
@@ -304,16 +308,16 @@ export function ModList({
       const required: string[] = JSON.parse(localStorage.getItem("required:" + id) || "[]");
       menu(e, [
         [
-          required.includes(k) ? "Снять требование сервера" : "Обязателен для сервера",
+          required.includes(k) ? tr("Снять требование сервера") : tr("Обязателен для сервера"),
           () =>
             localStorage.setItem(
               "required:" + id,
               JSON.stringify(required.includes(k) ? required.filter((n) => n !== k) : [...required, k]),
             ),
         ],
-        [m.enabled ? "Отключить" : "Включить", () => change([m]), disabled || busy || pending.has(k)],
+        [m.enabled ? tr("Отключить") : tr("Включить"), () => change([m]), disabled || busy || pending.has(k)],
         [
-          fixed ? "Снять фиксацию" : "Зафиксировать версию",
+          fixed ? tr("Снять фиксацию") : tr("Зафиксировать версию"),
           () => {
             const next = fixed ? locks.filter((l) => l !== k) : [...locks, k];
             localStorage.setItem("pins:" + id, JSON.stringify(next));
@@ -322,17 +326,17 @@ export function ModList({
           },
           busy,
         ],
-        ["Проверить обновления", () => check(), busy],
-        ...(d?.next ? [["Что изменилось", () => show(d)] as [string, () => void]] : []),
-        ["Обновить", () => check(true, [m]), fixed || disabled || busy],
+        [tr("Проверить обновления"), () => check(), busy],
+        ...(d?.next ? [[tr("Что изменилось"), () => show(d)] as [string, () => void]] : []),
+        [tr("Обновить"), () => check(true, [m]), fixed || disabled || busy],
         [
-          "Откатить версию",
+          tr("Откатить версию"),
           async () => {
-            if (await askConfirm("Вернуть предыдущую версию " + m.name + "?", "Вернуть")) void check(true, [m], m.fileName);
+            if (await askConfirm(tr("Вернуть предыдущую версию ") + m.name + "?", tr("Вернуть"))) void check(true, [m], m.fileName);
           },
           fixed || disabled || busy || d?.rollback === false,
         ],
-        ["В корзину", () => change([m], true), disabled || busy || pending.has(k)],
+        [tr("В корзину"), () => change([m], true), disabled || busy || pending.has(k)],
       ]);
     },
   };
@@ -350,23 +354,23 @@ export function ModList({
     anchor.current = "";
     select(new Set());
   }
-  const filterLabel = filters[filter] ?? filters.all;
+  const filterLabel = tr(filters[filter] ?? filters.all);
   return (
     <div className="space-y-2 text-xs" onKeyDown={(e) => {
       if (e.key === "Escape" && chosen.length) clearSelection();
     }}>
       {chosen.length ? (
         <div className="instance-content-bar file-selection">
-          <button className="instance-icon-action" title="Снять выделение" aria-label="Снять выделение" onClick={clearSelection}>
+          <button className="instance-icon-action" title={tr("Снять выделение")} aria-label={tr("Снять выделение")} onClick={clearSelection}>
             <X size={16} />
           </button>
-          <span className="mr-auto text-[13px]">Выбрано · {chosen.length}</span>
-          {chosen.length < visible.length && <button className="ui-btn" onClick={chooseAll}>Выбрать все</button>}
+          <span className="mr-auto text-[13px]">{tr("Выбрано ·")} {chosen.length}</span>
+          {chosen.length < visible.length && <button className="ui-btn" onClick={chooseAll}>{tr("Выбрать все")}</button>}
           {([
-            ["Включить", Power, () => change(chosen.filter((m) => !m.enabled)), chosen.every((m) => m.enabled)],
-            ["Отключить", PowerOff, () => change(chosen.filter((m) => m.enabled)), chosen.every((m) => !m.enabled)],
-            ["Обновить", RefreshCw, () => check(true, chosen), false],
-            ["В корзину", Trash2, () => change(chosen, true), false],
+            [tr("Включить"), Power, () => change(chosen.filter((m) => !m.enabled)), chosen.every((m) => m.enabled)],
+            [tr("Отключить"), PowerOff, () => change(chosen.filter((m) => m.enabled)), chosen.every((m) => !m.enabled)],
+            [tr("Обновить"), RefreshCw, () => check(true, chosen), false],
+            [tr("В корзину"), Trash2, () => change(chosen, true), false],
           ] as const).map(([label, Icon, onClick, inactive]) => (
             <button key={label} className="instance-icon-action" title={label} aria-label={label}
               disabled={blocked || inactive} onClick={onClick}><Icon size={16} /></button>
@@ -375,11 +379,11 @@ export function ModList({
       ) : (
         <div className="instance-content-bar">
           {picker}
-          <FileSearch value={query} label="Поиск модов" onChange={(value) => { search(value); reset(); }}>
-            <button className="instance-icon-action" title={"Фильтр · " + filterLabel} aria-label={"Фильтр · " + filterLabel}
+          <FileSearch value={query} label={tr("Поиск модов")} onChange={(value) => { search(value); reset(); }}>
+            <button className="instance-icon-action" title={tr("Фильтр · ") + filterLabel} aria-label={tr("Фильтр · ") + filterLabel}
               aria-haspopup="menu" data-active={filter !== "all"} onClick={(e) => menu(e,
                 (Object.keys(filters) as (keyof typeof filters)[]).map((key) => [
-                  (filter === key ? "✓ " : "") + filters[key],
+                  (filter === key ? "✓ " : "") + tr(filters[key]),
                   () => {
                     filterBy(key);
                     reset();
@@ -392,12 +396,12 @@ export function ModList({
             </button>
           </FileSearch>
           {add}
-          <button className="instance-icon-action" aria-label="Действия с модами" title="Действия с модами"
+          <button className="instance-icon-action" aria-label={tr("Действия с модами")} title={tr("Действия с модами")}
             aria-haspopup="menu" onClick={(e) => menu(e, [
-              ["Проверить обновления", () => check(), waiting],
-              ["Выбрать все", chooseAll, !visible.length],
-              ...(dependencies ? [["Зависимости модов", dependencies] as [string, () => void]] : []),
-              ...(openFolder ? [["Папка модов", openFolder] as [string, () => void]] : []),
+              [tr("Проверить обновления"), () => check(), waiting],
+              [tr("Выбрать все"), chooseAll, !visible.length],
+              ...(dependencies ? [[tr("Зависимости модов"), dependencies] as [string, () => void]] : []),
+              ...(openFolder ? [[tr("Папка модов"), openFolder] as [string, () => void]] : []),
             ])}>
             <Ellipsis size={18} />
           </button>
@@ -408,17 +412,17 @@ export function ModList({
           {filter !== "all" && <button className="file-update" onClick={() => { filterBy("all"); reset(); }}>
             {filterLabel} <X size={13} />
           </button>}
-          {busy ? <><SlateSpinner /> Проверка Modrinth…</> : <>
+          {busy ? <><SlateSpinner /> {tr("Проверка Modrinth…")}</> : <>
             {error && <span className="break-words min-w-0">{error}</span>}
             {!!available.length && <button className="file-update ml-auto"
-              disabled={blocked} onClick={() => check(true, available)}>Обновить все · {available.length}</button>}
-            {error && <button aria-label="Скрыть сообщение" onClick={() => tell("")}><X size={14} /></button>}
+              disabled={blocked} onClick={() => check(true, available)}>{tr("Обновить все ·")} {available.length}</button>}
+            {error && <button aria-label={tr("Скрыть сообщение")} onClick={() => tell("")}><X size={14} /></button>}
           </>}
         </div>
       )}
       {notes && (
         <SlateDialog title={notes.version + " → " + notes.next} close={() => show(undefined)}>
-          <p className="whitespace-pre-wrap break-words">{notes.notes || "Автор не указал изменения"}</p>
+          <p className="whitespace-pre-wrap break-words">{notes.notes || tr("Автор не указал изменения")}</p>
         </SlateDialog>
       )}
       <div
@@ -443,7 +447,7 @@ export function ModList({
             />
           ))}
         </div>
-        {!visible.length && !busy && <p className="p-4 text-white/50">Ничего не найдено</p>}
+        {!visible.length && !busy && <p className="p-4 text-white/50">{tr("Ничего не найдено")}</p>}
       </div>
     </div>
   );

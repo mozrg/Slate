@@ -109,26 +109,21 @@ fn revision(local: &Pack) -> String {
 fn compare(local: &Pack, other: &Pack) -> Value {
     let mut differences = vec![];
     if !compatible(local, other) {
-        differences.push(format!(
-            "Нужна версия {} · {} {}",
-            other.mc,
-            other.loader.as_str(),
-            other.version.as_deref().unwrap_or_default()
-        ));
+        differences.push(json!({
+            "kind": "version",
+            "version": format!("{} · {} {}", other.mc, other.loader.as_str(),
+                               other.version.as_deref().unwrap_or_default()).trim_end(),
+        }));
     }
     for (h, n) in &other.mods {
         if !local.mods.contains_key(h) {
-            let side = other
-                .sides
-                .get(h)
-                .map(String::as_str)
-                .unwrap_or("Сторона неизвестна");
-            differences.push(format!("Отсутствует: {n} · {side}"))
+            // Existing invitation codes contain the original Russian side labels.
+            differences.push(json!({"kind": "missing", "name": n, "side": other.sides.get(h)}));
         }
     }
     for (h, n) in &local.mods {
         if !other.mods.contains_key(h) {
-            differences.push(format!("Лишний: {n}"))
+            differences.push(json!({"kind": "extra", "name": n}));
         }
     }
     json!({"changes":differences,"name":other.name,"count":other.mods.len(),
@@ -447,10 +442,16 @@ fn compares_mod_hashes_independent_of_filename() -> Result<()> {
     let local = decode(&code)?;
     *other.mods.values_mut().next().unwrap() = "b.jar".into();
     assert_eq!(compare(&local, &other)["changes"], json!([]));
+    let mut empty = decode(&code)?;
+    empty.mods.clear();
+    assert_eq!(
+        compare(&empty, &other)["changes"],
+        json!([{"kind": "missing", "name": "b.jar", "side": null}])
+    );
     other.mods.clear();
     assert_eq!(
-        compare(&local, &other)["changes"].as_array().unwrap().len(),
-        1
+        compare(&local, &other)["changes"],
+        json!([{"kind": "extra", "name": "a.jar"}])
     );
     Ok(())
 }

@@ -1,3 +1,5 @@
+import { version as buildVersion } from "../package.json";
+import { Language, translators, translate } from "./translate";
 import { morph } from "./transitions";
 import { currentGuest, displayName, invitations, proxyRoom, useRoomSession } from "./rooms";
 import { askConfirm, ConfirmHost } from "./components/Dialog";
@@ -81,7 +83,7 @@ export const App: React.FC = () => {
   useEffect(() => localStorage.setItem("slate.sidebar.mode", sidebar), [sidebar]);
   const [detailId,setDetailId]=useState<string|null>(null);
   const [activePage, setActivePage] = useState<NavPage>("instances");
-  const [appVersion, setAppVersion] = useState("0.3.0");
+  const [appVersion, setAppVersion] = useState(buildVersion);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [rawInstances, setInstances] = useState<Instance[]>([]);
@@ -156,6 +158,7 @@ export const App: React.FC = () => {
       ? (config.language as LanguageCode)
       : "ru";
   const t = LOCALES[lang];
+  const tr = translators[lang];
 
   const notify = useCallback(
     (text: string, tone: "neutral" | "error" = "neutral") => {
@@ -225,7 +228,7 @@ export const App: React.FC = () => {
         performance.now();
 
       const [ver, cfg, sys, insts, accs, coop] = await Promise.all([
-        api.getAppVersion().catch(() => "0.3.0"),
+        api.getAppVersion().catch(() => buildVersion),
         api.getConfig(),
         api.getSystemInfo(),
         api.listInstances(),
@@ -395,7 +398,7 @@ export const App: React.FC = () => {
 
     api
       .onDownloadProgress((ev) => {
-        if(ev.done && ev.totalFiles>0 && !ev.taskId.startsWith("launch-") && ev.taskId!=="slate-update")notify("Загрузка завершена · "+ev.stage);
+        if(ev.done && ev.totalFiles>0 && !ev.taskId.startsWith("launch-") && ev.taskId!=="slate-update")notify(tr("Загрузка завершена · ")+ev.stage);
         if(/^(client|libs|assets|modpack|mrpack)-/.test(ev.taskId))setBatches(ids=>ev.done?ids.filter(id=>id!==ev.taskId):ids.includes(ev.taskId)?ids:[...ids,ev.taskId])
         if (ev.taskId !== "slate-update") setActiveDownload(ev.done ? null : ev);
       })
@@ -465,18 +468,18 @@ export const App: React.FC = () => {
       unsubLan?.();
       unsubCoop?.();
     };
-  }, [notify, refreshInstances]);
+  }, [notify, refreshInstances, tr]);
 
   // Join and leave notices work on every page.
   const roster = useRef<Map<number, string>>(new Map());
   useEffect(() => {
     const next = new Map((coopStatus?.players ?? []).filter(p => !p.host).map(p => [p.id, p.name]));
     if (coopStatus?.mode === "host") {
-      for (const [id, name] of next) if (!roster.current.has(id)) notify(`${name}: подключение к комнате`);
-      for (const [id, name] of roster.current) if (!next.has(id)) notify(`${name} вышел из комнаты`);
+      for (const [id, name] of next) if (!roster.current.has(id)) notify(tr("{0}: подключение к комнате", name));
+      for (const [id, name] of roster.current) if (!next.has(id)) notify(tr("{0} вышел из комнаты", name));
     }
     roster.current = next;
-    if (coopStatus?.notice) notify(coopStatus.notice, "error");
+    if (coopStatus?.notice) notify(translate(lang, coopStatus.notice), "error");
   }, [coopStatus, notify]);
 
   const activeInstance = useMemo(
@@ -498,7 +501,7 @@ export const App: React.FC = () => {
   );
 
   const modHelper = useRef<ModHelperHandle>(null);
-  useRoomSession(coopStatus, error => notify(error, "error"));
+  useRoomSession(coopStatus, error => notify(error, "error"), tr);
 
   const handleLaunch = useCallback(
     async (inst: Instance, server?: string, mode?: string) => {
@@ -514,7 +517,7 @@ export const App: React.FC = () => {
         const key = mode === "resume" && proxyRoom(server);
         if (key) {
           const invite = invitations().find(i => i.key === key);
-          if (!invite) throw Error("Комната больше недоступна. Запросите новое приглашение.");
+          if (!invite) throw Error(tr("Комната больше недоступна. Запросите новое приглашение."));
           const name = displayName(activeAccount.username);
           let session = await api.coopGetStatus();
           if (session.mode === "idle") {
@@ -522,18 +525,18 @@ export const App: React.FC = () => {
             setCoopStatus(session);
           }
           if (session.mode !== "guest" || session.roomKey !== key || !session.localPort)
-            throw Error("Сначала выйдите из другой комнаты.");
+            throw Error(tr("Сначала выйдите из другой комнаты."));
           if (currentGuest(session, name)?.pending) {
             setActivePage("coop");
             setPreparingId(null);
-            notify("Дождитесь разрешения хозяина и нажмите «Зайти на сервер»");
+            notify(tr("Дождитесь разрешения хозяина и нажмите «Зайти на сервер»"));
             return;
           }
           server = "127.0.0.1:" + session.localPort;
           mode = undefined;
         }
         await api.launchInstance(inst.id, activeAccount.id, server, mode);
-        if(mode==="repair"){ setPreparingId(null); notify("Клиент, библиотеки и ресурсы проверены"); }
+        if(mode==="repair"){ setPreparingId(null); notify(tr("Клиент, библиотеки и ресурсы проверены")); }
       } catch (err) {
         window.dispatchEvent(new Event("slate-launch-failed"));
         setPreparingId(null);
@@ -541,7 +544,7 @@ export const App: React.FC = () => {
         notify(String(err), "error");
       }
     },
-    [activeAccount, notify, t.accounts.noAccountHint]
+    [activeAccount, notify, t.accounts.noAccountHint, tr]
   );
 
   const handleStop = useCallback(
@@ -631,7 +634,7 @@ export const App: React.FC = () => {
 
   const handleDelete = async (inst: Instance) => {
     try {
-      if(!await askConfirm("Удалить сборку «"+inst.name+"» вместе с её файлами?","Удалить",true))return;
+      if(!await askConfirm(tr("Удалить сборку «")+inst.name+tr("» вместе с её файлами?"),tr("Удалить"),true))return;
       await api.deleteInstance(inst.id);
       setDetailId(current=>current===inst.id?null:current);
       await refreshInstances();
@@ -642,12 +645,31 @@ export const App: React.FC = () => {
 
   // Started from a desktop shortcut: launch that instance once everything is loaded.
   const [requested, setRequested] = useState<string | null>(null);
-  useEffect(() => { invoke<string | null>("take_launch_request").then(setRequested).catch(() => {}); }, []);
   useEffect(() => {
-    if (!requested || splashVisible) return;
+    if (!isTauri()) return;
+    let disposed = false;
+    const take = async () => {
+      const id = await invoke<string | null>("take_launch_request");
+      if (id) setRequested(id);
+    };
+    const off = listenInvites("launch-request", take);
+    // Subscribe before draining so a shortcut arriving during startup cannot be lost.
+    void off.then(() => { if (!disposed) return take(); }).catch(e => notify(String(e), "error"));
+    return () => {
+      disposed = true;
+      void off.then(stop => stop()).catch(() => {});
+    };
+  }, [notify]);
+  useEffect(() => {
+    if (!requested || splashVisible || preparingId) return;
     const found = instances.find(i => i.id === requested);
-    if (found) { setRequested(null); setDetailId(found.id); void handleSelectInstance(found.id); void handleLaunch(found); }
-  }, [requested, splashVisible, instances]);
+    setRequested(null);
+    if (!found) return;
+    setActivePage("instances");
+    setDetailId(found.id);
+    void handleSelectInstance(found.id);
+    if (!found.isRunning) void handleLaunch(found);
+  }, [requested, splashVisible, preparingId, instances]);
 
   const showPlace = useCallback((place: { page: string; detail: string | null }) => {
     morph(place.detail ?? detailId, () => {
@@ -668,7 +690,8 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div data-mini={mini} className="h-screen w-screen flex flex-col bg-[#141415] text-[#ededed] overflow-hidden border border-[rgba(237,237,237,0.08)]">
+    <Language.Provider value={lang}>
+    <div lang={lang} data-mini={mini} className="h-screen w-screen flex flex-col bg-[#141415] text-[#ededed] overflow-hidden border border-[rgba(237,237,237,0.08)]">
       {splashMounted && (
         <SplashScreen
           visible={splashVisible}
@@ -775,7 +798,7 @@ export const App: React.FC = () => {
               preparing={preparingId !== null}
               refreshed={refreshInstances}
               launch={handleLaunch}
-              imported={async inst=>{await refreshInstances();setActiveInstanceId(inst.id);notify("Создана сборка "+inst.name)}}
+              imported={async inst=>{await refreshInstances();setActiveInstanceId(inst.id);notify(tr("Создана сборка ")+inst.name)}}
               onStatusChanged={setCoopStatus}
             />
           )}
@@ -827,13 +850,13 @@ export const App: React.FC = () => {
       </div>
 
       {invite&&<aside role="status" className="fixed top-14 right-6 z-40 text-[13px] flex gap-3 p-4 bg-[#19191b] rounded-xl border border-white/10 shadow-xl animate-toast-in">
-        {invite.name} приглашает в мир
+        {invite.name} {tr("приглашает в мир")}
         <button className="text-[var(--accent)] cursor-pointer" onClick={()=>{
           sessionStorage.setItem("slate.invitation",JSON.stringify(invite));
           setActivePage("coop");window.dispatchEvent(new Event("slate-invitation"));setInvite(undefined);
           if(mini){setMini(false);void compact(false)}
-        }}>Принять</button>
-        <button onClick={()=>setInvite(undefined)}>Отклонить</button>
+        }}>{tr("Принять")}</button>
+        <button onClick={()=>setInvite(undefined)}>{tr("Отклонить")}</button>
       </aside>}
       <div className="fixed bottom-5 right-6 z-40 flex flex-col gap-2 items-end pointer-events-none" aria-live="polite">
         {batches.map(id=><BatchControl key={id} taskId={id}/>)}
@@ -842,7 +865,7 @@ export const App: React.FC = () => {
           className="pointer-events-auto flex items-center gap-3 max-w-[390px] px-4 py-3 bg-[#19191b] rounded-xl border border-white/10 shadow-xl animate-toast-in text-[13px]">
           {notice.tone==="error"?<CircleAlert className="text-red-300 shrink-0" size={17}/>:<CircleCheck className="text-[var(--accent)] shrink-0" size={17}/>}
           <span className="break-words max-h-28 overflow-auto">{notice.text}</span>
-          <button aria-label="Закрыть" className="cursor-pointer text-white/50 hover:text-white" onClick={()=>setNotices(prev=>prev.filter(n=>n.id!==notice.id))}><X size={14}/></button>
+          <button aria-label={tr("Закрыть")} className="cursor-pointer text-white/50 hover:text-white" onClick={()=>setNotices(prev=>prev.filter(n=>n.id!==notice.id))}><X size={14}/></button>
         </div>)}
       </div>
 
@@ -939,6 +962,7 @@ export const App: React.FC = () => {
         />
       )}
     </div>
+    </Language.Provider>
   );
 };
 

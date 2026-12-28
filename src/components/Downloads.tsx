@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "../api";
@@ -51,13 +52,15 @@ async function drain() {
   }
 }
 export function BatchControl({taskId}:{taskId:string}){
+  const tr = useText();
  const [paused,set]=useState(false)
  if(!/^(client|libs|assets|modpack|mrpack)-/.test(taskId))return null
  return <button className="pointer-events-auto px-3 py-2 bg-[var(--bg-raised)] text-[13px] rounded-lg" onClick={async()=>{
    if(await invoke<boolean>("pause_batch",{taskId,paused:!paused}))set(!paused)
- }}>{paused?"Продолжить":"Пауза"} · {({client:"Minecraft",libs:"Библиотеки",assets:"Ресурсы",modpack:"Сборка",mrpack:"Импорт"} as Record<string,string>)[taskId.split("-")[0]]}</button>
+ }}>{paused?tr("Продолжить"):tr("Пауза")} · {({client:"Minecraft",libs:tr("Библиотеки"),assets:tr("Ресурсы"),modpack:tr("Сборка"),mrpack:tr("Импорт")} as Record<string,string>)[taskId.split("-")[0]]}</button>
 }
 export function Downloads() {
+  const tr = useText();
   const queue = useJobs();
   const [speed, set] = useState(0);
   const [open, expand] = useState(false);
@@ -89,14 +92,14 @@ export function Downloads() {
         <button className="text-left cursor-pointer" aria-expanded={open} onClick={() => expand(!open)}>
           <b className="block truncate">{queue[0].title}</b>
           <span className="text-white/60">
-            {queue.length} в очереди · {paused ? "Приостановлено" : speed ? formatSpeed(speed) : "Подготовка"}
+            {queue.length} {tr("в очереди ·")} {paused ? tr("Приостановлено") : speed ? formatSpeed(speed) : tr("Подготовка")}
           </span>
         </button>
         {open && (
           <ol className="max-h-40 overflow-auto">
             {queue.slice(1).map((j) => (
               <li key={j.id} className="truncate py-1 text-white/70">
-                {j.title} <button aria-label="Убрать из очереди" onClick={()=>{if(jobs[0]!==j){jobs=jobs.filter(item=>item!==j);publish()}}}>×</button>
+                {j.title} <button aria-label={tr("Убрать из очереди")} onClick={()=>{if(jobs[0]!==j){jobs=jobs.filter(item=>item!==j);publish()}}}>×</button>
               </li>
             ))}
           </ol>
@@ -112,12 +115,13 @@ export function Downloads() {
           if (!paused) void drain();
         }}
       >
-        {paused ? "Продолжить" : "Пауза"}
+        {paused ? tr("Продолжить") : tr("Пауза")}
       </button>
     </div>
   );
 }
 export function Recommendations({ instance, done }: { instance: Instance; done: (title: string) => void }) {
+  const tr = useText();
   const choices =
     instance.loader === "fabric"
       ? ["sodium", "lithium", "iris"]
@@ -179,7 +183,7 @@ export function Recommendations({ instance, done }: { instance: Instance; done: 
             }
           }}
         >
-          Подобрать моды для производительности
+          {tr("Подобрать моды для производительности")}
         </button>
       )}
       {available.length > 1 && (
@@ -187,7 +191,7 @@ export function Recommendations({ instance, done }: { instance: Instance; done: 
           className="ui-btn"
           onClick={() => available.forEach(install)}
         >
-          Установить все · {available.length}
+          {tr("Установить все ·")} {available.length}
         </button>
       )}
       {available.map((projectId) => (
@@ -202,12 +206,13 @@ export function Recommendations({ instance, done }: { instance: Instance; done: 
           + {projectId}
         </button>
       ))}
-      {checked && !available.length && "Подходящих версий нет"}
+      {checked && !available.length && tr("Подходящих версий нет")}
       {error}
     </div>
   );
 }
 export function Translation({ text }: { text: string }) {
+  const tr = useText();
   const [value, set] = useState("");
   return (
     <div className="text-[13px]">
@@ -218,7 +223,7 @@ export function Translation({ text }: { text: string }) {
             set("");
             return;
           }
-          set("Переводим…");
+          set(tr("Переводим…"));
           try {
             const chunks = text.match(/[\s\S]{1,120}/gu) || [];
             const result = [];
@@ -232,11 +237,11 @@ export function Translation({ text }: { text: string }) {
             }
             set(result.join(" "));
           } catch {
-            set("Сервис перевода недоступен");
+            set(tr("Сервис перевода недоступен"));
           }
         }}
       >
-        {value ? "Скрыть перевод" : "Перевести на русский · MyMemory"}
+        {value ? tr("Скрыть перевод") : tr("Перевести на русский · MyMemory")}
       </button>
       {value && <p className="mt-2">{value}</p>}
     </div>

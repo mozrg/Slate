@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { SlateDialog } from "./Dialog";
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -25,6 +26,7 @@ const apply = (instanceId: string, enabled: string[], backupWorlds = false) =>
 const button = "ui-btn";
 
 export const ModHelper = forwardRef<ModHelperHandle, Props>(({ instances, launch, notify }, ref) => {
+  const tr = useText();
   const [search, setSearch] = useState<Search | null>(load);
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState<{ list: string[]; answer: (go: boolean) => void } | null>(null);
@@ -43,15 +45,15 @@ export const ModHelper = forwardRef<ModHelperHandle, Props>(({ instances, launch
     precheck: async (instance) => {
       // A search deliberately runs incomplete mod sets. A failed check never blocks the game.
       if (instance.loader === "vanilla" || load()) return true;
-      const list = await graph(instance.id).then(problems).catch(() => []);
+      const list = await graph(instance.id).then(mods => problems(mods, tr)).catch(() => []);
       return list.length === 0 || new Promise<boolean>(answer => setWarning({ list, answer }));
     },
     start: (instanceId) => {
-      if (load()) return notify("Поиск уже идёт: завершите или отмените его", "error");
+      if (load()) return notify(tr("Поиск уже идёт: завершите или отмените его"), "error");
       void run(async () => {
         const mods = await graph(instanceId);
         const original = mods.filter(m => m.enabled).map(m => baseName(m.fileName));
-        if (original.length < 2) return notify("Для поиска нужно хотя бы два включённых мода", "error");
+        if (original.length < 2) return notify(tr("Для поиска нужно хотя бы два включённых мода"), "error");
         const testing = nextRound(mods, original);
         // Saved first, so the original set can be restored even if switching fails halfway.
         save({ instanceId, original, suspects: original, testing });
@@ -80,31 +82,31 @@ export const ModHelper = forwardRef<ModHelperHandle, Props>(({ instances, launch
   const close = (go: boolean) => { warning?.answer(go); setWarning(null); };
 
   return <>
-    {warning && <SlateDialog title="Сборка может не запуститься" close={() => close(false)}>
+    {warning && <SlateDialog title={tr("Сборка может не запуститься")} close={() => close(false)}>
       <ul className="max-h-60 overflow-auto space-y-1 text-white/70 break-all">
         {warning.list.map(item => <li key={item}>{item}</li>)}
       </ul>
       <div className="flex justify-end gap-2">
-        <button className={button} onClick={() => close(false)}>Отмена</button>
-        <button className="ui-btn-primary" onClick={() => close(true)}>Всё равно запустить</button>
+        <button className={button} onClick={() => close(false)}>{tr("Отмена")}</button>
+        <button className="ui-btn-primary" onClick={() => close(true)}>{tr("Всё равно запустить")}</button>
       </div>
     </SlateDialog>}
     {search && <div className="fixed bottom-4 right-4 z-40 w-[380px] rounded-xl bg-[#19191b] border border-white/15 p-4 text-[12px] text-[#ededed] shadow-xl">
-      <strong>Поиск проблемного мода{instance ? ` · ${instance.name}` : ""}</strong>
+      <strong>{tr("Поиск проблемного мода")}{instance ? ` · ${instance.name}` : ""}</strong>
       {search.done ? <p className="mt-2 text-white/70 break-all">
         {search.suspects.length
-          ? `Подозреваемые: ${search.suspects.join(", ")}. Исходный набор модов восстановлен.`
-          : "Виновник не найден: возможно, дело не в одном моде. Исходный набор восстановлен."}
+          ? tr("Подозреваемые: {0}. Исходный набор модов восстановлен.", search.suspects.join(", "))
+          : tr("Виновник не найден: возможно, дело не в одном моде. Исходный набор восстановлен.")}
       </p> : <p className="mt-2 text-white/70">
-        Осталось подозреваемых: {search.suspects.length}. Запустите игру и отметьте результат. Копия миров сделана, но важные миры не открывайте.
+        {tr("Осталось подозреваемых:")} {search.suspects.length}{tr(". Запустите игру и отметьте результат. Копия миров сделана, но важные миры не открывайте.")}
       </p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {!search.done && <>
-          <button className={button} disabled={busy || !instance || instance.isRunning} onClick={() => instance && launch(instance)}>Запустить</button>
-          <button className={button} disabled={busy} onClick={() => answer(true)}>Вылетело</button>
-          <button className={button} disabled={busy} onClick={() => answer(false)}>Работает</button>
+          <button className={button} disabled={busy || !instance || instance.isRunning} onClick={() => instance && launch(instance)}>{tr("Запустить")}</button>
+          <button className={button} disabled={busy} onClick={() => answer(true)}>{tr("Вылетело")}</button>
+          <button className={button} disabled={busy} onClick={() => answer(false)}>{tr("Работает")}</button>
         </>}
-        <button className={button} disabled={busy} onClick={cancel}>{search.done ? "Закрыть" : "Отменить"}</button>
+        <button className={button} disabled={busy} onClick={cancel}>{search.done ? tr("Закрыть") : tr("Отменить")}</button>
       </div>
     </div>}
   </>;

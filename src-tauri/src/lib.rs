@@ -30,31 +30,37 @@ use commands::AppState;
 use multiplayer::CoopManager;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(windows)]
-    updater::cleanup_helper();
-    let storage = Arc::new(storage::Storage::new().expect("Failed to initialize Slate storage"));
-    let _ = maintenance::auto_clean(&storage);
-    let client = downloader::build_http_client().expect("Failed to initialize HTTP client");
-    let running = Arc::new(Mutex::new(HashMap::new()));
-    let coop = Arc::new(CoopManager::new());
-
-    let state = AppState {
-        storage,
-        client,
-        running,
-        coop,
-    };
-
     tauri::Builder::default()
+        .manage(shortcut::LaunchRequest::new(std::env::args()))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.show();
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+            if app.state::<shortcut::LaunchRequest>().receive(args.into_iter()) {
+                let _ = app.emit("launch-request", ());
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
-        .manage(state)
         .manage(friends::Social::default())
         .setup(|app| {
+            // Only the primary process may touch the launcher's shared files.
+            #[cfg(windows)]
+            updater::cleanup_helper();
+            let storage = Arc::new(storage::Storage::new()?);
+            let _ = maintenance::auto_clean(&storage);
+            app.manage(AppState {
+                storage,
+                client: downloader::build_http_client()?,
+                running: Arc::new(Mutex::new(HashMap::new())),
+                coop: Arc::new(CoopManager::new()),
+            });
             // Safety fallback: reveal window even if WebView2 fires rAF slowly
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {

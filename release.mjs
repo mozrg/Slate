@@ -3,9 +3,8 @@ import { readFileSync, writeFileSync, openSync, closeSync, unlinkSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 const read = path => readFileSync(path, "utf8");
 // Some Windows environments deny child-process pipes.
 function git(...args) {
@@ -22,38 +21,54 @@ function git(...args) {
 const run = (...args) => execFileSync("git", args, { stdio: "inherit" });
 const check = (ok, message) => { if (!ok) throw new Error(message); };
 
-function bump(version) {
-  check(/^\d+\.\d+\.\d+$/.test(version), "Нужна версия X.Y.Z");
-  return version.replace(/\d+$/, n => String(Number(n) + 1));
+export function bump(version) {
+  if (/^0\.\d+\.\d+$/.test(version)) return "1.0.0";
+  check(/^[1-9]\d*\.\d\.\d$/.test(version), "Нужна версия X.Y.Z с однозначными Y и Z");
+  const [major, minor, patch] = version.split(".").map(Number);
+  if (patch < 9) return `${major}.${minor}.${patch + 1}`;
+  if (minor < 9) return `${major}.${minor + 1}.0`;
+  return `${major + 1}.0.0`;
 }
 
-function versionFiles(from, to) {
+export function versionFiles(from, to) {
   const changes = new Map();
   for (const path of ["package.json", "index.html", "src-installer/ui/index.html",
     ...["src-tauri", "src-installer"].flatMap(dir =>
       ["Cargo.toml", "Cargo.lock", "tauri.conf.json"].map(file => dir + "/" + file))]) {
     const text = read(path);
-    const updated = path.endsWith(".lock")
-      ? text.replace(/(name = "slate-(?:launcher|setup)"\r?\nversion = ")([^"]+)"/,
-          (line, prefix, v) => v === from ? prefix + to + '"' : line)
-      : text.replaceAll(from, to);
-    check(updated !== text, "Не совпала версия в " + path);
+    // Only update Slate's own version, even if a dependency has the same number.
+    const pattern = path.endsWith(".lock") ? /(name = "slate-(?:launcher|setup)"\r?\nversion = ")([^"]+)/
+      : path.endsWith(".toml") ? /^(version = ")([^"]+)/m
+      : path.endsWith(".json") ? /("version":\s*")([^"]+)/
+      : path === "index.html" ? /(id="boot-splash-ver">)([\d.]+)/
+      : /(Setup v|v(?=[\d.]+ · Windows x64)|version: ")([\d.]+)/g;
+    let matches = 0;
+    const updated = text.replace(pattern, (_, prefix, v) => {
+      check(v === from, "Не совпала версия в " + path);
+      matches++;
+      return prefix + to;
+    });
+    check(matches === (path === "src-installer/ui/index.html" ? 3 : 1), "Проверь версию в " + path);
     changes.set(path, updated);
   }
   return changes;
 }
 
 function release() {
-  const version = JSON.parse(read("package.json")).version;
+  process.chdir(fileURLToPath(new URL(".", import.meta.url)));
+  const version = JSON.parse(git("show", "HEAD:package.json")).version;
+  const local = JSON.parse(read("package.json")).version;
   const next = bump(version);
+  check(local === version || local === next, "Проверь локальную версию Slate");
   const dry = process.argv[2] === "--dry-run";
   check(process.argv.length === 2 || dry, "Используй bun run release");
   check(git("branch", "--show-current") === "main", "Нужна ветка main");
   const origin = git("remote", "get-url", "--push", "origin");
   check(/^(https:\/\/github\.com\/|git@github\.com:)mozrg\/Slate(?:\.git)?$/i.test(origin),
     "Проверь origin, ожидается mozrg/Slate");
-  run("fetch", "--tags", "origin", "main");
-  const remote = git("rev-parse", "FETCH_HEAD");
+  if (dry) console.log("Локальная проверка по сохранённой origin/main и локальным тегам");
+  else run("fetch", "--tags", "origin", "main");
+  const remote = git("rev-parse", dry ? "refs/remotes/origin/main" : "FETCH_HEAD");
   const head = git("rev-parse", "HEAD");
   const tag = "v" + version;
   const push = () => {
@@ -74,13 +89,14 @@ function release() {
   check(git("rev-parse", tag + "^{commit}") === remote, "Проверь текущую версию и тег " + tag);
   check(!git("tag", "--list", "v" + next), "Тег уже существует");
   const paths = ["api", "website/api", "website/curse-handler.mjs", "website/package.json", "src", "src-tauri", "src-installer", ".github/workflows/release.yml",
+    ".github/workflows/checks.yml", "tests",
     "package.json", "index.html", "bun.lock", "release.mjs", "tsconfig.json", "vite.config.ts"];
   const files = [...git("diff", "--name-only", "-z", remote, "--", ...paths).split("\0"),
     ...git("ls-files", "-z", "--others", "--exclude-standard", "--", ...paths).split("\0")].filter(Boolean);
   check(files.length, "Нет изменений для публикации");
   check(files.every(p => /\.(rs|js|lock|toml|json|tsx?|mjs|css|html|yml|png|ico|svg|bmp|nsh)$/.test(p)),
     "Обнаружены неожиданные файлы. Проверь git status");
-  const updates = versionFiles(version, next);
+  const updates = versionFiles(local, next);
   const originals = new Map([...updates.keys()].map(path => [path, read(path)]));
   console.log("Slate v" + next, [...new Set([...files, ...updates.keys()])]);
   if (dry) return;
@@ -104,7 +120,9 @@ function release() {
   console.log("https://github.com/mozrg/Slate/actions");
 }
 
-try { release(); } catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try { release(); } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

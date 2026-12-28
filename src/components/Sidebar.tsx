@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import {menu} from "./WorkspaceUI"
 import { SlateNavButton } from "./SlateUI";
 import React, { useState } from "react";
@@ -54,6 +55,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   coopPeers,
   unreadErrors,
 }) => {
+  const tr = useText();
   const accountPanel = React.useRef<HTMLDivElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   React.useEffect(() => {
@@ -202,7 +204,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   activePage === "instances" && inst.id === activeInstanceId;
                 return (
                   <button
-                    key={inst.id} onContextMenu={e=>menu(e,[["Изменить",()=>edit(inst)],[t.common.duplicate,()=>duplicate(inst)],[t.common.delete,()=>remove(inst),inst.isRunning]])}
+                    key={inst.id} onContextMenu={e=>menu(e,[[tr("Изменить"),()=>edit(inst)],[t.common.duplicate,()=>duplicate(inst)],[t.common.delete,()=>remove(inst),inst.isRunning]])}
                     type="button" title={inst.name}
                     onClick={() => {
                       onSelectInstance(inst.id);

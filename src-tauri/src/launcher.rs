@@ -204,7 +204,15 @@ pub async fn launch_instance(
     let inst_dir = if safe { storage.base_dir.join("diagnostics").join(&inst_id) }
         else { storage.instance_dir(&inst_id) };
     if !safe {
-        crate::game_options::prepare(&storage, &instance)?;
+        if let Err(error) = crate::game_options::prepare(&storage, &instance) {
+            let warning = match config.language.as_str() {
+                "en" => "Could not apply shared settings. Starting Minecraft anyway",
+                "uk" => "Не вдалося застосувати спільні налаштування. Продовжую запуск Minecraft",
+                "de" => "Gemeinsame Einstellungen konnten nicht übernommen werden. Minecraft startet trotzdem",
+                _ => "Не удалось применить общие настройки. Продолжаю запуск Minecraft",
+            };
+            emit_log(&app, &inst_id, "WARN", format!("{warning}. {error:#}"));
+        }
     }
     let natives_dir = inst_dir.join("natives");
     let _ = std::fs::create_dir_all(natives_dir.join("java"));
@@ -295,7 +303,7 @@ pub async fn launch_instance(
         natives_dir.to_string_lossy().to_string(),
     );
     vars.insert("${launcher_name}", "Slate".to_string());
-    vars.insert("${launcher_version}", "0.1.0".to_string());
+    vars.insert("${launcher_version}", crate::updater::CURRENT_VERSION.to_string());
     vars.insert("${classpath}", classpath_str.clone());
     vars.insert("${classpath_separator}", cp_sep.to_string());
     vars.insert(

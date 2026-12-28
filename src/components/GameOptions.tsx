@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from "react";
+import { Language, translate, useText } from "../translate";
+import React, { useContext, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "../api";
 import type { Instance } from "../types";
-import { groups, keyboard, settings, spec, type Values, type Profile } from "../gameOptions";
+import { gameSettings, keyboard, type spec, type Values, type Profile } from "../gameOptions";
 import { SlateCheckbox, SlateSelect, SlateSlider, SlateSwitch } from "./SlateUI";
 import { askConfirm } from "./Dialog";
 
 function Binding({ value, change }: { value: string; change: (v: string) => void }) {
+  const tr = useText();
   const [listening, setListening] = useState(false);
   const assign = (v: string) => {
     change(v);
@@ -15,10 +17,10 @@ function Binding({ value, change }: { value: string; change: (v: string) => void
   const mouse = ["left", "middle", "right", "4", "5"];
   const label =
     value === "key.keyboard.unknown"
-      ? "Не назначено"
+      ? tr("Не назначено")
       : value
           .replace("key.keyboard.", "")
-          .replace("key.mouse.", "Мышь · ")
+          .replace("key.mouse.", tr("Мышь · "))
           .replaceAll(".", " ")
           .toUpperCase();
   return (
@@ -45,13 +47,13 @@ function Binding({ value, change }: { value: string; change: (v: string) => void
         else if (e.code) assign(keyboard(e.code));
       }}
     >
-      {listening ? "Нажмите клавишу…" : label}
+      {listening ? tr("Нажмите клавишу…") : label}
     </button>
   );
 }
 
-function Editor({ id, value, change }: { id: string; value: string; change: (v: string) => void }) {
-  const { label, range, choices } = spec(id);
+function Editor({ id, item, value, change }: { item: ReturnType<typeof spec>; id: string; value: string; change: (v: string) => void }) {
+  const { label, range, choices } = item;
   if (id.startsWith("key_") && value.startsWith("key.")) return <Binding value={value} change={change} />;
   if (choices && Object.hasOwn(choices, value))
     return (
@@ -93,6 +95,9 @@ function Editor({ id, value, change }: { id: string; value: string; change: (v: 
 
 const empty: Profile = { current: false, future: false, values: {} };
 export function GameOptions({ instances }: { instances: Instance[] }) {
+  const tr = useText();
+  const { groups, settings, spec } = useMemo(() => gameSettings(tr), [tr]);
+  const lang = useContext(Language);
   const [profile, set] = useState<Profile>(empty);
   const [base, setBase] = useState<Values>({});
   const [source, pick] = useState(instances.find((i) => i.lastPlayed)?.id ?? instances[0]?.id ?? "");
@@ -106,7 +111,7 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
     if (!isTauri()) return;
     invoke<Profile>("game_options", { action: "get" })
       .then(set)
-      .catch((e) => tell(String(e)))
+      .catch((e) => tell(translate(lang, String(e))))
       .finally(() => wait(false));
   }, []);
   const values = profile.values;
@@ -131,9 +136,9 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
         const data = await invoke<Values>("game_options", { action, instanceId: source });
         setBase(data);
         tell(
-          "Загружено параметров из сборки — " +
+          tr("Загружено параметров из сборки — ") +
             Object.keys(data).length +
-            ". Отметьте нужные или выберите все.",
+            tr(". Отметьте нужные или выберите все."),
         );
         filter(false);
         return;
@@ -141,8 +146,8 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
       if (
         action === "restore" &&
         !(await askConfirm(
-          "Выключить общий профиль и вернуть прежние значения изменённых параметров во всех сборках?",
-          "Восстановить",
+          tr("Выключить общий профиль и вернуть прежние значения изменённых параметров во всех сборках?"),
+          tr("Восстановить"),
         ))
       )
         return;
@@ -153,7 +158,7 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
             const items = JSON.parse(values[id]);
             valid = Array.isArray(items) && items.every((v) => typeof v === "string");
           } catch {}
-          if (!valid) throw Error("Проверьте список ресурспаков. Нужен JSON-массив строк.");
+          if (!valid) throw Error(tr("Проверьте список ресурспаков. Нужен JSON-массив строк."));
         }
       }
       const result = await invoke<{ profile: Profile; count: number; skipped: string[] }>("game_options", {
@@ -164,19 +169,19 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
       mark(false);
       tell(
         (action === "save"
-          ? "Профиль сохранён. Обновлено сборок — "
-          : "Настройки восстановлены в сборках — ") +
+          ? tr("Профиль сохранён. Обновлено сборок — ")
+          : tr("Настройки восстановлены в сборках — ")) +
           result.count +
           (result.skipped.length
-            ? ". Пропущены " +
-              result.skipped.join(", ") +
+            ? tr(". Пропущены ") +
+              result.skipped.map(row => row.replace(/(занята|запущена)$/, reason => translate(lang, reason))).join(", ") +
               (action === "restore"
-                ? ". Закройте игру и повторите восстановление."
-                : ". Профиль применится при запуске.")
+                ? tr(". Закройте игру и повторите восстановление.")
+                : tr(". Профиль применится при запуске."))
             : ""),
       );
     } catch (e) {
-      tell(String(e));
+      tell(translate(lang, String(e)));
     } finally {
       wait(false);
     }
@@ -185,34 +190,33 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
     <div className="space-y-4 text-[13px] text-[#ededed]">
       <section className="ui-card space-y-3">
         <div className="flex flex-wrap gap-3 items-center">
-          <h2 className="text-[16px] font-medium mr-auto">Общие настройки Minecraft</h2>
+          <h2 className="text-[16px] font-medium mr-auto">{tr("Общие настройки Minecraft")}</h2>
           <button disabled={busy} className="ui-btn" onClick={() => run("restore")}>
-            Восстановить прежние
+            {tr("Восстановить прежние")}
           </button>
           <button disabled={busy || !dirty} className="ui-btn-primary" onClick={() => run("save")}>
-            Сохранить профиль
+            {tr("Сохранить профиль")}
           </button>
         </div>
         <div className="flex items-center gap-x-6 gap-y-2 flex-wrap">
           <SlateCheckbox
-            label="Все текущие сборки"
+            label={tr("Все текущие сборки")}
             checked={profile.current}
             onChange={(current) => update({ current })}
             disabled={busy}
           />
           <SlateCheckbox
-            label="Новые и импортированные"
+            label={tr("Новые и импортированные")}
             checked={profile.future}
             onChange={(future) => update({ future })}
             disabled={busy}
           />
         </div>
         <p className="text-white/55">
-          Отмеченные параметры применяются при сохранении и перед запуском. Остальные остаются
-          индивидуальными. Снятие галочки прекращает синхронизацию.
+          {tr("Отмеченные параметры применяются при сохранении и перед запуском. Остальные остаются индивидуальными. Снятие галочки прекращает синхронизацию.")}
         </p>
         {!profile.current && !profile.future && Object.keys(values).length > 0 && (
-          <p className="text-amber-200">Профиль пока не применяется. Выберите текущие или новые сборки.</p>
+          <p className="text-amber-200">{tr("Профиль пока не применяется. Выберите текущие или новые сборки.")}</p>
         )}
         {instances.length > 0 && (
           <div className="flex items-center flex-wrap gap-2">
@@ -227,7 +231,7 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
               disabled={busy}
             />
             <button className="ui-btn" disabled={busy || !source} onClick={() => run("source")}>
-              Загрузить из сборки
+              {tr("Загрузить из сборки")}
             </button>
             {!!Object.keys(base).length && (
               <button
@@ -235,7 +239,7 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
                 disabled={busy}
                 onClick={() => update({ values: { ...values, ...base } })}
               >
-                Выбрать все из сборки
+                {tr("Выбрать все из сборки")}
               </button>
             )}
           </div>
@@ -252,10 +256,10 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
             className="ui-input flex-1 min-w-40"
             value={query}
             onChange={(e) => search(e.target.value)}
-            placeholder="Найти настройку или клавишу"
+            placeholder={tr("Найти настройку или клавишу")}
           />
           <SlateCheckbox
-            label={"Только общие · " + Object.keys(values).length}
+            label={tr("Только общие · ") + Object.keys(values).length}
             checked={only}
             onChange={filter}
           />
@@ -277,8 +281,7 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
         </nav>
         {group === 1 && !query && (
           <p className="text-white/55">
-            Нажмите на назначение, затем клавишу или кнопку мыши. Backspace очищает, Esc отменяет. Старые
-            версии используют числовые коды.
+            {tr("Нажмите на назначение, затем клавишу или кнопку мыши. Backspace очищает, Esc отменяет. Старые версии используют числовые коды.")}
           </p>
         )}
         <fieldset disabled={busy} className="divide-y divide-white/5">
@@ -300,16 +303,15 @@ export function GameOptions({ instances }: { instances: Instance[] }) {
                   }}
                 />
                 <div className="w-[44%] max-w-72 flex justify-end">
-                  <Editor id={id} value={value} change={(v) => update({ values: { ...values, [id]: v } })} />
+                  <Editor item={item} id={id} value={value} change={(v) => update({ values: { ...values, [id]: v } })} />
                 </div>
               </div>
             );
           })}
-          {!visible.length && <p className="py-6 text-center text-white/50">Нет настроек с таким фильтром</p>}
+          {!visible.length && <p className="py-6 text-center text-white/50">{tr("Нет настроек с таким фильтром")}</p>}
         </fieldset>
         <p className="text-white/50">
-          Загрузите настройки из сборки, чтобы увидеть дополнительные параметры и клавиши модов из
-          options.txt. Набор поддерживаемых настроек зависит от версии игры.
+          {tr("Загрузите настройки из сборки, чтобы увидеть дополнительные параметры и клавиши модов из options.txt. Набор поддерживаемых настроек зависит от версии игры.")}
         </p>
       </section>
     </div>

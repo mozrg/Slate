@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import React, { useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { Ellipsis, Play, Square, GripVertical, Clock3, Boxes } from "lucide-react";
@@ -47,6 +48,7 @@ export function InstanceLibrary({
   onLaunch,
   onStop,
 }: Props) {
+  const tr = useText();
   const root = useRef<HTMLDivElement>(null);
   const cancel = useRef<(() => void) | null>(null);
   const blockClick = useRef(false);
@@ -190,9 +192,9 @@ export function InstanceLibrary({
         const accent = inst.accentColor || loaderDotColor(inst.loader);
         function options(e: React.MouseEvent) {
           menu(e, [
-            ["Открыть сборку", () => onSelectInstance(inst.id)],
-            ["Параметры", () => onOpenEdit(inst)],
-            ["Дублировать", () => onDuplicate(inst)],
+            [tr("Открыть сборку"), () => onSelectInstance(inst.id)],
+            [tr("Параметры"), () => onOpenEdit(inst)],
+            [tr("Дублировать"), () => onDuplicate(inst)],
             [t.common.openFolder, () => api.openFolder("instance:" + inst.id)],
             [t.common.delete, () => onDelete(inst), inst.isRunning || busy],
           ]);
@@ -232,7 +234,7 @@ export function InstanceLibrary({
             </div>
             <button
               className="library-open"
-              aria-label={"Открыть " + inst.name}
+              aria-label={tr("Открыть ") + inst.name}
               onPointerDown={(e) => start(e, index)}
               onClick={(e) => {
                 if (!e.detail || !blockClick.current) onSelectInstance(inst.id);
@@ -250,7 +252,7 @@ export function InstanceLibrary({
               }}
             />
             <div className="library-actions">
-              <button className="library-more" aria-label={"Действия · " + inst.name} onClick={options}>
+              <button className="library-more" aria-label={tr("Действия · ") + inst.name} onClick={options}>
                 <Ellipsis size={18} />
               </button>
               <button

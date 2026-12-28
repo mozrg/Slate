@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { marked } from "marked";
@@ -30,6 +31,7 @@ const clean = (html: string) => DOMPurify.sanitize(html, {
 });
 
 export function ProjectDescription({ item }: { item: ModSearchItem }) {
+  const tr = useText();
   const key = item.source + ":" + item.id;
   const [html, setHtml] = useState<string | null>(cache.get(key) ?? null);
   const [failed, fail] = useState(false);
@@ -57,7 +59,7 @@ export function ProjectDescription({ item }: { item: ModSearchItem }) {
       setZoom({ images: all.map(i => i.src), start: all.indexOf(target) });
     }
   };
-  if (failed) return <p className="text-white/50">Не удалось загрузить полное описание.</p>;
+  if (failed) return <p className="text-white/50">{tr("Не удалось загрузить полное описание.")}</p>;
   if (html === null) return <SlateSpinner size={16} />;
   return <>
     <div className="project-markdown" onClick={click} onAuxClick={e => e.preventDefault()} dangerouslySetInnerHTML={{ __html: safe }} />

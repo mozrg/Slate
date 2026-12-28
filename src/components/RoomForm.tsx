@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { useEffect, useState } from "react";
 import type { HostedRoom } from "../rooms";
 import type { Instance } from "../types";
@@ -24,6 +25,7 @@ export function RoomForm({
   busy,
   save,
 }: Props) {
+  const tr = useText();
   const [name, setName] = useState(initial?.name ?? defaultName);
   const [places, setPlaces] = useState(initial?.places ?? 8);
   const [approval, setApproval] = useState(initial?.approval ?? false);
@@ -60,52 +62,52 @@ export function RoomForm({
     <fieldset disabled={busy} className="space-y-3 min-w-0">
       <input
         className="ui-input"
-        aria-label="Название комнаты"
-        placeholder="Название комнаты"
+        aria-label={tr("Название комнаты")}
+        placeholder={tr("Название комнаты")}
         value={name}
         maxLength={48}
         onChange={(e) => setName(e.target.value)}
       />
       {(instances.length > 1 || (initial && instances.length > 0) || missing) && (
         <div className="flex items-center justify-between gap-3">
-          <span>Сборка</span>
+          <span>{tr("Сборка")}</span>
           <SlateSelect
             className="min-w-0 w-2/3"
             value={instanceId ?? ""}
-            placeholder="Выберите сборку"
+            placeholder={tr("Выберите сборку")}
             onChange={(id) => setInstanceId(id || undefined)}
             disabled={busy}
             options={[
               ...instances.map((i) => ({ value: i.id, label: i.name, meta: i.mcVersion })),
-              { value: "", label: "Без сборки" },
+              { value: "", label: tr("Без сборки") },
             ]}
           />
         </div>
       )}
       <div className="flex items-center justify-between gap-2">
-        <span>Порт Minecraft</span>
+        <span>{tr("Порт Minecraft")}</span>
         <div className="w-36">
           <SlateNumberStepper value={port} min={1} max={65535} step={1} onChange={setPort} />
         </div>
       </div>
       <div className="flex items-center justify-between gap-2">
-        <span>Мест вместе с вами</span>
+        <span>{tr("Мест вместе с вами")}</span>
         <div className="w-36">
           <SlateNumberStepper value={places} min={2} max={16} step={1} onChange={setPlaces} />
         </div>
       </div>
-      <SlateCheckbox checked={approval} onChange={setApproval} label="Подтверждать вход игроков" />
+      <SlateCheckbox checked={approval} onChange={setApproval} label={tr("Подтверждать вход игроков")} />
       {(!valid || missing) && (
         <p className="text-amber-200">
           {missing
-            ? "Прежняя сборка недоступна. Выберите другую."
-            : "Укажите название, порт от 1 до 65535 и от 2 до 16 мест."}
+            ? tr("Прежняя сборка недоступна. Выберите другую.")
+            : tr("Укажите название, порт от 1 до 65535 и от 2 до 16 мест.")}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
         {!active && (
           <button className="ui-btn-primary grow" disabled={!valid || missing} onClick={() => submit(true)}>
-            {initial ? "Открыть доступ" : "Создать и открыть"}
+            {initial ? tr("Открыть доступ") : tr("Создать и открыть")}
           </button>
         )}
         <button
@@ -113,7 +115,7 @@ export function RoomForm({
           disabled={!valid || missing}
           onClick={() => submit(false)}
         >
-          {initial ? "Сохранить" : active ? "Создать комнату" : "Только создать"}
+          {initial ? tr("Сохранить") : active ? tr("Создать комнату") : tr("Только создать")}
         </button>
       </div>
     </fieldset>

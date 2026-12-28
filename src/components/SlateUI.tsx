@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Minus, Plus, Search, LayoutGrid, List } from "lucide-react";
@@ -51,9 +52,10 @@ export function ViewSwitch({ mode, onChange, label }: {
   onChange: (mode: LayoutMode) => void;
   label: string;
 }) {
+  const tr = useText();
   return (
     <div className="library-switch" role="group" aria-label={label}>
-      {([["grid", "Сетка", LayoutGrid], ["list", "Список", List]] as const).map(([id, title, Icon]) => (
+      {([["grid", tr("Сетка"), LayoutGrid], ["list", tr("Список"), List]] as const).map(([id, title, Icon]) => (
         <button type="button" key={id} title={title} aria-label={title} aria-pressed={mode === id}
           className={`size-9 grid place-items-center border rounded-[8px] t-fast cursor-pointer ${navAppearance(mode === id)}`}
           onClick={() => onChange(id)}>

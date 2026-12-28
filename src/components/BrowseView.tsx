@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { askConfirm } from "./Dialog";
 import { useSession, useScroll, Skeleton } from "./WorkspaceUI";
 import { enqueue, useJobs, Recommendations } from "./Downloads";
@@ -39,6 +40,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
   onInstalledMod,
   onInstalledModpack,
 }) => {
+  const tr = useText();
   const jobs = useJobs();
   const currentTarget = React.useRef(activeInstance?.id);
   currentTarget.current = activeInstance?.id;
@@ -114,20 +116,20 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           mcVersion: activeInstance.mcVersion,
           loader: activeInstance.loader,
         });
-        if (!v) throw Error("Нет совместимой версии для " + item.title);
+        if (!v) throw Error(tr("Нет совместимой версии для ") + item.title);
         list.push({ item, v });
       }
       if (currentTarget.current !== activeInstance.id) return;
       if (
         !(await askConfirm(
-          "Добавить в очередь?\n" +
+          tr("Добавить в очередь?\n") +
             list
               .map(
                 ({ item, v }) =>
                   item.title +
                   " · " +
                   formatBytes(v.fileSize) +
-                  (v.requiredDependencies.length ? " · нужны " + v.requiredDependencies.join(", ") : ""),
+                  (v.requiredDependencies.length ? tr(" · нужны ") + v.requiredDependencies.join(", ") : ""),
               )
               .join("\n"),
         ))
@@ -526,7 +528,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               />
             )}
             <ViewSwitch
-              label="Вид каталога"
+              label={tr("Вид каталога")}
               mode={mode}
               onChange={(id) => {
                 localStorage.setItem("slate.catalog.view", id);
@@ -538,10 +540,10 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           {!!basket.length && (
             <div className="sticky top-0 z-10 rounded-xl bg-[var(--bg-raised)] p-3 flex justify-between text-[13px]">
               <button disabled={planning} onClick={addBasket}>
-                {planning ? "Проверка…" : "Добавить в очередь · " + basket.length}
+                {planning ? tr("Проверка…") : tr("Добавить в очередь · ") + basket.length}
               </button>
               <button disabled={planning} onClick={() => choose([])}>
-                Очистить
+                {tr("Очистить")}
               </button>
             </div>
           )}
@@ -620,7 +622,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                             : contentKind === "modpack"
                               ? t.browse.installAsInstance
                               : contentKind === "mod"
-                                ? "Версии"
+                                ? tr("Версии")
                                 : t.common.install}
                         </button>
                       )}
@@ -632,7 +634,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           )}
           <div ref={sentinel} className="min-h-px flex justify-center text-[12px] text-[#85858b]">
             {loadingMore && <SlateSpinner size={16} />}
-            {moreError && <button className="text-[#e5484d] cursor-pointer" onClick={() => void loadMore()}>Не удалось загрузить ещё. Повторить</button>}
+            {moreError && <button className="text-[#e5484d] cursor-pointer" onClick={() => void loadMore()}>{tr("Не удалось загрузить ещё. Повторить")}</button>}
           </div>
         </div>
       </div>

@@ -191,10 +191,10 @@ fn apply(s: &Storage, i: &Instance, p: &Profile, restore: bool) -> Result<bool> 
     let dir = s.instance_dir(&i.id);
     ensure!(fs::symlink_metadata(&dir)?.is_dir());
     let path = dir.join("options.txt");
-    let input = read(&path)?;
+    let input = read(&path).with_context(|| path.display().to_string())?;
     let before = parse(&input);
     let mut original: Backup = if backup.try_exists()? {
-        serde_json::from_str(&read(&backup)?)?
+        serde_json::from_str(&read(&backup)?).with_context(|| backup.display().to_string())?
     } else {
         Backup::new()
     };
@@ -330,6 +330,31 @@ pub async fn game_options(
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+#[test]
+fn corrupt_options_or_backup_leave_the_instance_untouched() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let s = Storage { base_dir: tmp.path().into() };
+    let instance: Instance = serde_json::from_value(json!({
+        "id":"test","name":"Test","mcVersion":"1.21","loader":"fabric","memoryMb":4096,
+        "jvmArgs":"","windowWidth":900,"windowHeight":600,"createdAt":0,"playTimeSecs":0
+    }))?;
+    s.save_instance(&instance)?;
+    let path = s.instance_dir("test").join("options.txt");
+    let backup = s.base_dir.join("game-options-backups/test.json");
+    write(&s.base_dir.join("game-options.json"),
+          br#"{"current":true,"future":true,"values":{"renderDistance":"14"}}"#)?;
+    fs::write(&path, [0xff])?;
+    assert!(prepare(&s, &instance).is_err());
+    assert_eq!(fs::read(&path)?, [0xff]);
+    assert!(!backup.exists());
+    fs::write(&path, "renderDistance:8\n")?;
+    write(&backup, b"{bad")?;
+    assert!(prepare(&s, &instance).is_err());
+    assert_eq!(read(&path)?, "renderDistance:8\n");
+    assert_eq!(read(&backup)?, "{bad");
+    Ok(())
 }
 
 #[test]

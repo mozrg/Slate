@@ -1,3 +1,4 @@
+import { version as appVersion } from "../package.json";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -735,17 +736,17 @@ export const api = {
   },
 
   async getAppVersion(): Promise<string> {
-    if (!isTauri()) return "0.3.0";
+    if (!isTauri()) return appVersion;
     return invoke("get_app_version");
   },
 
   async checkForUpdates(): Promise<UpdateInfo> {
     if (!isTauri()) {
       return {
-        currentVersion: "0.3.0",
-        latestVersion: "0.3.0",
+        currentVersion: appVersion,
+        latestVersion: appVersion,
         hasUpdate: false,
-        releaseName: "Slate 0.3.0",
+        releaseName: "Slate " + appVersion,
         releaseNotes: "",
         releaseUrl: "https://github.com/mozrg/Slate/releases",
         publishedAt: "",

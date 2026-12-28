@@ -1,9 +1,11 @@
+import { useText } from "../translate";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 /** The only modal window style in the launcher. */
 export function SlateDialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const tr = useText();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -19,7 +21,7 @@ export function SlateDialog({ title, close, children }: { title: string; close: 
         className="ui-card w-full max-w-lg max-h-[80vh] overflow-auto space-y-3 text-[13px] text-[#ededed] shadow-2xl">
         <div className="flex items-center gap-3">
           <strong className="mr-auto text-[15px] font-medium">{title}</strong>
-          <button className="size-8 grid place-items-center rounded-lg text-[#85858b] hover:bg-white/10 cursor-pointer" aria-label="Закрыть" onClick={close}><X size={16} /></button>
+          <button className="size-8 grid place-items-center rounded-lg text-[#85858b] hover:bg-white/10 cursor-pointer" aria-label={tr("Закрыть")} onClick={close}><X size={16} /></button>
         </div>
         {children}
       </div>
@@ -30,10 +32,11 @@ interface Question { text: string; ok: string; danger: boolean; answer: (yes: bo
 let show: ((q: Question) => void) | null = null;
 
 /** Replaces the browser's confirm() window. */
-export const askConfirm = (text: string, ok = "Продолжить", danger = false) =>
+export const askConfirm = (text: string, ok = "", danger = false) =>
   new Promise<boolean>(answer => (show ? show({ text, ok, danger, answer }) : answer(false)));
 
 export function ConfirmHost() {
+  const tr = useText();
   const [queue, setQueue] = useState<Question[]>([]);
   useEffect(() => {
     show = q => setQueue(list => [...list, q]);
@@ -42,11 +45,11 @@ export function ConfirmHost() {
   const q = queue[0];
   if (!q) return null;
   const done = (yes: boolean) => { q.answer(yes); setQueue(list => list.slice(1)); };
-  return <SlateDialog title="Подтвердите действие" close={() => done(false)}>
+  return <SlateDialog title={tr("Подтвердите действие")} close={() => done(false)}>
     <p className="whitespace-pre-line text-white/70 break-words">{q.text}</p>
     <div className="flex justify-end gap-2">
-      <button className="ui-btn" onClick={() => done(false)}>Отмена</button>
-      <button autoFocus className={q.danger ? "ui-btn ui-btn-danger" : "ui-btn-primary"} onClick={() => done(true)}>{q.ok}</button>
+      <button className="ui-btn" onClick={() => done(false)}>{tr("Отмена")}</button>
+      <button autoFocus className={q.danger ? "ui-btn ui-btn-danger" : "ui-btn-primary"} onClick={() => done(true)}>{q.ok || tr("Продолжить")}</button>
     </div>
   </SlateDialog>;
 }

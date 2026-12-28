@@ -22,7 +22,7 @@ pub struct DownloadItem {
 
 pub fn build_http_client() -> Result<Client> {
     Client::builder()
-        .user_agent("SlateLauncher/0.1.0 (https://github.com/slate-launcher)")
+        .user_agent(format!("SlateLauncher/{} (https://github.com/mozrg/Slate)", crate::updater::CURRENT_VERSION))
         .pool_max_idle_per_host(32)
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(300))

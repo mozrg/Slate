@@ -1,3 +1,4 @@
+import { translators } from "./translate";
 export interface ModInfo {
   fileName: string; enabled: boolean;
   ids: string[]; provides: string[]; requires: string[];
@@ -6,15 +7,15 @@ export const baseName = (file: string) => file.replace(/\.disabled$/, "");
 const BUILTIN = ["minecraft", "forge", "neoforge", "java", "fabricloader", "fabric-loader", "quilt_loader"];
 
 /** Duplicate ids and missing required dependencies among enabled mods. */
-export function problems(mods: ModInfo[]) {
+export function problems(mods: ModInfo[], tr = translators.ru) {
   const on = mods.filter(m => m.enabled);
   const have = new Set([...BUILTIN, ...on.flatMap(m => m.provides)]);
   const out: string[] = [];
   const owners = new Map<string, string[]>();
   for (const m of on) for (const id of new Set(m.ids)) owners.set(id, [...(owners.get(id) ?? []), m.fileName]);
-  for (const [id, files] of owners) if (files.length > 1) out.push(`Мод «${id}» установлен дважды: ${files.join(", ")}`);
+  for (const [id, files] of owners) if (files.length > 1) out.push(tr("Мод «{0}» установлен дважды: {1}", id, files.join(", ")));
   for (const m of on) for (const id of new Set(m.requires))
-    if (!have.has(id)) out.push(`${m.fileName}: не найдена зависимость «${id}»`);
+    if (!have.has(id)) out.push(tr("{0}: не найдена зависимость «{1}»", m.fileName, id));
   return out;
 }
 

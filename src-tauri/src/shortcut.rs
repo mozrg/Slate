@@ -1,16 +1,50 @@
 //! Desktop shortcuts that start one instance.
 use crate::commands::AppState;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::State;
 
-/// The instance named by `--launch <id>`, handed out once.
-#[tauri::command]
-pub fn take_launch_request() -> Option<String> {
-    static TAKEN: AtomicBool = AtomicBool::new(false);
-    if TAKEN.swap(true, Ordering::SeqCst) {
-        return None;
+// Retain the latest shortcut until the webview is listening, including during startup.
+pub struct LaunchRequest(Mutex<Option<String>>);
+
+impl LaunchRequest {
+    pub fn new(args: impl Iterator<Item = String>) -> Self {
+        let request = Self(Mutex::new(None));
+        request.receive(args);
+        request
     }
-    std::env::args().skip_while(|a| a != "--launch").nth(1)
+
+    pub fn receive(&self, args: impl Iterator<Item = String>) -> bool {
+        let Some(id) = args.skip_while(|a| a != "--launch").nth(1) else {
+            return false;
+        };
+        if !crate::workshop::valid(&id) || id.starts_with("--") {
+            return false;
+        }
+        *self.0.lock().unwrap() = Some(id);
+        true
+    }
+
+    fn take(&self) -> Option<String> {
+        self.0.lock().unwrap().take()
+    }
+}
+
+#[tauri::command]
+pub fn take_launch_request(request: State<'_, LaunchRequest>) -> Option<String> {
+    request.take()
+}
+
+#[test]
+fn shortcut_is_consumed_once_and_plain_reopen_preserves_it() {
+    let args = |s: &'static str| s.split_whitespace().map(str::to_owned);
+    let request = LaunchRequest::new(args("Slate --launch first"));
+    assert_eq!(request.take().as_deref(), Some("first"));
+    assert!(request.take().is_none());
+    assert!(request.receive(args("Slate --launch second")));
+    assert!(!request.receive(args("Slate")));
+    assert!(!request.receive(args("Slate --launch ../bad")));
+    assert_eq!(request.take().as_deref(), Some("second"));
+    assert!(request.take().is_none());
 }
 
 fn file_name(name: &str) -> String {

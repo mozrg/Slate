@@ -1,3 +1,4 @@
+import { useText } from "../translate";
 import { SlateCheckbox, SlateSpinner } from "./SlateUI";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -18,7 +19,7 @@ const choices = {
   trash: "Корзина",
   configs: "Конфигурации",
   stats: "Статистика",
-};
+} as const;
 type Action = keyof typeof choices;
 const groups = [
   { id: "repair", label: "Запуск и восстановление", hint: "Проверка файлов игры и запуск без модов", icon: Wrench, actions: [] },
@@ -65,20 +66,22 @@ function subscribeCleanup(notify: () => void) {
 const cleanupSnapshot = () => cleanup;
 
 function AutoCleanup() {
+  const tr = useText();
   const { checked, error } = useSyncExternalStore(subscribeCleanup, cleanupSnapshot, cleanupSnapshot);
   return (
     <>
       <SlateCheckbox
         checked={checked}
         onChange={persistCleanup}
-        label="При старте очищать кэш старше 30 дней и неиспользуемые Java от Slate старше 90 дней"
+        label={tr("При старте очищать кэш старше 30 дней и неиспользуемые Java от Slate старше 90 дней")}
       />
-      {error && <p role="alert" className="text-red-300">Ошибка автоочистки — {error}</p>}
+      {error && <p role="alert" className="text-red-300">{tr("Ошибка автоочистки —")} {error}</p>}
     </>
   );
 }
 
 export function Maintenance({ instance, disabled, launch, changed }: Props) {
+  const tr = useText();
   const [group, setGroup] = useState<Group>();
   const [action, set] = useState<Action>();
   const [files, list] = useState<string[]>([]);
@@ -111,30 +114,30 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
       const v = await call<{ mb: number; available: number; total: number }>(a);
       suggest(v.mb);
       tell(
-        "Доступно " +
+        tr("Доступно ") +
           v.available +
-          " из " +
+          tr(" из ") +
           v.total +
-          " МБ · " +
+          tr(" МБ · ") +
           instance.modCount +
-          " модов · Рекомендация " +
+          tr(" модов · Рекомендация ") +
           v.mb +
-          " МБ",
+          tr(" МБ"),
       );
     } else if (a === "stats") {
       tell(
-        "Запусков с момента обновления — " +
+        tr("Запусков с момента обновления — ") +
           (await call<number>(a)) +
-          " · В игре " +
+          tr(" · В игре ") +
           Math.floor(instance.playTimeSecs / 3600) +
-          " ч " +
+          tr(" ч ") +
           (Math.floor(instance.playTimeSecs / 60) % 60) +
-          " мин",
+          tr(" мин"),
       );
     } else {
       const rows = await call<string[]>(a);
       list(rows);
-      if (!rows.length) tell("Здесь пока пусто");
+      if (!rows.length) tell(tr("Здесь пока пусто"));
     }
   }
   if (!group) {
@@ -144,8 +147,8 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
           <button key={item.id} className="tool-group" onClick={() => setGroup(item)}>
             <item.icon size={18} strokeWidth={1.6} />
             <span>
-              <strong>{item.label}</strong>
-              <span className="item-meta">{item.hint}</span>
+              <strong>{tr(item.label)}</strong>
+              <span className="item-meta">{tr(item.hint)}</span>
             </span>
             <ChevronRight size={15} />
           </button>
@@ -171,41 +174,41 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
     <div className="space-y-3 animate-page-enter">
       <div className="flex items-center gap-3">
         <button className="history-toggle" disabled={busy} onClick={back}>
-          <ArrowLeft size={15} /> {selected ? "Конфигурации" : action ? group.label : "Инструменты"}
+          <ArrowLeft size={15} /> {selected ? tr("Конфигурации") : action ? group.label : tr("Инструменты")}
         </button>
-        <span className="truncate font-medium">{selected || (action ? choices[action] : group.label)}</span>
+        <span className="truncate font-medium">{selected || tr(action ? choices[action] : group.label)}</span>
         {busy && <SlateSpinner />}
       </div>
       {!action && <div className="tool-choices">
         {(group.actions as readonly Action[]).map((a) => (
           <button key={a} disabled={busy} onClick={() => run(() => view(a))}>
-            {a === "memory" ? "Подобрать объём памяти" : choices[a]} <ChevronRight size={15} />
+            {a === "memory" ? tr("Подобрать объём памяти") : tr(choices[a])} <ChevronRight size={15} />
           </button>
         ))}
         {group.id === "repair" && <>
           <button disabled={disabled || busy} onClick={() => launch(instance, undefined, "repair")}>
-            Проверить и восстановить файлы игры <ChevronRight size={15} />
+            {tr("Проверить и восстановить файлы игры")} <ChevronRight size={15} />
           </button>
           <button disabled={disabled || busy} onClick={() => launch(instance, undefined, "safe")}>
-            Запустить без модов в отдельной папке <ChevronRight size={15} />
+            {tr("Запустить без модов в отдельной папке")} <ChevronRight size={15} />
           </button>
         </>}
         {group.id === "mods" && <button disabled={disabled || busy} onClick={() => run(async () => {
           const report = await invoke<{ added: number; unknown: number }>("fix_dependencies", { instanceId: instance.id });
           changed();
-          tell("Установлено зависимостей: " + report.added + " · Не распознано на Modrinth: " + report.unknown);
+          tell(tr("Установлено зависимостей: ") + report.added + tr(" · Не распознано на Modrinth: ") + report.unknown);
         })}>
-          Исправить зависимости модов <ChevronRight size={15} />
+          {tr("Исправить зависимости модов")} <ChevronRight size={15} />
         </button>}
         {group.id === "storage" && <>
           <button disabled={disabled || busy}
-            onClick={() => run(async () => tell("Освобождено " + formatBytes(await call<number>("cleanup"))))}>
-            Очистить кэш старше 30 дней <ChevronRight size={15} />
+            onClick={() => run(async () => tell(tr("Освобождено ") + formatBytes(await call<number>("cleanup"))))}>
+            {tr("Очистить кэш старше 30 дней")} <ChevronRight size={15} />
           </button>
           <div className="pt-3"><AutoCleanup /></div>
         </>}
       </div>}
-      {action === "history" && <p>Восстановление заменит папку mods. Сохраняются пять последних копий.</p>}
+      {action === "history" && <p>{tr("Восстановление заменит папку mods. Сохраняются пять последних копий.")}</p>}
       {!selected && files.map((file) => (
         <div key={file} className="instance-item">
           <span className="flex-1 break-all">
@@ -233,12 +236,12 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
                   await call(action === "history" ? "rollback" : "recover", file);
                   changed();
                   await view(action);
-                  tell("Восстановлено");
+                  tell(tr("Восстановлено"));
                 }
               });
             }}
           >
-            {action === "configs" ? "Открыть" : confirm === file ? "Подтвердить замену" : "Восстановить"}
+            {action === "configs" ? tr("Открыть") : confirm === file ? tr("Подтвердить замену") : tr("Восстановить")}
           </button>
         </div>
       ))}
@@ -257,11 +260,11 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
             onClick={() =>
               run(async () => {
                 await call("write", selected, text);
-                tell("Сохранено. Предыдущая версия рядом с файлом в .slate-backup");
+                tell(tr("Сохранено. Предыдущая версия рядом с файлом в .slate-backup"));
               })
             }
           >
-            Сохранить с копией
+            {tr("Сохранить с копией")}
           </button>
         </div>
       )}
@@ -274,11 +277,11 @@ export function Maintenance({ instance, disabled, launch, changed }: Props) {
             run(async () => {
               await call("setMemory", String(ram));
               changed();
-              tell("Память обновлена");
+              tell(tr("Память обновлена"));
             })
           }
         >
-          Применить {ram} МБ
+          {tr("Применить")} {ram} {tr("МБ")}
         </button>
       )}
     </div>
