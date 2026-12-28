@@ -249,6 +249,7 @@ export interface CoopStatus {
   roomKey?: string | null;
   selfId?: number | null;
   deletedRoom?: string | null;
+  disconnectedRoom?: string | null;
   mode: "idle" | "host" | "guest" | string;
   roomName: string;
   inviteCode: string | null;

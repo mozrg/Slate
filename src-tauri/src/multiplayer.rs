@@ -15,9 +15,9 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{oneshot, Mutex};
 
 #[cfg(test)]
-use presets::Minimal as Network;
+pub(crate) use presets::Minimal as Network;
 #[cfg(not(test))]
-use presets::N0 as Network;
+pub(crate) use presets::N0 as Network;
 
 pub struct StatusSink(Arc<dyn Fn(&CoopStatus) + Send + Sync>);
 
@@ -35,6 +35,12 @@ const SLATE_COOP_ALPN: &[u8] = b"slate-mc-coop/2";
 struct InvitePayload {
     addr: EndpointAddr,
     room_name: String,
+}
+
+use crate::network::{Contact,NetworkRoom};
+#[tauri::command]
+pub async fn coop_port(state: tauri::State<'_,crate::commands::AppState>, key:String, port:u16) -> Result<CoopStatus,String> {
+    state.coop.change_port(&key,port).await.map_err(|e|e.to_string())
 }
 
 const DATA: u8 = 1;
@@ -58,12 +64,15 @@ pub async fn room_preview(code:String)->Result<Option<String>,String>{
 
 
 struct Member {
+    addr: Option<EndpointAddr>,
     info: PlayerInfo,
     conn: Option<iroh::endpoint::Connection>,
 }
 
 #[derive(Default)]
 struct Room {
+    port: u16,
+    approved_dir: Option<std::path::PathBuf>,
     name: String,
     members: std::collections::BTreeMap<u64, Member>,
     next_id: u64,
@@ -79,8 +88,12 @@ impl Room {
         self.next_id += 1;
         let name: String = name.chars().filter(|c| !c.is_control()).take(32).collect();
         let info = PlayerInfo { id: self.next_id, name, host, pending, joined_at: chrono::Utc::now().timestamp(), ping: None, direct: None };
-        self.members.insert(self.next_id, Member { info, conn });
+        self.members.insert(self.next_id, Member { info, conn, addr:None });
         self.next_id
+    }
+    fn contacts(&self) -> Vec<Contact> {
+        self.members.values().filter(|m| !m.info.pending).filter_map(|m|
+            Some(Contact { name:m.info.name.clone(), addr:m.addr.clone()? })).collect()
     }
     fn players(&self) -> Vec<PlayerInfo> {
         self.members.values().map(|m| {
@@ -98,11 +111,17 @@ impl Room {
 
 #[derive(Serialize, Deserialize)]
 struct Hello {
+    #[serde(default)]
+    addr: Option<EndpointAddr>,
     name: String,
 }
 
 #[derive(Serialize, Deserialize)]
 struct RoomUpdate {
+    #[serde(default)]
+    contacts: Vec<Contact>,
+    #[serde(default)]
+    game_port: Option<u16>,
     #[serde(default)]
     self_id: Option<u64>,
     #[serde(default)]
@@ -134,7 +153,7 @@ where R: tokio::io::AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin {
 }
 
 /// Host side of one guest: registration, roster updates and game streams.
-async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mutex<Room>>, target_port: u16,
+async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mutex<Room>>,
     streams: Arc<AtomicUsize>, sent: Arc<AtomicU64>, received: Arc<AtomicU64>) {
     let hello = tokio::time::timeout(Duration::from_secs(10), async {
         let (mut send, mut recv) = conn.accept_bi().await?;
@@ -157,8 +176,11 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
         if r.members.len() >= r.max {
             None
         } else {
-            let pending = r.approval;
-            Some(r.add(&hello.name, false, pending, Some(conn.clone())))
+            let pending = r.approval && !r.approved_dir.as_ref()
+                .is_some_and(|dir|dir.join(conn.remote_id().to_string()).is_file());
+            let id = r.add(&hello.name, false, pending, Some(conn.clone()));
+            r.members.get_mut(&id).unwrap().addr=hello.addr;
+            Some(id)
         }
     };
     let Some(id) = id else {
@@ -171,7 +193,8 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
             loop {
                 let line = {
                     let r = room.lock().unwrap();
-                    let update = RoomUpdate { self_id: Some(id), name: Some(r.name.clone()), players: r.players(), max: r.max, pack: r.pack.clone() };
+                    let contacts = if r.members.get(&id).is_some_and(|m| !m.info.pending) { r.contacts() } else { vec![] };
+                    let update = RoomUpdate { contacts, game_port:Some(r.port), self_id: Some(id), name: Some(r.name.clone()), players: r.players(), max: r.max, pack: r.pack.clone() };
                     serde_json::to_string(&update).unwrap_or_default() + "\n"
                 };
                 if control.write_all(line.as_bytes()).await.is_err() { break; }
@@ -180,10 +203,15 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
         })
     };
     while let Ok((mut quic_send, mut quic_recv)) = conn.accept_bi().await {
-        let approved = room.lock().unwrap().members.get(&id).is_some_and(|m| !m.info.pending);
+        let room = room.clone();
         let (streams, sent, received) = (streams.clone(), sent.clone(), received.clone());
         tokio::spawn(async move {
-            if quic_recv.read_u8().await.ok() != Some(DATA) || !approved { return; }
+            if quic_recv.read_u8().await.ok() != Some(DATA) { return; }
+            let target_port={
+                let r=room.lock().unwrap();
+                if r.port==0 || !r.members.get(&id).is_some_and(|m| !m.info.pending) {return;}
+                r.port
+            };
             let Ok(tcp) = TcpStream::connect(("127.0.0.1", target_port)).await else {
                 let _ = quic_send.finish();
                 return;
@@ -219,6 +247,7 @@ impl ActiveSession {
         if let Some(roster) = &self.roster {
             let r = roster.lock().unwrap();
             st.players = r.players.clone();
+            st.target_port = r.game_port;
             st.self_id = r.self_id;
             if let Some(name) = &r.name { st.room_name = name.clone(); }
             st.max_players = r.max;
@@ -248,14 +277,53 @@ impl ActiveSession {
 }
 
 pub struct CoopManager {
+    dir: Option<std::path::PathBuf>,
+    network: Mutex<Option<NetworkRoom>>,
+    starting: Mutex<()>,
     session: Arc<Mutex<Option<ActiveSession>>>,
 }
 
 impl CoopManager {
     pub fn new() -> Self {
         Self {
+            dir:None, network:Mutex::new(None), starting:Mutex::new(()),
             session: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn with_dir(dir:std::path::PathBuf)->Self { Self{dir:Some(dir),..Self::new()} }
+
+    pub async fn change_port(&self,key:&str,port:u16)->Result<CoopStatus>{
+        let mut guard=self.session.lock().await;
+        let s=guard.as_mut().filter(|s|s.status.mode=="host" && s.status.room_key.as_deref()==Some(key)).context("Комната не открыта")?;
+        s.room.lock().unwrap().port=port;
+        s.status.target_port=Some(port);
+        Ok(s.snapshot())
+    }
+
+    pub async fn network_for(&self,key:&str,start:bool)->Result<Option<NetworkRoom>> {
+        let Some(dir)=&self.dir else{return Ok(None)};
+        let mut guard=self.network.lock().await;
+        if guard.as_ref().is_some_and(|n|n.key==key){return Ok(guard.clone())}
+        if !start{return Ok(None)}
+        let network=NetworkRoom::open(dir,key).await?;
+        if let Some(old)=guard.replace(network.clone()) {tokio::spawn(old.close());}
+        Ok(Some(network))
+    }
+
+    pub async fn disconnect_network(&self,key:&str){
+        let mut guard=self.network.lock().await;
+        if guard.as_ref().is_some_and(|n|n.key==key) {
+            if let Some(old)=guard.take(){tokio::spawn(old.close());}
+        }
+    }
+
+    pub async fn contacts(&self,key:&str)->Vec<Contact>{
+        let guard=self.session.lock().await;
+        let Some(s)=guard.as_ref().filter(|s|s.status.room_key.as_deref()==Some(key)) else{return vec![]};
+        if let Some(roster)=&s.roster {return roster.lock().unwrap().contacts.clone()}
+        let contacts=s.room.lock().unwrap().contacts();
+        contacts
     }
 
     pub async fn status(&self) -> CoopStatus {
@@ -270,7 +338,18 @@ impl CoopManager {
         let guard = self.session.lock().await;
         let session = guard.as_ref().filter(|s| s.status.mode == "host").context("Комната не открыта")?;
         let mut room = session.room.lock().unwrap();
+        let room_approval = room.approval;
+        let approved_dir = room.approved_dir.clone();
         let member = room.members.get_mut(&id).filter(|m| !m.info.host).context("Игрок уже вышел")?;
+        if room_approval {
+            if let (Some(dir),Some(conn))=(approved_dir,&member.conn){
+                let path=dir.join(conn.remote_id().to_string());
+                if accept {
+                    std::fs::create_dir_all(dir)?;
+                    std::fs::write(path,b"approved")?;
+                } else if path.exists(){std::fs::remove_file(path)?;}
+            }
+        }
         if accept {
             member.info.pending = false;
         } else {
@@ -290,6 +369,7 @@ impl CoopManager {
     }
 
     pub async fn delete_room(&self, app: &StatusSink, key: &str) {
+        self.disconnect_network(key).await;
         let mut guard = self.session.lock().await;
         if guard.as_ref().is_some_and(|s| s.status.mode == "host" && s.status.room_key.as_deref() == Some(key)) {
             if let Some(mut s) = guard.take() {
@@ -305,6 +385,7 @@ impl CoopManager {
     }
 
     pub async fn stop(&self, app: &StatusSink) -> CoopStatus {
+        if let Some(key)=self.status().await.room_key {self.disconnect_network(&key).await;}
         let mut guard = self.session.lock().await;
         if let Some(mut s) = guard.take() {
             if let Some(tx) = s.stop_tx.take() {
@@ -328,10 +409,8 @@ impl CoopManager {
         pack: Option<String>,
         key: Option<iroh::SecretKey>,
     ) -> Result<CoopStatus> {
-        if target_port == 0 {
-            return Err(anyhow!("Enter a valid local Minecraft port"));
-        }
-        self.stop(&app).await;
+        let _starting = self.starting.try_lock().map_err(|_|anyhow!("Подключение уже выполняется"))?;
+        anyhow::ensure!(self.session.lock().await.is_none(),"Сначала завершите текущее подключение.");
 
         let clean_name = if room_name.trim().is_empty() {
             "Slate World".to_string()
@@ -362,8 +441,14 @@ impl CoopManager {
         let invite_code = format!("SLATE-{}", encoded);
 
         let peers = Arc::new(AtomicUsize::new(0));
-        let room = Arc::new(std::sync::Mutex::new(Room { name: clean_name.clone(), max: max_players.clamp(2, 16), approval, pack, ..Room::default() }));
-        room.lock().unwrap().add(&player_name, true, false, None);
+        let room = Arc::new(std::sync::Mutex::new(Room { port:target_port, name: clean_name.clone(), max: max_players.clamp(2, 16), approval, pack, ..Room::default() }));
+        let addr=self.network_for(&endpoint.id().to_string(),true).await?.map(|n|n.addr());
+        {
+            let mut r=room.lock().unwrap();
+            r.approved_dir=self.dir.as_ref().map(|d|d.join("networks").join(endpoint.id().to_string()).join("approved"));
+            let id=r.add(&player_name,true,false,None);
+            r.members.get_mut(&id).unwrap().addr=addr;
+        }
         let streams = Arc::new(AtomicUsize::new(0));
         let bytes_sent = Arc::new(AtomicU64::new(0));
         let bytes_recv = Arc::new(AtomicU64::new(0));
@@ -430,7 +515,7 @@ impl CoopManager {
                         let (room, streams, sent, received) = (room.clone(), streams.clone(), bytes_sent.clone(), bytes_recv.clone());
                         tokio::spawn(async move {
                             if let Ok(conn) = incoming.await {
-                                serve_guest(conn, room, target_port, streams, sent, received).await;
+                                serve_guest(conn, room, streams, sent, received).await;
                             }
                         });
                     }
@@ -454,11 +539,16 @@ impl CoopManager {
         let payload: InvitePayload =
             serde_json::from_slice(&raw).context("Corrupted Slate invite code")?;
 
-        self.stop(&app).await;
+        let _starting = self.starting.try_lock().map_err(|_|anyhow!("Подключение уже выполняется"))?;
+        anyhow::ensure!(self.session.lock().await.is_none(),"Сначала завершите текущее подключение.");
 
-        let endpoint = Endpoint::bind(Network)
-            .await
-            .context("Failed to initialize P2P client")?;
+        let mut builder=Endpoint::builder(Network);
+        if let Some(dir)=&self.dir {
+            let folder=dir.join("networks").join(payload.addr.id.to_string()).join("guest");
+            std::fs::create_dir_all(&folder)?;
+            builder=builder.secret_key(crate::friends::secret(&folder)?);
+        }
+        let endpoint=builder.bind().await.context("Failed to initialize P2P client")?;
         #[cfg(not(test))]
         let _ = tokio::time::timeout(Duration::from_secs(3), endpoint.online()).await;
 
@@ -472,7 +562,8 @@ impl CoopManager {
         })??;
 
         let (mut control_send, mut control_recv) = conn.open_bi().await?;
-        let hello = serde_json::to_string(&Hello { name: player_name })? + "\n";
+        let addr=self.network_for(&payload.addr.id.to_string(),true).await?.map(|n|n.addr());
+        let hello = serde_json::to_string(&Hello { addr, name: player_name })? + "\n";
         control_send.write_all(&[CONTROL]).await?;
         control_send.write_all(hello.as_bytes()).await?;
         // The first roster proves that the host let us in.
@@ -606,13 +697,18 @@ impl CoopManager {
                                     guard.as_ref().and_then(|s| s.status.room_key.clone()),
                                 _ => None,
                             };
+                            let disconnected_room = match conn.close_reason() {
+                                Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code == 1u32.into() =>
+                                    guard.as_ref().and_then(|s| s.status.room_key.clone()),
+                                _ => None,
+                            };
                             guard.take();
                             let notice = match conn.close_reason() {
                                 Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code != 0u32.into() =>
                                     Some(String::from_utf8_lossy(&c.reason).into_owned()),
                                 _ => Some("Комната закрыта".to_string()),
                             };
-                            (app.0)(&CoopStatus { notice, deleted_room, ..CoopStatus::default() });
+                            (app.0)(&CoopStatus { notice, deleted_room, disconnected_room, ..CoopStatus::default() });
                         }
                         drop(guard);
                         let _ = lan_stop_tx.send(());
@@ -656,6 +752,40 @@ impl CoopManager {
 }
 
 #[tokio::test]
+async fn chat_survives_host_disconnect() {
+    let sink = || StatusSink(Arc::new(|_| {}));
+    let dir = tempfile::tempdir().unwrap();
+    let host = CoopManager::with_dir(dir.path().join("host"));
+    let first = CoopManager::with_dir(dir.path().join("first"));
+    let second = CoopManager::with_dir(dir.path().join("second"));
+    let st = host.start_host(sink(),0,"Chat".into(),"H".into(),4,false,None,None).await.unwrap();
+    let code = st.invite_code.unwrap();
+    let key = st.room_key.unwrap();
+    first.join_room(sink(),code.clone(),"A".into()).await.unwrap();
+    second.join_room(sink(),code,"B".into()).await.unwrap();
+    let a = first.network_for(&key,false).await.unwrap().unwrap();
+    let b = second.network_for(&key,false).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(8),async {
+        while first.contacts(&key).await.len()!=3 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.unwrap();
+    a.learn(first.contacts(&key).await).unwrap();
+    b.learn(second.contacts(&key).await).unwrap();
+    assert_eq!(a.snapshot()["members"].as_array().unwrap().len(),2);
+    host.stop(&sink()).await;
+    host.disconnect_network(&key).await;
+    a.broadcast("Hello").await.unwrap();
+    assert_eq!(b.snapshot()["messages"][0]["text"],"Hello");
+    assert_eq!(b.snapshot()["messages"][0]["name"],"A");
+    assert!(a.broadcast(&"x".repeat(2049)).await.is_err());
+    first.disconnect_network(&key).await;
+    let again=first.network_for(&key,true).await.unwrap().unwrap();
+    assert_eq!(a.addr().id,again.addr().id);
+    assert_eq!(again.snapshot()["members"].as_array().unwrap().len(),2);
+}
+
+#[tokio::test]
 async fn local_room_round_trip_and_host_disconnect() {
 
     let sink = || StatusSink(Arc::new(|_| {}));
@@ -688,6 +818,9 @@ async fn local_room_round_trip_and_host_disconnect() {
         }
         assert!(!guest.status().await.players[1].pending);
         assert_eq!(host.status().await.connected_peers, 1);
+        assert!(host.change_port("wrong",9999).await.is_err());
+        let game = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        host.change_port(room.room_key.as_deref().unwrap(),game.local_addr().unwrap().port()).await.unwrap();
         for _ in 0..2 {
             let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             client.write_all(b"ping").await.unwrap();
@@ -699,6 +832,15 @@ async fn local_room_round_trip_and_host_disconnect() {
             client.read_exact(&mut data).await.unwrap();
             assert_eq!(&data, b"pong");
         }
+        let ended = Arc::new(std::sync::Mutex::new(None));
+        let capture = ended.clone();
+        let other = CoopManager::new();
+        let waiting = other.join_room(StatusSink(Arc::new(move |st| {
+            *capture.lock().unwrap() = st.disconnected_room.clone();
+        })),host.status().await.invite_code.unwrap(),"C".into()).await.unwrap();
+        host.player(waiting.self_id.unwrap(),false).await.unwrap();
+        while other.status().await.mode != "idle" {tokio::time::sleep(Duration::from_millis(50)).await;}
+        assert_eq!(*ended.lock().unwrap(),room.room_key);
         host.stop(&sink()).await;
         while guest.status().await.mode != "idle" {
             tokio::time::sleep(Duration::from_millis(50)).await;

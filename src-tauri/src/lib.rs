@@ -22,6 +22,7 @@ mod mod_icon;
 mod mods;
 mod mojang;
 mod multiplayer;
+mod network;
 mod skins;
 mod storage;
 mod updater;
@@ -55,11 +56,12 @@ pub fn run() {
             updater::cleanup_helper();
             let storage = Arc::new(storage::Storage::new()?);
             let _ = maintenance::auto_clean(&storage);
+            let network_dir = storage.base_dir.clone();
             app.manage(AppState {
                 storage,
                 client: downloader::build_http_client()?,
                 running: Arc::new(Mutex::new(HashMap::new())),
-                coop: Arc::new(CoopManager::new()),
+                coop: Arc::new(CoopManager::with_dir(network_dir)),
             });
             // Safety fallback: reveal window even if WebView2 fires rAF slowly
             let handle = app.handle().clone();
@@ -126,6 +128,8 @@ pub fn run() {
             commands::change_mods,
             watch::observe_mods,
             multiplayer::room_preview,
+            multiplayer::coop_port,
+            network::room_network,
             servers::server_status,
             commands::stop_instance,
             commands::search_mods,

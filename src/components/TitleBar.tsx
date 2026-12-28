@@ -13,6 +13,26 @@ import type { LocaleStrings } from "../i18n";
 import { formatSpeed } from "../utils/format";
 import { SlateSpinner } from "./SlateUI";
 
+let transitioning = false;
+async function windowAction(action: "minimize" | "toggleMaximize" | "close") {
+  if (transitioning) return;
+  const root = document.getElementById("root");
+  if (!root || document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches)
+    return api.window[action]();
+  transitioning = true;
+  const small = action === "minimize" ? "translateY(12px) scale(.97)" : "scale(.985)";
+  const frames = [{ opacity: 1, transform: "none" }, { opacity: action === "toggleMaximize" ? .88 : .4, transform: small }];
+  const out = root.animate(frames, { duration: 115, easing: "ease-in", fill: "forwards" });
+  try {
+    await out.finished;
+    await api.window[action]();
+  } finally {
+    out.cancel();
+    root.animate(frames.reverse(), { duration: 155, easing: "ease-out" });
+    transitioning = false;
+  }
+}
+
 interface TitleBarProps {
   sidebar: "full" | "icons" | "hidden";
   onToggleSidebar: () => void;
@@ -153,7 +173,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <div className="flex items-center gap-0.5">
           <button
             type="button"
-            onClick={() => api.window.minimize()}
+            onClick={() => windowAction("minimize")}
             aria-label="Minimize"
             className="w-8 h-7 rounded-[6px] flex items-center justify-center text-[#85858b] hover:text-[#ededed] hover:bg-[#19191b] active:scale-[0.94] t-fast cursor-pointer"
           >
@@ -161,7 +181,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => api.window.toggleMaximize()}
+            onClick={() => windowAction("toggleMaximize")}
             aria-label="Maximize"
             className="w-8 h-7 rounded-[6px] flex items-center justify-center text-[#85858b] hover:text-[#ededed] hover:bg-[#19191b] active:scale-[0.94] t-fast cursor-pointer"
           >
@@ -169,7 +189,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => api.window.close()}
+            onClick={() => windowAction("close")}
             aria-label="Close"
             className="w-8 h-7 rounded-[6px] flex items-center justify-center text-[#85858b] hover:text-[#ededed] hover:bg-[#e5484d]/22 active:scale-[0.94] t-fast cursor-pointer"
           >

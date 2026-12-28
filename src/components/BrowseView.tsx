@@ -1,7 +1,7 @@
 import { useText } from "../translate";
 import { askConfirm } from "./Dialog";
 import { useSession, useScroll, Skeleton } from "./WorkspaceUI";
-import { enqueue, useJobs, Recommendations } from "./Downloads";
+import { enqueue, useJobs } from "./Downloads";
 import React, { useRef, useEffect, useMemo, useState } from "react";
 import { Check, Download, Package, Search } from "lucide-react";
 import { api } from "../api";
@@ -520,13 +520,6 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
               </span>
             </span>
             <span className="flex-1">{t.browse.dependenciesNotice}</span>
-            {activeInstance && source === "modrinth" && contentKind === "mod" && (
-              <Recommendations
-                key={[activeInstance.id, activeInstance.mcVersion, activeInstance.loader].join(":")}
-                instance={activeInstance}
-                done={onInstalledMod}
-              />
-            )}
             <ViewSwitch
               label={tr("Вид каталога")}
               mode={mode}

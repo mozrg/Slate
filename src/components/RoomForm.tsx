@@ -30,16 +30,15 @@ export function RoomForm({
   const [places, setPlaces] = useState(initial?.places ?? 8);
   const [approval, setApproval] = useState(initial?.approval ?? false);
   const [instanceId, setInstanceId] = useState(initial ? initial.instanceId : activeInstance?.id);
+  const [world, setWorld] = useState(Boolean(initial?.port || detectedLanPort));
   const [port, setPort] = useState(detectedLanPort ?? initial?.port ?? 25565);
   useEffect(() => {
-    if (detectedLanPort) setPort(detectedLanPort);
+    if (detectedLanPort) {setPort(detectedLanPort);setWorld(true);}
   }, [detectedLanPort]);
   const missing = !!instanceId && !instances.some((i) => i.id === instanceId);
   const valid =
     !!name.trim() &&
-    Number.isInteger(port) &&
-    port > 0 &&
-    port <= 65535 &&
+    (!world || (Number.isInteger(port) && port > 0 && port <= 65535)) &&
     Number.isInteger(places) &&
     places >= 2 &&
     places <= 16;
@@ -52,7 +51,7 @@ export function RoomForm({
         name: name.trim(),
         places,
         approval,
-        port,
+        port: world ? port : undefined,
         instanceId,
       },
       open,
@@ -84,11 +83,14 @@ export function RoomForm({
           />
         </div>
       )}
-      <div className="flex items-center justify-between gap-2">
+      <SlateCheckbox checked={world} onChange={setWorld} label={tr("Подключить мир Minecraft")} />
+      <div className="network-fold" data-open={world} inert={!world}>
+      <div className="flex items-center justify-between gap-2 overflow-hidden">
         <span>{tr("Порт Minecraft")}</span>
         <div className="w-36">
           <SlateNumberStepper value={port} min={1} max={65535} step={1} onChange={setPort} />
         </div>
+      </div>
       </div>
       <div className="flex items-center justify-between gap-2">
         <span>{tr("Мест вместе с вами")}</span>
@@ -107,7 +109,7 @@ export function RoomForm({
       <div className="flex flex-wrap gap-2">
         {!active && (
           <button className="ui-btn-primary grow" disabled={!valid || missing} onClick={() => submit(true)}>
-            {initial ? tr("Открыть доступ") : tr("Создать и открыть")}
+            {initial ? tr("Войти в сеть") : tr("Создать сеть")}
           </button>
         )}
         <button
@@ -115,7 +117,7 @@ export function RoomForm({
           disabled={!valid || missing}
           onClick={() => submit(false)}
         >
-          {initial ? tr("Сохранить") : active ? tr("Создать комнату") : tr("Только создать")}
+          {initial ? tr("Сохранить") : active ? tr("Создать сеть") : tr("Только создать")}
         </button>
       </div>
     </fieldset>

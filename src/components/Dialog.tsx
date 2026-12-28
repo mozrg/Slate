@@ -1,11 +1,32 @@
 import { useText } from "../translate";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 /** The only modal window style in the launcher. */
 export function SlateDialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const tr = useText();
+  const layer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = layer.current;
+    return () => {
+      if (!node || document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const copy = node.cloneNode(true) as HTMLDivElement;
+      copy.inert = true;
+      copy.setAttribute("aria-hidden", "true");
+      copy.style.pointerEvents = "none";
+      copy.style.animation = "none";
+      queueMicrotask(() => {
+        if (node.isConnected) return;
+        const panel = copy.firstElementChild as HTMLElement;
+        panel.style.animation = "none";
+        document.body.append(copy);
+        panel.animate([{transform:"none"},{transform:"translateY(5px) scale(.98)"}], {duration:140,easing:"ease-in"});
+        const fade = copy.animate([{opacity:1},{opacity:0}], {duration:140});
+        fade.onfinish = fade.oncancel = () => copy.remove();
+      });
+    };
+  }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -16,7 +37,7 @@ export function SlateDialog({ title, close, children }: { title: string; close: 
     return () => window.removeEventListener("keydown", key, true);
   }, [close]);
   return createPortal(
-    <div className="fixed inset-0 z-[90] bg-black/65 flex items-center justify-center p-6 animate-page-enter" onClick={close}>
+    <div ref={layer} className="fixed inset-0 z-[90] bg-black/65 flex items-center justify-center p-6 animate-page-enter" onClick={close}>
       <div role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}
         className="ui-card w-full max-w-lg max-h-[80vh] overflow-auto space-y-3 text-[13px] text-[#ededed] shadow-2xl">
         <div className="flex items-center gap-3">

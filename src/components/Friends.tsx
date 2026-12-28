@@ -1,6 +1,7 @@
 import { useText, type Translate, Language, translate } from "../translate";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { SlateSelect } from "./SlateUI";
 import { usePreference } from "../preferences";
 import { GroupEditor, validGroups, type Group } from "./FriendGroups";
 
@@ -56,11 +57,8 @@ export function Friends({ hosting, canJoin, join }: Props) {
       <strong>{tr("Друзья · в сети")} {online} {tr("из")} {names.length}</strong>
       {names.length === 0 && <p className="text-white/60">{tr("Пока никого. Обменяйтесь личными кодами ниже.")}</p>}
       {!!names.length && <div className="flex gap-2 flex-wrap items-center">
-        {!!groups.length && <select className="ui-input max-w-52" aria-label={tr("Группы друзей")}
-          value={selected?.name ?? ""} onChange={e => setFilter(e.target.value)}>
-          <option value="">{tr("Все друзья")}</option>
-          {groups.map(g => <option key={g.name} value={g.name}>{g.name}</option>)}
-        </select>}
+        {!!groups.length && <SlateSelect className="max-w-52" value={selected?.name ?? ""} onChange={setFilter}
+          options={[{ value: "", label: tr("Все друзья") }, ...groups.map(g => ({ value:g.name, label:g.name }))]} />}
         {selected && <button className={btn} onClick={() => edit(selected)}>{tr("Изменить")}</button>}
         <button className={btn} onClick={() => edit(null)}>+ {tr("Новая группа")}</button>
       </div>}

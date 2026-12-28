@@ -1,4 +1,5 @@
 import { version as buildVersion } from "../package.json";
+import { useNetwork } from "./network";
 import { within } from "./startup";
 import { createPortal } from "react-dom";
 import { Language, translators, translate } from "./translate";
@@ -507,6 +508,7 @@ export const App: React.FC = () => {
   );
 
   const modHelper = useRef<ModHelperHandle>(null);
+  const network = useNetwork(coopStatus, !splashVisible, activeAccount?.username ?? "Player", e=>notify(e,"error"));
   useRoomSession(coopStatus, error => notify(error, "error"), tr);
 
   const handleLaunch = useCallback(
@@ -804,7 +806,7 @@ export const App: React.FC = () => {
 
           {activePage === "coop" && (
             <CoopView
-              key="coop"
+              key="coop" network={network}
               instances={instances}
               lang={lang}
               t={t}

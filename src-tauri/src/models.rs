@@ -502,6 +502,8 @@ pub struct CoopStatus {
     pub room_key: Option<String>,
     pub self_id: Option<u64>,
     pub deleted_room: Option<String>,
+    #[serde(default)]
+    pub disconnected_room: Option<String>,
     /// "idle" | "host" | "guest"
     pub mode: String,
     pub room_name: String,
@@ -540,6 +542,7 @@ impl Default for CoopStatus {
             room_key: None,
             self_id: None,
             deleted_room: None,
+            disconnected_room: None,
             mode: "idle".to_string(),
             room_name: String::new(),
             invite_code: None,

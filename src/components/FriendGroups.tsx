@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useText } from "../translate";
+import { SlateCheckbox } from "./SlateUI";
 import { SlateDialog } from "./Dialog";
 
 export type Group = { name: string; members: string[] };
@@ -21,11 +22,9 @@ export function GroupEditor({ names, groups, current, save, close }: {
         aria-label={tr("Название группы")} value={name} onChange={e => rename(e.target.value)} />
       {duplicate && <p role="alert">{tr("Группа уже существует")}</p>}
       <div className="max-h-[42vh] overflow-auto">
-        {names.map(n => <label key={n} className="flex items-center gap-2 py-2">
-          <input type="checkbox" checked={members.includes(n)}
-            onChange={e => select(e.target.checked ? [...members, n] : members.filter(x => x !== n))} />
-          {n}
-        </label>)}
+        {names.map(n => <SlateCheckbox key={n} className="w-full py-2" label={n}
+          checked={members.includes(n)}
+          onChange={checked => select(checked ? [...members, n] : members.filter(x => x !== n))} />)}
       </div>
       <div className="flex gap-2">
         <button className="ui-btn-primary" disabled={duplicate || !name.trim() || !members.length}

@@ -1,9 +1,9 @@
 import { useText } from "../translate";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { api } from "../api";
+
 import { formatSpeed } from "../utils/format";
-import type { Instance } from "../types";
+
 
 type Job = { id: string; title: string; run: () => Promise<void> };
 let jobs: Job[] = [];
@@ -117,97 +117,6 @@ export function Downloads() {
       >
         {paused ? tr("Продолжить") : tr("Пауза")}
       </button>
-    </div>
-  );
-}
-export function Recommendations({ instance, done }: { instance: Instance; done: (title: string) => void }) {
-  const tr = useText();
-  const choices =
-    instance.loader === "fabric"
-      ? ["sodium", "lithium", "iris"]
-      : instance.loader === "neoforge"
-        ? ["sodium", "lithium", "iris"]
-        : instance.loader === "forge"
-          ? ["embeddium", "ferrite-core"]
-          : instance.loader === "quilt"
-            ? ["lithium"]
-            : [];
-  const jobs = useJobs();
-  const [available, set] = useState<string[]>([]);
-  const [checked, check] = useState(false);
-  const [error, fail] = useState("");
-  function install(projectId: string) {
-    enqueue({
-      id: instance.id + projectId,
-      title: projectId,
-      run: async () => {
-        await api.installMod({
-          instanceId: instance.id,
-          projectId,
-          source: "modrinth",
-          contentKind: "mod",
-          titleHint: projectId,
-          versionId: null,
-          authorHint: null,
-          iconHint: null,
-        });
-        set((prev) => prev.filter((id) => id !== projectId));
-        check(false);
-        done(projectId);
-      },
-    });
-  }
-  return (
-    <div className="flex items-center flex-wrap gap-2 text-[13px]">
-      {choices.length > 0 && (
-        <button
-          className="ui-btn"
-          onClick={async () => {
-            try {
-              fail("");
-              const rows = await Promise.all(
-                choices.map(async (projectId) => ({
-                  projectId,
-                  versions: await api.getModVersions({
-                    source: "modrinth",
-                    projectId,
-                    mcVersion: instance.mcVersion,
-                    loader: instance.loader,
-                  }),
-                })),
-              );
-              set(rows.filter((v) => v.versions.length).map((v) => v.projectId));
-              check(true);
-            } catch (e) {
-              fail(String(e));
-            }
-          }}
-        >
-          {tr("Подобрать моды для производительности")}
-        </button>
-      )}
-      {available.length > 1 && (
-        <button
-          className="ui-btn"
-          onClick={() => available.forEach(install)}
-        >
-          {tr("Установить все ·")} {available.length}
-        </button>
-      )}
-      {available.map((projectId) => (
-        <button
-          disabled={jobs.some((job) => job.id === instance.id + projectId)}
-          key={projectId}
-          className="ui-btn"
-          onClick={() => {
-            install(projectId);
-          }}
-        >
-          + {projectId}
-        </button>
-      ))}
-      {checked && !available.length && tr("Подходящих версий нет")}
-      {error}
     </div>
   );
 }

@@ -92,25 +92,49 @@ test("The active room and closed rooms are together, separate from the creation 
   const idle = { ...status, mode: "idle", roomKey: null, inviteCode: null, players: [] };
   const start = renderToStaticMarkup(<CoopView {...props} status={idle} />);
   expect(start).toContain("Играть");
-  expect(start).toContain("Комнаты");
-  expect(start).toContain("Создать и открыть");
+  expect(start).toContain("Сети");
+  expect(start).toContain("Создать сеть");
+  expect(start).toContain("Подключить мир Minecraft");
+  expect(start).not.toContain('type="checkbox"');
   expect(start).not.toContain("Закрытые комнаты");
   saveHostedRoom({ id: "one", name: "Test", key: "room", places: 8, approval: false });
   saveHostedRoom({ id: "two", name: "Вторая", places: 6, approval: true });
   const html = renderToStaticMarkup(
     <CoopView {...props} status={{ ...status, mode: "host", targetPort: 25565 }} />,
   );
-  expect(html).toContain("Новая комната");
-  expect(html).toContain("Закрыть доступ");
+  expect(html).toContain("Создать сеть");
+  expect(html).toContain("Перейти офлайн");
+  expect(html).toContain("Порт Minecraft");
+  expect(html).toContain("Отключить мир");
   expect(html).toContain("Вторая");
   expect(html).toContain("Настроить");
   expect(html).not.toContain("Название комнаты");
   expect(html).not.toContain("Удалить комнату");
-  expect(html).not.toContain("Открыть доступ");
+  expect(html).not.toContain("Войти в сеть");
   const afterStop = renderToStaticMarkup(<CoopView {...props} status={idle} />);
-  expect(afterStop.match(/Открыть доступ/g)).toHaveLength(2);
-  expect(afterStop).not.toContain("Закрыть доступ");
+  expect(afterStop.match(/Войти в сеть/g)).toHaveLength(2);
+  expect(afterStop).not.toContain("Перейти офлайн");
 });
+test("Members can use chat without a Minecraft world and the host sees the new LAN port", () => {
+  storage();
+  const props = {
+    lang: "ru" as const, t: LOCALES.ru, playerName: "Host", activeInstance: null,
+    detectedLanPort: 49321, preparing: false, refreshed: async () => {},
+    onStatusChanged: () => {}, imported: () => {}, launch: () => {},
+    network: {key:"room", messages:[], members:[{name:"OfflineMember",id:"m",online:false}]},
+  };
+  const host = renderToStaticMarkup(<CoopView {...props} status={{...status,mode:"host",selfId:1,roomKey:"room",targetPort:25565}}/>);
+  expect(host).toContain("Использовать порт 49321");
+  expect(host).toContain("Чат сети");
+  expect(host).toContain("OfflineMember");
+  const guest = renderToStaticMarkup(<CoopView {...props} status={{...status,mode:"guest",roomKey:"room",targetPort:0}}/>);
+  expect(guest).toContain("Мир пока не подключён");
+  expect(guest).not.toContain("Зайти на сервер");
+  const idle = renderToStaticMarkup(<CoopView {...props} status={{...status,mode:"idle",roomKey:null,players:[]}}/>);
+  expect(idle).toContain("Чат сети");
+  expect(idle).toContain("Перейти офлайн");
+});
+
 test("A guest sees their network, the address and a gated direct join action", () => {
   storage();
   const html = renderToStaticMarkup(

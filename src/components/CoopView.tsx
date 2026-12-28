@@ -9,6 +9,8 @@ import { SlateSegmented } from "./SlateUI";
 import { formatBytes } from "../utils/format";
 import { btn, card, field, Friends, primary } from "./Friends";
 import { guides } from "./coopGuides";
+import { selectNetwork, selectedNetwork, type Network } from "../network";
+import { LivePort, NetworkPanel } from "./NetworkPanel";
 import { RoomForm } from "./RoomForm";
 import { menu } from "./WorkspaceUI";
 import { askConfirm, SlateDialog } from "./Dialog";
@@ -26,6 +28,7 @@ import {
 } from "../rooms";
 
 interface Props {
+  network?: Network;
   lang: LanguageCode;
   t: LocaleStrings;
   status: CoopStatus;
@@ -88,7 +91,7 @@ function History({ lang, roomKey, online = [] }: { lang: LanguageCode; roomKey?:
 export const CoopView: React.FC<Props> = ({
   t,
   lang,
-  status,
+  status, network,
   detectedLanPort,
   activeInstance,
   instances = activeInstance ? [activeInstance] : [],
@@ -110,7 +113,7 @@ export const CoopView: React.FC<Props> = ({
   const active = hosting || status.mode === "guest";
   const [rooms, saveRooms] = useState(hosted);
   const [tab, setTab] = useState<Tab>(() =>
-    active || rooms.length || invitations().length ? "rooms" : "play",
+    active || network || rooms.length || invitations().length ? "rooms" : "play",
   );
   const [editing, edit] = useState<HostedRoom>();
   const [alias, setAlias] = useState(() => displayName(playerName));
@@ -128,7 +131,7 @@ export const CoopView: React.FC<Props> = ({
       (!status.deletedRoom || status.deletedRoom !== i.key) &&
       !(status.mode === "guest" && ((i.key && i.key === status.roomKey) || i.code === status.inviteCode)),
   );
-  const otherRooms = rooms.filter((r) => !hosting || !r.key || r.key !== status.roomKey);
+  const otherRooms = rooms.filter(r => !r.key || (r.key !== network?.key && (!hosting || r.key !== status.roomKey)));
   const [formError, setFormError] = useState("");
   const [packCode, setPackCode] = useState("");
   const [match, setMatch] = useState<Match | null>(null);
@@ -203,7 +206,7 @@ export const CoopView: React.FC<Props> = ({
             ? await exchange<string>(room.instanceId, "copy").catch(() => null)
             : null;
           const st = await api.coopStartHost(
-            room.port ?? 25565,
+            room.port ?? 0,
             room.name,
             name,
             room.places,
@@ -248,12 +251,14 @@ export const CoopView: React.FC<Props> = ({
       else if (hosting && room.key === status.roomKey) onStatusChanged(await api.coopStop());
       const next = hosted().filter((r) => r.id !== room.id);
       localStorage.setItem("slate.rooms", JSON.stringify(next));
+      if (room.key === selectedNetwork()) selectNetwork(null);
       if (room.key) clearRoom(room.key);
       saveRooms(next);
       tell(tr("Комната удалена"));
     });
   const connect = async (value: string) => {
     if (active) throw Error(tr("Сначала завершите текущее подключение."));
+    if (selectedNetwork()) selectNetwork(null);
     onStatusChanged(await api.coopJoinRoom(value.trim(), name));
     setTab("rooms");
     review(undefined);
@@ -267,6 +272,10 @@ export const CoopView: React.FC<Props> = ({
       let pack: string | null = null;
       try {
         pack = await invoke<string | null>("room_preview", { code: value });
+        if (pack && !activeInstance) {
+          review({code:value,pack,warning:tr("У друга есть сборка. Скачайте её перед входом.")});
+          return;
+        }
         if (!activeInstance || !pack) {
           review({ code: value, warning: tr("У комнаты или игрока нет данных о сборке.") });
           return;
@@ -283,7 +292,7 @@ export const CoopView: React.FC<Props> = ({
           return;
         }
       } catch {
-        review({ code: value, warning: tr("Проверка недоступна. Убедитесь, что версии игры и моды совпадают.") });
+        review({ code: value, pack: pack ?? undefined, warning: tr("Проверка недоступна. Убедитесь, что версии игры и моды совпадают.") });
         return;
       }
       await connect(value);
@@ -296,11 +305,11 @@ export const CoopView: React.FC<Props> = ({
 
   const players = status.players ?? [];
   const waiting = players.some((p) => p.pending);
-  const me = currentGuest(status, name);
+  const me = status.mode === "guest" ? currentGuest(status, name) : undefined;
   const myRoom = rooms.find((r) => !!r.key && r.key === status.roomKey);
   const address = "127.0.0.1:" + status.localPort;
   const ready =
-    status.mode === "guest" && !!status.localPort && !me?.pending && (status.selfId == null || !!me);
+    status.mode === "guest" && status.targetPort !== 0 && !!status.localPort && !me?.pending && (status.selfId == null || !!me);
   useEffect(() => {
     if (!queued) return;
     if (!ready || !activeInstance || queued !== activeInstance.id + ":" + address) {
@@ -349,7 +358,7 @@ export const CoopView: React.FC<Props> = ({
   const guide = guides[lang];
   const compatibility = !active && preview && preview.code === code && (
     <div className="space-y-2">
-      <strong>{tr("Проверка совместимости")}</strong>
+      <strong>{tr("Проверка совместимости")}{preview.diff ? " · "+preview.diff.name+" ("+preview.diff.count+")" : ""}</strong>
       <p className="max-h-40 overflow-auto whitespace-pre-line text-orange-200">{preview.warning}</p>
       {preview.diff?.compatible && (
         <p className="text-white/60">
@@ -357,6 +366,11 @@ export const CoopView: React.FC<Props> = ({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
+        {preview.pack && <button className={primary} disabled={busy} onClick={()=>run(async()=>{
+          const inst=await exchange<Instance>(activeInstance?.id ?? crypto.randomUUID(),"import",preview.pack!);
+          await imported(inst);
+          await connect(preview.code);
+        })}>{tr("Скачать сборку и войти")}</button>}
         {preview.pack &&
           preview.diff &&
           preview.instanceId === activeInstance?.id &&
@@ -364,19 +378,7 @@ export const CoopView: React.FC<Props> = ({
         <button disabled={busy} className={btn} onClick={() => run(() => connect(code))}>
           {tr("Войти всё равно")}
         </button>
-        {preview.pack && activeInstance && (
-          <button
-            disabled={busy}
-            className={btn}
-            onClick={() => {
-              setPackCode(preview.pack!);
-              setMatch(preview.diff ?? null);
-              setTab("packs");
-            }}
-          >
-            {tr("Установить отдельно")}
-          </button>
-        )}
+        {preview.pack && <p className="text-xs text-white/55">{tr("Отдельная сборка с версией игры, загрузчиком и модами с Modrinth. Ваши миры и файлы не изменятся.")}</p>}
       </div>
     </div>
   );
@@ -409,7 +411,7 @@ export const CoopView: React.FC<Props> = ({
 
   return (
     <Language.Provider value={lang}>
-    <div className="h-full overflow-y-auto px-8 py-6 animate-page-enter">
+    <div className="coop-screen h-full overflow-y-auto px-8 py-6 animate-page-enter">
       <div className="max-w-[900px] mx-auto space-y-4 pb-8 text-[13px] text-[#ededed]">
         <div>
           <h1 className="text-[28px] font-medium">{t.coop.title}</h1>
@@ -423,13 +425,14 @@ export const CoopView: React.FC<Props> = ({
           }}
           options={[
             { value: "play", label: tr("Играть") },
-            { value: "rooms", label: tr("Комнаты") },
+            { value: "rooms", label: tr("Сети") },
             { value: "friends", label: tr("Друзья") },
             { value: "packs", label: tr("Сборки") },
             { value: "help", label: tr("Помощь") },
           ]}
         />
 
+        <div key={tab} className="space-y-4 animate-slate-enter">
         {message && (
           <p role="status" className="text-white/80 break-words">
             {message}
@@ -456,10 +459,10 @@ export const CoopView: React.FC<Props> = ({
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <section className={card}>
-                <strong>{t.coop.hostTitle}</strong>
+                <strong>{tr("Создать сеть")}</strong>
                 <p className="text-white/60">
                   {active
-                    ? tr("Новая комната сохранится с закрытым доступом. Текущая сессия продолжится.")
+                    ? tr("Новая сеть сохранится офлайн.")
                     : detectedLanPort
                       ? tr("Обнаружен мир в локальной сети.")
                       : tr("В игре нажмите Esc → Открыть для сети. Порт подставится сам.")}
@@ -475,7 +478,7 @@ export const CoopView: React.FC<Props> = ({
                 {active ? (
                   <p className="text-white/60">
                     {tr("Для подключения к другу сначала")}{" "}
-                    {hosting ? tr("закройте доступ к своей комнате") : tr("выйдите из текущей комнаты")} {tr("на вкладке «Комнаты».")}
+                    {tr("выйдите из текущей комнаты")} {tr("на вкладке «Сети».")}
                   </p>
                 ) : (
                   <p className="text-white/60">
@@ -510,7 +513,7 @@ export const CoopView: React.FC<Props> = ({
           <>
             <div className="flex items-center justify-between flex-wrap gap-2">
               <strong className="text-[15px] font-medium">
-                {active ? tr("Текущая комната") : tr("Мои комнаты")}
+                {tr("Мои сети")}
               </strong>
               <button
                 className={btn}
@@ -521,7 +524,7 @@ export const CoopView: React.FC<Props> = ({
                 }}
               >
                 <Plus size={15} />
-                {tr("Новая комната")}
+                {tr("Создать сеть")}
               </button>
             </div>
             {active && (
@@ -531,7 +534,7 @@ export const CoopView: React.FC<Props> = ({
                     <div className="mr-auto">
                       <h2 className="text-[20px] font-medium">{status.roomName}</h2>
                       <span className="text-[#4cc38a]">
-                        {hosting ? t.coop.activeHost : t.coop.activeGuest}
+                        {tr("В сети")}
                       </span>
                     </div>
                     {hosting && status.inviteCode && (
@@ -542,7 +545,7 @@ export const CoopView: React.FC<Props> = ({
                         {tr("Скопировать приглашение")}
                       </button>
                     )}
-                    {!hosting && (
+                    {!hosting && status.targetPort !== 0 && (
                       <button
                         className={primary}
                         disabled={busy || preparing || !ready || !activeInstance}
@@ -559,18 +562,23 @@ export const CoopView: React.FC<Props> = ({
                     <button
                       className={btn}
                       disabled={busy}
-                      onClick={() => run(async () => onStatusChanged(await api.coopStop()))}
+                      onClick={() => run(async () => {
+                        selectNetwork(null);
+                        onStatusChanged(await api.coopStop());
+                      })}
                     >
-                      {hosting ? tr("Закрыть доступ") : tr("Выйти")}
+                      {tr("Перейти офлайн")}
                     </button>
                     {hosting && myRoom && roomMenu(myRoom)}
                   </div>
-                  {hosting && (
-                    <p className="text-white/60">
-                      {tr("Порт")} {status.targetPort} {tr("· При закрытии доступа игроки отключатся. Приглашение и история сохранятся.")}
-                    </p>
-                  )}
-                  {!hosting && (
+                  {hosting && status.roomKey && <LivePort key={status.roomKey} port={status.targetPort ?? 0}
+                    busy={busy} detected={detectedLanPort} apply={port=>run(async()=>{
+                      const next = isTauri() ? await invoke<CoopStatus>("coop_port", {key:status.roomKey,port}) : {...status,targetPort:port};
+                      onStatusChanged(next);
+                      if (myRoom) saveRooms(saveHostedRoom({...myRoom,port:port || undefined}));
+                    })}/>}
+                  {!hosting && status.targetPort === 0 && <p className="text-white/60">{tr("Мир пока не подключён")}</p>}
+                  {!hosting && (status.targetPort !== 0 || me?.pending) && (
                     <div className="flex items-center flex-wrap gap-2 text-white/70">
                       {me?.pending ? (
                         tr("Ждём, пока хозяин разрешит вход…")
@@ -589,7 +597,7 @@ export const CoopView: React.FC<Props> = ({
                       )}
                     </div>
                   )}
-                  {!hosting && activeInstance?.isRunning && (
+                  {!hosting && ready && activeInstance?.isRunning && (
                     <p className="text-white/60">
                       {queued
                         ? tr("Закройте Minecraft обычным способом и оставьте эту вкладку открытой. Slate запустит игру на сервере.")
@@ -635,6 +643,8 @@ export const CoopView: React.FC<Props> = ({
                   ))}
                   <History lang={lang} roomKey={status.roomKey} online={players} />
                 </section>
+                {network && network.key === status.roomKey && !me?.pending &&
+                  <NetworkPanel key={network.key} network={network} activeNames={players.map(p=>p.name)}/>}
                 {roomDiff && roomDiff.changes.length > 0 && status.pack && (
                   <section className={card + " border-amber-400/40"}>
                     <strong>{tr("Ваша сборка отличается от сборки хозяина")}</strong>
@@ -666,13 +676,21 @@ export const CoopView: React.FC<Props> = ({
                 )}
               </>
             )}
+            {!active && network && <section className="space-y-2">
+              <div className="flex items-center gap-2">
+                <strong className="mr-auto">{savedInvites.find(i=>i.key===network.key)?.name ?? rooms.find(r=>r.key===network.key)?.name} · {tr("В сети")}</strong>
+                <button className={btn} onClick={()=>selectNetwork(null)}>{tr("Перейти офлайн")}</button>
+              </div>
+              <p className="text-white/60">{tr("Мир пока не подключён")}</p>
+              <NetworkPanel network={network} activeNames={[]}/>
+            </section>}
             {otherRooms.length > 0 && (
               <section className={card}>
-                <strong>{tr("Закрытые комнаты")}</strong>
+                <strong>{tr("Не в сети")}</strong>
                 {active && (
                   <p className="text-white/60">
-                    {tr("Чтобы открыть другую комнату,")}{" "}
-                    {hosting ? tr("закройте доступ к текущей") : tr("выйдите из текущей")}.
+                    {tr("Чтобы сменить сеть,")}{" "}
+                    {tr("выйдите из текущей")}.
                   </p>
                 )}
                 <div className="divide-y divide-white/5">
@@ -685,7 +703,7 @@ export const CoopView: React.FC<Props> = ({
                             <div className="font-medium break-words">{r.name}</div>
                             <div className="text-xs text-white/55">
                               {instance && instance.name !== r.name && instance.name + " · "}
-                              {tr("Мест")} {r.places} {tr("· порт")} {r.port ?? 25565}
+                              {tr("Мест")} {r.places} {r.port && <>{tr("· порт")} {r.port}</>}
                               {r.approval && tr(" · вход по запросу")}
                             </div>
                           </div>
@@ -694,12 +712,11 @@ export const CoopView: React.FC<Props> = ({
                               className={btn}
                               disabled={busy}
                               onClick={() => {
-                                if (!r.port || (r.instanceId && !instance) || (detectedLanPort && detectedLanPort !== r.port))
-                                  configure(r);
-                                else void saveRoom(r, true);
+                                if (r.instanceId && !instance) configure(r);
+                                else void saveRoom({...r,port:detectedLanPort ?? undefined}, true);
                               }}
                             >
-                              {tr("Открыть доступ")}
+                              {tr("Войти в сеть")}
                             </button>
                           )}
                           <button className={btn} disabled={busy} onClick={() => configure(r)}>
@@ -714,10 +731,10 @@ export const CoopView: React.FC<Props> = ({
                 </div>
               </section>
             )}
-            {savedInvites.length > 0 && (
+            {savedInvites.some(i=>!network || i.key!==network.key) && (
               <section className={card}>
-                <strong>{tr("Комнаты друзей")}</strong>
-                {savedInvites.map((i) => (
+                <strong>{tr("Сети друзей")}</strong>
+                {savedInvites.filter(i=>!network || i.key!==network.key).map((i) => (
                   <div key={i.code} className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="mr-auto break-all">{i.name}</span>
@@ -725,9 +742,9 @@ export const CoopView: React.FC<Props> = ({
                         className={btn}
                         disabled={busy || active}
                         title={active ? tr("Сначала завершите текущее подключение") : undefined}
-                        onClick={() => join(i.code, true)}
+                        onClick={() => { if (i.key) selectNetwork(i.key); else join(i.code, true); }}
                       >
-                        {tr("Подключиться")}
+                        {tr("Войти в сеть")}
                       </button>
                     </div>
                     {i.code === code && compatibility}
@@ -883,6 +900,7 @@ export const CoopView: React.FC<Props> = ({
           </section>
         )}
       </div>
+    </div>
     </div>
     </Language.Provider>
   );

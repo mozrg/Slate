@@ -423,5 +423,22 @@ main button[class~="bg-white/5"]:is([aria-expanded=true],[aria-pressed=true]) {b
 main .overflow-y-auto { scrollbar-gutter: stable; }
 /* Fast loads never flash a placeholder. */
 @keyframes slate-appear { from { opacity: 0; } to { opacity: 1; } }
+.network-fold { display: grid; grid-template-rows: 0fr; opacity: 0; }
+.network-fold[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .network-fold {
+    transition: grid-template-rows 220ms var(--ease-slate), opacity 165ms ease;
+  }
+  html:not([data-motion="off"]) .coop-screen details::details-content {
+    interpolate-size: allow-keywords;
+    height: 0; overflow: clip; opacity: 0;
+    transition: height 200ms var(--ease-slate), opacity 160ms ease, content-visibility 200ms allow-discrete;
+  }
+  html:not([data-motion="off"]) .coop-screen details[open]::details-content {height: auto; opacity: 1;}
+  html:not([data-motion="off"]) .coop-screen :is([role="status"],form,fieldset) {
+    animation: slate-reveal 175ms var(--ease-slate);
+  }
+  html:not([data-motion="off"]) [role="dialog"].ui-card { animation: slate-modal-in 195ms var(--ease-slate); }
+}
 .skeleton-delayed { animation: slate-appear 120ms ease 180ms both; }
 .stale-results { opacity: .5; pointer-events: none; transition: opacity 150ms ease 150ms; }
