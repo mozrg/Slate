@@ -23,6 +23,8 @@ import {
   displayName,
   hosted,
   nextRoomName,
+  roomPort,
+  type LanPorts,
   saveHostedRoom,
   invitations,
   readList,
@@ -35,7 +37,7 @@ interface Props {
   lang: LanguageCode;
   t: LocaleStrings;
   status: CoopStatus;
-  detectedLanPort: number | null;
+  lanPorts: LanPorts;
   activeInstance: Instance | null;
   instances?: Instance[];
   playerName: string;
@@ -95,7 +97,7 @@ export const CoopView: React.FC<Props> = ({
   t,
   lang,
   status, network, transfer,
-  detectedLanPort,
+  lanPorts,
   activeInstance,
   instances = activeInstance ? [activeInstance] : [],
   playerName,
@@ -201,7 +203,7 @@ export const CoopView: React.FC<Props> = ({
             ? await exchange<string>(room.instanceId, "copy").catch(() => null)
             : null;
           const st = await api.coopStartHost(
-            room.port ?? 0,
+            roomPort(room, lanPorts),
             room.name,
             name,
             room.places,
@@ -340,7 +342,6 @@ export const CoopView: React.FC<Props> = ({
     defaultName: nextRoomName(rooms, activeInstance?.name),
     instances,
     activeInstance,
-    detectedLanPort: active ? null : detectedLanPort,
     active,
     busy,
     save: saveRoom,
@@ -400,9 +401,7 @@ export const CoopView: React.FC<Props> = ({
                 <p className="text-white/60">
                   {active
                     ? tr("Новая сеть сохранится офлайн.")
-                    : detectedLanPort
-                      ? tr("Обнаружен мир в локальной сети.")
-                      : tr("В игре нажмите Esc → Открыть для сети. Порт подставится сам.")}
+                    : tr("В игре нажмите Esc → Открыть для сети. Порт подставится сам.")}
                 </p>
                 <RoomForm {...formProps} key={activeInstance?.id} />
               </section>
@@ -508,10 +507,11 @@ export const CoopView: React.FC<Props> = ({
                     {hosting && myRoom && roomMenu(myRoom)}
                   </div>
                   {hosting && status.roomKey && <LivePort key={status.roomKey} port={status.targetPort ?? 0}
-                    busy={busy} detected={detectedLanPort} apply={port=>run(async()=>{
-                      const next = isTauri() ? await invoke<CoopStatus>("coop_port", {key:status.roomKey,port}) : {...status,targetPort:port};
-                      onStatusChanged(next);
-                      if (myRoom) saveRooms(saveHostedRoom({...myRoom,port:port || undefined}));
+                    manual={myRoom?.manualPort} busy={busy} apply={manualPort=>run(async()=>{
+                      const room = myRoom && {...myRoom, manualPort};
+                      if (room) saveRooms(saveHostedRoom(room));
+                      const port = room ? roomPort(room, lanPorts) : manualPort ?? 0;
+                      onStatusChanged(isTauri() ? await invoke<CoopStatus>("coop_port", {key:status.roomKey,port}) : {...status,targetPort:port});
                     })}/>}
                   {hosting && status.roomKey && (sharedInstance || status.offer) &&
                     <HostPack key={status.roomKey} roomKey={status.roomKey} instance={sharedInstance} offer={status.offer}/>}
@@ -625,7 +625,7 @@ export const CoopView: React.FC<Props> = ({
                             <div className="font-medium break-words">{r.name}</div>
                             <div className="text-xs text-white/55">
                               {instance && instance.name !== r.name && instance.name + " · "}
-                              {tr("Мест")} {r.places} {r.port && <>{tr("· порт")} {r.port}</>}
+                              {tr("Мест")} {r.places} {r.manualPort && <>{tr("· порт")} {r.manualPort}</>}
                               {r.approval && tr(" · вход по запросу")}
                             </div>
                           </div>
@@ -634,8 +634,8 @@ export const CoopView: React.FC<Props> = ({
                               className={btn}
                               disabled={busy}
                               onClick={() => {
-                                if (r.instanceId && !instance) configure(r);
-                                else void saveRoom({...r,port:detectedLanPort ?? undefined}, true);
+                                if (!instance) configure(r);
+                                else void saveRoom(r, true);
                               }}
                             >
                               {tr("Войти в сеть")}
@@ -692,11 +692,6 @@ export const CoopView: React.FC<Props> = ({
               if (!busy) edit(undefined);
             }}
           >
-            {!active && detectedLanPort && detectedLanPort !== editing.port && (
-              <p className="text-white/60">
-                {tr("Подставлен новый порт локальной игры. Проверьте его перед открытием доступа.")}
-              </p>
-            )}
             <RoomForm {...formProps} initial={editing} />
             {formError && (
               <p role="alert" className="text-amber-200">

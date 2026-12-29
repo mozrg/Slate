@@ -10,7 +10,8 @@ export type HostedRoom = {
   key?: string;
   places: number;
   approval: boolean;
-  port?: number;
+  /** Entered by hand. Empty means the port is taken from the running instance. */
+  manualPort?: number;
   instanceId?: string;
 };
 export type Invitation = { name: string; code: string; key?: string };
@@ -23,6 +24,23 @@ export function readList<T>(key: string): T[] {
   }
 }
 export const hosted = () => readList<HostedRoom>("slate.rooms");
+/** Last LAN port seen in each running instance. */
+export type LanPorts = Record<string, number>;
+export const roomPort = (room: HostedRoom, lanPorts: LanPorts) =>
+  room.manualPort ?? (room.instanceId ? lanPorts[room.instanceId] : undefined) ?? 0;
+
+/** Keeps the open network pointed at the world of its own instance. */
+export function useRoomPort(st: CoopStatus, lanPorts: LanPorts, report: (error: string) => void) {
+  useEffect(() => {
+    if (!isTauri() || st.mode !== "host" || !st.roomKey) return;
+    const room = hosted().find((r) => r.key === st.roomKey);
+    if (!room) return;
+    const port = roomPort(room, lanPorts);
+    if (port !== (st.targetPort ?? 0))
+      void invoke("coop_port", { key: st.roomKey, port }).catch((e) => report(String(e)));
+  }, [st, lanPorts]);
+}
+
 export function nextRoomName(rooms: HostedRoom[], base = "Slate World") {
   const names = new Set(rooms.map((r) => r.name.trim().toLowerCase()));
   const root = base.trim().slice(0, 48) || "Slate World";

@@ -3,30 +3,30 @@ import { invoke } from "@tauri-apps/api/core";
 import { MessageSquare, Send, Pencil, ChevronDown } from "lucide-react";
 import { useText } from "../translate";
 import type { Network } from "../network";
-import { SlateNumberStepper } from "./SlateUI";
 
-export function LivePort({ port, detected, apply, busy }: {
-  port:number; detected:number|null; apply:(value:number)=>Promise<void>; busy:boolean;
+export function LivePort({ port, manual, apply, busy }: {
+  port:number; manual?:number; apply:(manual?:number)=>Promise<void>; busy:boolean;
 }) {
   const tr = useText();
   const [editing, edit] = useState(false);
-  const [value, set] = useState(port || detected || 25565);
+  const [value, set] = useState("");
+  const next = value ? Number(value) : undefined;
+  const valid = next === undefined || (next > 0 && next <= 65535);
   return <div className="flex items-center flex-wrap gap-2 text-white/65">
     {editing ? <form className="flex gap-2 items-center flex-wrap animate-slate-enter" onSubmit={async e=>{
       e.preventDefault();
-      if (!busy && value >= 1 && value <= 65535 && Number.isInteger(value)) {await apply(value); edit(false);}
+      if (!busy && valid) {await apply(next); edit(false);}
     }}>
       <span>{tr("Порт Minecraft")}</span>
-      <div className="w-36"><SlateNumberStepper value={value} min={1} max={65535} step={1} onChange={set}/></div>
-      <button type="submit" className="ui-btn-primary" disabled={busy || !Number.isInteger(value) || value<1 || value>65535}>{tr("Сохранить")}</button>
+      <input className="ui-input w-28" inputMode="numeric" maxLength={5} autoFocus placeholder={tr("Авто")}
+        aria-label={tr("Порт Minecraft")} value={value} onChange={e=>set(e.target.value.replace(/\D/g, ""))}/>
+      <button type="submit" className="ui-btn-primary" disabled={busy || !valid}>{tr("Сохранить")}</button>
       <button type="button" className="ui-btn" onClick={()=>edit(false)}>{tr("Отмена")}</button>
     </form> : <>
-      <button className="ui-btn animate-slate-enter" disabled={busy} onClick={()=>{set(detected || port || 25565);edit(true)}}>
+      <button className="ui-btn animate-slate-enter" disabled={busy} onClick={()=>{set(manual ? String(manual) : "");edit(true)}}>
         <Pencil size={14}/>{tr("Порт Minecraft")} · {port || "—"}
       </button>
-      {!!detected && detected !== port && <button className="ui-btn-primary" disabled={busy}
-        onClick={()=>void apply(detected)}>{tr("Использовать порт {0}", detected)}</button>}
-      {!!port && <button className="ui-btn" disabled={busy} onClick={()=>void apply(0)}>{tr("Отключить мир")}</button>}
+      <span className="text-xs">{manual ? tr("Введён вручную") : tr("Авто")}</span>
     </>}
   </div>;
 }

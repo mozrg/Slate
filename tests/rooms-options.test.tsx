@@ -12,6 +12,7 @@ import {
   clearRoom,
   hosted,
   nextRoomName,
+  roomPort,
   saveHostedRoom,
 } from "../src/rooms";
 import { gameSettings, keyboard, settings, spec } from "../src/gameOptions";
@@ -64,7 +65,7 @@ test("Guest identity survives matching names, saved rooms follow the endpoint an
 });
 test("Rooms keep distinct identities and opening one does not overwrite the others", () => {
   storage();
-  const first = { id: "one", key: "stable", name: "Мир", places: 8, approval: true, port: 12345 };
+  const first = { id: "one", key: "stable", name: "Мир", places: 8, approval: true, manualPort: 12345 };
   saveHostedRoom(first);
   const second = { id: "two", name: nextRoomName(hosted(), "Мир"), places: 4, approval: false };
   expect(second.name).toBe("Мир 2");
@@ -81,7 +82,7 @@ test("The active room and closed rooms are together, separate from the creation 
     t: LOCALES.ru,
     lang: "ru" as const,
     playerName: "Host",
-    detectedLanPort: null,
+    lanPorts: {},
     activeInstance: null,
     preparing: false,
     refreshed: async () => {},
@@ -94,7 +95,8 @@ test("The active room and closed rooms are together, separate from the creation 
   expect(start).toContain("Играть");
   expect(start).toContain("Сети");
   expect(start).toContain("Создать сеть");
-  expect(start).toContain("Подключить мир Minecraft");
+  expect(start).toContain("Порт Minecraft (необязательно)");
+  expect(start).not.toContain("Только создать");
   expect(start).not.toContain('type="checkbox"');
   expect(start).not.toContain("Закрытые комнаты");
   saveHostedRoom({ id: "one", name: "Test", key: "room", places: 8, approval: false });
@@ -105,7 +107,6 @@ test("The active room and closed rooms are together, separate from the creation 
   expect(html).toContain("Создать сеть");
   expect(html).toContain("Перейти офлайн");
   expect(html).toContain("Порт Minecraft");
-  expect(html).toContain("Отключить мир");
   expect(html).toContain("Вторая");
   expect(html).toContain("Настроить");
   expect(html).not.toContain("Название комнаты");
@@ -115,16 +116,16 @@ test("The active room and closed rooms are together, separate from the creation 
   expect(afterStop.match(/Войти в сеть/g)).toHaveLength(2);
   expect(afterStop).not.toContain("Перейти офлайн");
 });
-test("Members can use chat without a Minecraft world and the host sees the new LAN port", () => {
+test("Members can use chat without a Minecraft world and the host sees the port", () => {
   storage();
   const props = {
     lang: "ru" as const, t: LOCALES.ru, playerName: "Host", activeInstance: null,
-    detectedLanPort: 49321, preparing: false, refreshed: async () => {},
+    lanPorts: { i: 49321 }, preparing: false, refreshed: async () => {},
     onStatusChanged: () => {}, imported: () => {}, launch: () => {},
     network: {key:"room", messages:[], members:[{name:"OfflineMember",id:"m",online:false}]},
   };
   const host = renderToStaticMarkup(<CoopView {...props} status={{...status,mode:"host",selfId:1,roomKey:"room",targetPort:25565}}/>);
-  expect(host).toContain("Использовать порт 49321");
+  expect(host).toContain("Порт Minecraft");
   expect(host).toContain("Чат сети");
   expect(host).toContain("OfflineMember");
   const guest = renderToStaticMarkup(<CoopView {...props} status={{...status,mode:"guest",roomKey:"room",targetPort:0}}/>);
@@ -142,7 +143,7 @@ test("A guest sees their network, the address and a gated direct join action", (
       t={LOCALES.ru}
       lang="ru"
       playerName="Guest"
-      detectedLanPort={null}
+      lanPorts={{}}
       status={status}
       activeInstance={{ id: "i", name: "Test" } as Instance}
       preparing={false}
@@ -178,7 +179,7 @@ test("room forms and Minecraft settings follow the selected language without cha
     ["en", "Room name", "Render distance"],
   ] as const) {
     const form = renderToStaticMarkup(
-      <CoopView lang={lang} t={LOCALES[lang]} playerName="Host" detectedLanPort={null}
+      <CoopView lang={lang} t={LOCALES[lang]} playerName="Host" lanPorts={{}}
         activeInstance={null} preparing={false} refreshed={async () => {}}
         status={{ ...status, mode: "idle", roomKey: null, inviteCode: null, players: [] }}
         onStatusChanged={() => {}} imported={() => {}} launch={() => {}} />,
@@ -207,4 +208,13 @@ test("translations keep every placeholder and interpolate user data only once", 
     }
   }
   expect(translators.en("Только в «{0}»", "Test {0}")).toBe("Only in “Test {0}”");
+});
+
+test("A network takes the port of its own instance, and a manual port wins", () => {
+  const room = { id: "r", name: "R", places: 8, approval: false, instanceId: "a" };
+  expect(roomPort(room, { a: 50000, b: 50001 })).toBe(50000);
+  expect(roomPort(room, { b: 50001 })).toBe(0);
+  expect(roomPort({ ...room, manualPort: 25565 }, { a: 50000 })).toBe(25565);
+  // Ports saved by older versions are stale and must not block detection.
+  expect(roomPort({ ...room, port: 1234 } as typeof room, {})).toBe(0);
 });

@@ -5,7 +5,7 @@ import { within } from "./startup";
 import { createPortal } from "react-dom";
 import { Language, translators, translate } from "./translate";
 import { morph } from "./transitions";
-import { currentGuest, displayName, invitations, proxyRoom, useRoomSession } from "./rooms";
+import { currentGuest, displayName, invitations, proxyRoom, useRoomSession, useRoomPort, type LanPorts } from "./rooms";
 import { askConfirm, ConfirmHost } from "./components/Dialog";
 import { LaunchStages } from "./components/LaunchStages";
 import { DuplicateDialog } from "./components/InstanceExtras";
@@ -113,7 +113,7 @@ export const App: React.FC = () => {
 
   // Built-in P2P Multiplayer (iroh) state
   const [coopStatus, setCoopStatus] = useState<CoopStatus>(IDLE_COOP);
-  const [detectedLanPort, setDetectedLanPort] = useState<number | null>(null);
+  const [lanPorts, setLanPorts] = useState<LanPorts>({});
 
   // Drag-and-drop & smart file import review state
   const [dragActive, setDragActive] = useState(false);
@@ -440,7 +440,7 @@ export const App: React.FC = () => {
           );
         } else if (ev.status === "stopped" || ev.status === "crashed") {
           setPreparingId(null);
-          setDetectedLanPort(null);
+          setLanPorts(({ [ev.instanceId]: _, ...rest }) => rest);
           refreshInstances();
           if (ev.status === "crashed") {
             setActivePage("console");
@@ -454,7 +454,7 @@ export const App: React.FC = () => {
 
     api
       .onLanPortDetected((ev) => {
-        setDetectedLanPort(ev.port);
+        setLanPorts((ports) => ({ ...ports, [ev.instanceId]: ev.port }));
         notify(`LAN · 127.0.0.1:${ev.port}`);
       })
       .then((u) => {
@@ -509,6 +509,7 @@ export const App: React.FC = () => {
   );
 
   const modHelper = useRef<ModHelperHandle>(null);
+  useRoomPort(coopStatus, lanPorts, e=>notify(e,"error"));
   const network = useNetwork(coopStatus, !splashVisible, activeAccount?.username ?? "Player", e=>notify(e,"error"));
   useRoomSession(coopStatus, error => notify(error, "error"), tr);
 
@@ -818,7 +819,7 @@ export const App: React.FC = () => {
               lang={lang}
               t={t}
               status={coopStatus}
-              detectedLanPort={detectedLanPort}
+              lanPorts={lanPorts}
               activeInstance={activeInstance}
               playerName={activeAccount?.username ?? "Player"}
               preparing={preparingId !== null}
