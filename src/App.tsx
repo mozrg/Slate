@@ -1,4 +1,5 @@
 import { version as buildVersion } from "../package.json";
+import { usePackTransfer } from "./packTransfer";
 import { useNetwork } from "./network";
 import { within } from "./startup";
 import { createPortal } from "react-dom";
@@ -627,6 +628,12 @@ export const App: React.FC = () => {
     }
   };
 
+  const transfer = usePackTransfer(async inst => {
+    await refreshInstances();
+    await handleSelectInstance(inst.id);
+    notify(tr("Создана сборка ")+inst.name);
+  });
+
   const handleSelectAccount = async (id: string) => {
     await api.setActiveAccount(id);
     await refreshAccounts();
@@ -806,7 +813,7 @@ export const App: React.FC = () => {
 
           {activePage === "coop" && (
             <CoopView
-              key="coop" network={network}
+              key="coop" network={network} transfer={transfer}
               instances={instances}
               lang={lang}
               t={t}

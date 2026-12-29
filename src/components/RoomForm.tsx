@@ -12,7 +12,7 @@ interface Props {
   detectedLanPort: number | null;
   active: boolean;
   busy: boolean;
-  save: (room: HostedRoom, open: boolean) => void;
+  save: (room: HostedRoom, open: boolean, share?: boolean) => void;
 }
 
 export function RoomForm({
@@ -28,6 +28,7 @@ export function RoomForm({
   const tr = useText();
   const [name, setName] = useState(initial?.name ?? defaultName);
   const [places, setPlaces] = useState(initial?.places ?? 8);
+  const [share,setShare] = useState(false);
   const [approval, setApproval] = useState(initial?.approval ?? false);
   const [instanceId, setInstanceId] = useState(initial ? initial.instanceId : activeInstance?.id);
   const [world, setWorld] = useState(Boolean(initial?.port || detectedLanPort));
@@ -54,7 +55,7 @@ export function RoomForm({
         port: world ? port : undefined,
         instanceId,
       },
-      open,
+      open, open && share && !!instanceId,
     );
   }
   return (
@@ -83,6 +84,8 @@ export function RoomForm({
           />
         </div>
       )}
+      {!active && instanceId && <SlateCheckbox checked={share} onChange={setShare}
+        label={tr("Раздавать моды, ресурспаки и шейдеры участникам сети")}/>}
       <SlateCheckbox checked={world} onChange={setWorld} label={tr("Подключить мир Minecraft")} />
       <div className="network-fold" data-open={world} inert={!world}>
       <div className="flex items-center justify-between gap-2 overflow-hidden">

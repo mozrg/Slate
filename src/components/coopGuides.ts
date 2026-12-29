@@ -2,7 +2,7 @@ export const guides = {
   ru: [
     "Во вкладке «Играть» создайте сеть один раз и выберите сборку. Для чата Minecraft не нужен.",
     "Отправьте другу код SLATE-… лично. Друг вставляет его во вкладке «Играть» и нажимает «Подключиться».",
-    "Если сборки отличаются, друг может скачать отдельную копию с модами из Modrinth. Проверьте источник приглашения.",
+    "Хозяин нажимает «Поделиться сборкой» в сети. Друг выбирает «Скачать сборку». Файлы передаются напрямую, пока оба в сети.",
     "Для игры откройте мир в Minecraft через Esc → Открыть для сети. Во вкладке «Сети» укажите порт из чата или выберите обнаруженный.",
     "После смены мира обновите порт там же. Код останется прежним. Другу достаточно заново зайти на сервер.",
     "При запуске Slate возвращается в последнюю сеть. Выберите «Перейти офлайн», чтобы отключить автовход.",
@@ -11,7 +11,7 @@ export const guides = {
   en: [
     "Create a network in Play and choose an instance. You can chat without Minecraft.",
     "Share the SLATE-… code privately. Your friend pastes it in Play and clicks Connect.",
-    "If instances differ, download a separate instance with Modrinth mods. Only use trusted invitations.",
+    "The host clicks Share instance. Guests can download it directly while both players are online.",
     "Open the world to LAN in Minecraft. In Networks, enter the port shown in chat or use the detected one.",
     "Update the port there when you change worlds. The invitation stays valid. Guests can rejoin the server.",
     "Slate reconnects on startup. Choose Go offline to stop reconnecting.",
@@ -20,7 +20,7 @@ export const guides = {
   uk: [
     "Створіть мережу на вкладці «Грати» та виберіть збірку. Для чату Minecraft не потрібен.",
     "Надішліть код SLATE-… приватно. Друг вставляє його на вкладці «Грати» й підключається.",
-    "Якщо збірки різні, можна завантажити окрему копію з модами Modrinth. Перевірте джерело запрошення.",
+    "Хазяїн натискає «Поділитися збіркою». Друг завантажує її напряму, поки обидва в мережі.",
     "Відкрийте світ для мережі в Minecraft. На вкладці «Мережі» введіть порт із чату або виберіть виявлений.",
     "Після зміни світу оновіть порт там само. Код залишиться чинним. Гості можуть знову зайти на сервер.",
     "Slate підключається при запуску. Виберіть «Перейти офлайн», щоб вимкнути автовхід.",
@@ -29,7 +29,7 @@ export const guides = {
   de: [
     "Erstelle unter „Spielen“ ein Netzwerk und wähle eine Instanz. Für den Chat brauchst du kein Minecraft.",
     "Sende den SLATE-… Code privat. Dein Freund fügt ihn unter „Spielen“ ein und verbindet sich.",
-    "Bei Unterschieden kann eine separate Instanz mit Modrinth-Mods geladen werden. Prüfe die Einladung.",
+    "Der Host klickt auf „Instanz teilen“. Gäste können die Instanz direkt laden, solange beide online sind.",
     "Öffne die Welt im LAN. Unter „Netzwerke“ den Port aus dem Chat eingeben oder den erkannten Port übernehmen.",
     "Nach einem Weltwechsel dort den Port ändern. Der Code bleibt gültig. Gäste können erneut beitreten.",
     "Slate verbindet sich beim Start erneut. „Offline gehen“ beendet die automatische Verbindung.",

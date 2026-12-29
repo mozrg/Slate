@@ -246,6 +246,7 @@ export interface UpdateInfo {
 }
 
 export interface CoopStatus {
+  offer?: import("./packTransfer").PackOffer | null;
   roomKey?: string | null;
   selfId?: number | null;
   deletedRoom?: string | null;

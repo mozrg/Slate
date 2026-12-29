@@ -499,6 +499,8 @@ pub struct UpdateInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoopStatus {
+    #[serde(default)]
+    pub offer: Option<crate::multiplayer::transfer::Offer>,
     pub room_key: Option<String>,
     pub self_id: Option<u64>,
     pub deleted_room: Option<String>,
@@ -541,6 +543,7 @@ impl Default for CoopStatus {
         Self {
             room_key: None,
             self_id: None,
+            offer: None,
             deleted_room: None,
             disconnected_room: None,
             mode: "idle".to_string(),

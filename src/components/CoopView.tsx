@@ -11,6 +11,8 @@ import { btn, card, field, Friends, primary } from "./Friends";
 import { guides } from "./coopGuides";
 import { selectNetwork, selectedNetwork, type Network } from "../network";
 import { LivePort, NetworkPanel } from "./NetworkPanel";
+import { HostPack, GuestPack } from "./RoomPack";
+import { publishPack, type PackTransfer } from "../packTransfer";
 import { RoomForm } from "./RoomForm";
 import { menu } from "./WorkspaceUI";
 import { askConfirm, SlateDialog } from "./Dialog";
@@ -29,6 +31,7 @@ import {
 
 interface Props {
   network?: Network;
+  transfer?: PackTransfer;
   lang: LanguageCode;
   t: LocaleStrings;
   status: CoopStatus;
@@ -91,7 +94,7 @@ function History({ lang, roomKey, online = [] }: { lang: LanguageCode; roomKey?:
 export const CoopView: React.FC<Props> = ({
   t,
   lang,
-  status, network,
+  status, network, transfer,
   detectedLanPort,
   activeInstance,
   instances = activeInstance ? [activeInstance] : [],
@@ -118,13 +121,6 @@ export const CoopView: React.FC<Props> = ({
   const [editing, edit] = useState<HostedRoom>();
   const [alias, setAlias] = useState(() => displayName(playerName));
   const name = alias.trim() || playerName;
-  const [preview, review] = useState<{
-    code: string;
-    pack?: string;
-    warning: string;
-    diff?: Match;
-    instanceId?: string;
-  }>();
   const [code, setCode] = useState("");
   const savedInvites = invitations().filter(
     (i) =>
@@ -147,7 +143,6 @@ export const CoopView: React.FC<Props> = ({
   }, [status.mode, status.roomKey]);
   useEffect(() => {
     setMatch(null);
-    review(undefined);
   }, [activeInstance?.id]);
   useEffect(() => {
     const take = () => {
@@ -166,7 +161,7 @@ export const CoopView: React.FC<Props> = ({
   // A guest sees right away how their pack differs from the host's.
   useEffect(() => {
     setRoomDiff(null);
-    if (status.mode !== "guest" || !status.pack || !activeInstance) return;
+    if (status.mode !== "guest" || status.offer || !status.pack || !activeInstance) return;
     let current = true;
     exchange<Match>(activeInstance.id, "compare", status.pack)
       .then((m) => {
@@ -178,7 +173,7 @@ export const CoopView: React.FC<Props> = ({
     return () => {
       current = false;
     };
-  }, [status.mode, status.pack, activeInstance?.id, revision, activeInstance?.isRunning]);
+  }, [status.mode, status.pack, status.offer?.revision, activeInstance?.id, revision, activeInstance?.isRunning]);
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
@@ -196,7 +191,7 @@ export const CoopView: React.FC<Props> = ({
       await navigator.clipboard.writeText(text);
       tell(done);
     });
-  const saveRoom = (room: HostedRoom, open: boolean) =>
+  const saveRoom = (room: HostedRoom, open: boolean, share=false) =>
     run(async () => {
       setFormError("");
       try {
@@ -227,6 +222,11 @@ export const CoopView: React.FC<Props> = ({
         saveRooms(saveHostedRoom(room));
         edit(undefined);
         setTab("rooms");
+        if (open && share && room.key && room.instanceId) {
+          tell(tr("Подготовка файлов…"));
+          try { await publishPack(room.key,room.instanceId); tell(""); }
+          catch (e) { tell(String(e)); }
+        }
       } catch (e) {
         if (editing) setFormError(translate(lang, String(e)));
         else throw e;
@@ -261,42 +261,11 @@ export const CoopView: React.FC<Props> = ({
     if (selectedNetwork()) selectNetwork(null);
     onStatusChanged(await api.coopJoinRoom(value.trim(), name));
     setTab("rooms");
-    review(undefined);
   };
-  const join = (value: string, fromRooms = false) => {
-    if (active) return;
-    if (!fromRooms) setTab("play");
+  const join = (value: string) => {
+    if (active || busy) return;
     setCode(value);
-    review(undefined);
-    void run(async () => {
-      let pack: string | null = null;
-      try {
-        pack = await invoke<string | null>("room_preview", { code: value });
-        if (pack && !activeInstance) {
-          review({code:value,pack,warning:tr("У друга есть сборка. Скачайте её перед входом.")});
-          return;
-        }
-        if (!activeInstance || !pack) {
-          review({ code: value, warning: tr("У комнаты или игрока нет данных о сборке.") });
-          return;
-        }
-        const diff = await exchange<Match>(activeInstance.id, "compare", pack);
-        if (diff.changes.length) {
-          review({
-            code: value,
-            pack,
-            diff,
-            instanceId: activeInstance.id,
-            warning: diff.changes.map(describe).join("\n"),
-          });
-          return;
-        }
-      } catch {
-        review({ code: value, pack: pack ?? undefined, warning: tr("Проверка недоступна. Убедитесь, что версии игры и моды совпадают.") });
-        return;
-      }
-      await connect(value);
-    });
+    void run(()=>connect(value));
   };
   const player = (id: number, accept: boolean) =>
     run(async () => {
@@ -307,6 +276,7 @@ export const CoopView: React.FC<Props> = ({
   const waiting = players.some((p) => p.pending);
   const me = status.mode === "guest" ? currentGuest(status, name) : undefined;
   const myRoom = rooms.find((r) => !!r.key && r.key === status.roomKey);
+  const sharedInstance = instances.find(i=>i.id===myRoom?.instanceId);
   const address = "127.0.0.1:" + status.localPort;
   const ready =
     status.mode === "guest" && status.targetPort !== 0 && !!status.localPort && !me?.pending && (status.selfId == null || !!me);
@@ -321,7 +291,7 @@ export const CoopView: React.FC<Props> = ({
       launch(activeInstance, address);
     }
   }, [queued, ready, activeInstance?.id, activeInstance?.isRunning, address, preparing]);
-  function syncButton(diff: Match, pack: string, invite?: string) {
+  function syncButton(diff: Match, pack: string) {
     if (!activeInstance || !diff.compatible || !diff.changes.length) return null;
     return (
       <button
@@ -333,55 +303,22 @@ export const CoopView: React.FC<Props> = ({
             await refreshed();
             const verified = await exchange<Match>(activeInstance.id, "compare", pack);
             if (tab === "packs") setMatch(verified);
-            if (invite && verified.changes.length) {
-              review({ code: invite, pack, diff: verified, instanceId: activeInstance.id,
-                warning: verified.changes.map(describe).join("\n") });
-            }
             rescan((n) => n + 1);
             if (!verified.compatible || verified.changes.length) {
               tell(tr("После синхронизации остались различия. Проверьте список модов."));
               return;
             }
             tell(tr("Моды синхронизированы. Настройки и миры сохранены."));
-            if (invite) await connect(invite);
           })
         }
       >
         {activeInstance.isRunning
           ? tr("Для обновления закройте игру")
-          : invite
-            ? tr("Обновить и войти")
-            : tr("Синхронизировать моды")}
+          : tr("Синхронизировать моды")}
       </button>
     );
   }
   const guide = guides[lang];
-  const compatibility = !active && preview && preview.code === code && (
-    <div className="space-y-2">
-      <strong>{tr("Проверка совместимости")}{preview.diff ? " · "+preview.diff.name+" ("+preview.diff.count+")" : ""}</strong>
-      <p className="max-h-40 overflow-auto whitespace-pre-line text-orange-200">{preview.warning}</p>
-      {preview.diff?.compatible && (
-        <p className="text-white/60">
-          {tr("В «")}{activeInstance?.name}{tr("» лишние моды будут удалены с возможностью отката. Миры и настройки сохранятся. Обновляйте только от знакомых.")}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        {preview.pack && <button className={primary} disabled={busy} onClick={()=>run(async()=>{
-          const inst=await exchange<Instance>(activeInstance?.id ?? crypto.randomUUID(),"import",preview.pack!);
-          await imported(inst);
-          await connect(preview.code);
-        })}>{tr("Скачать сборку и войти")}</button>}
-        {preview.pack &&
-          preview.diff &&
-          preview.instanceId === activeInstance?.id &&
-          syncButton(preview.diff, preview.pack, code)}
-        <button disabled={busy} className={btn} onClick={() => run(() => connect(code))}>
-          {tr("Войти всё равно")}
-        </button>
-        {preview.pack && <p className="text-xs text-white/55">{tr("Отдельная сборка с версией игры, загрузчиком и модами с Modrinth. Ваши миры и файлы не изменятся.")}</p>}
-      </div>
-    </div>
-  );
   function configure(room: HostedRoom) {
     setFormError("");
     edit(room);
@@ -474,7 +411,6 @@ export const CoopView: React.FC<Props> = ({
                   <strong>{t.coop.joinTitle}</strong>
                   <span className="text-white/60 truncate">{activeInstance?.name}</span>
                 </div>
-                {compatibility}
                 {active ? (
                   <p className="text-white/60">
                     {tr("Для подключения к другу сначала")}{" "}
@@ -548,7 +484,7 @@ export const CoopView: React.FC<Props> = ({
                     {!hosting && status.targetPort !== 0 && (
                       <button
                         className={primary}
-                        disabled={busy || preparing || !ready || !activeInstance}
+                        disabled={busy || preparing || !ready || !activeInstance || transfer?.job?.phase==="running"}
                         onClick={() => {
                           if (!activeInstance) return;
                           if (activeInstance.isRunning)
@@ -577,6 +513,8 @@ export const CoopView: React.FC<Props> = ({
                       onStatusChanged(next);
                       if (myRoom) saveRooms(saveHostedRoom({...myRoom,port:port || undefined}));
                     })}/>}
+                  {hosting && status.roomKey && (sharedInstance || status.offer) &&
+                    <HostPack key={status.roomKey} roomKey={status.roomKey} instance={sharedInstance} offer={status.offer}/>}
                   {!hosting && status.targetPort === 0 && <p className="text-white/60">{tr("Мир пока не подключён")}</p>}
                   {!hosting && (status.targetPort !== 0 || me?.pending) && (
                     <div className="flex items-center flex-wrap gap-2 text-white/70">
@@ -608,6 +546,8 @@ export const CoopView: React.FC<Props> = ({
                     ↑ {formatBytes(status.uploadSpeed ?? 0)}{tr("/с · ↓")} {formatBytes(status.downloadSpeed ?? 0)}{tr("/с · всего")} {formatBytes(status.bytesSent + status.bytesReceived)}
                   </p>
                 </section>
+                {!hosting && !me?.pending && status.roomKey && transfer &&
+                  <GuestPack key={status.roomKey} roomKey={status.roomKey} offer={status.offer} transfer={transfer}/>}
                 <section className={card}>
                   <strong>
                     {tr("Игроки")} {players.filter((p) => !p.pending).length} {tr("из")} {status.maxPlayers}
@@ -645,7 +585,7 @@ export const CoopView: React.FC<Props> = ({
                 </section>
                 {network && network.key === status.roomKey && !me?.pending &&
                   <NetworkPanel key={network.key} network={network} activeNames={players.map(p=>p.name)}/>}
-                {roomDiff && roomDiff.changes.length > 0 && status.pack && (
+                {!status.offer && roomDiff && roomDiff.changes.length > 0 && status.pack && (
                   <section className={card + " border-amber-400/40"}>
                     <strong>{tr("Ваша сборка отличается от сборки хозяина")}</strong>
                     <ul className="max-h-40 overflow-auto text-white/70">
@@ -653,25 +593,7 @@ export const CoopView: React.FC<Props> = ({
                         <li key={c}>{c}</li>
                       ))}
                     </ul>
-                    {roomDiff.compatible && (
-                      <p className="text-white/60">
-                        {tr("Лишние моды будут удалены с возможностью отката. Миры и настройки сохранятся. Обновляйте только от знакомых.")}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                      {syncButton(roomDiff, status.pack)}
-                      <button
-                        className={btn}
-                        disabled={busy || !activeInstance}
-                        onClick={() =>
-                          run(async () =>
-                            imported(await exchange<Instance>(activeInstance!.id, "import", status.pack!)),
-                          )
-                        }
-                      >
-                        {tr("Установить отдельно")}
-                      </button>
-                    </div>
+                    <p className="text-white/60">{tr("Попросите хозяина нажать «Поделиться сборкой».")}</p>
                   </section>
                 )}
               </>
@@ -742,12 +664,11 @@ export const CoopView: React.FC<Props> = ({
                         className={btn}
                         disabled={busy || active}
                         title={active ? tr("Сначала завершите текущее подключение") : undefined}
-                        onClick={() => { if (i.key) selectNetwork(i.key); else join(i.code, true); }}
+                        onClick={() => { if (i.key) selectNetwork(i.key); else join(i.code); }}
                       >
                         {tr("Войти в сеть")}
                       </button>
                     </div>
-                    {i.code === code && compatibility}
                     <History lang={lang} roomKey={i.key} />
                   </div>
                 ))}

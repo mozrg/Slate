@@ -50,6 +50,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .manage(friends::Social::default())
+        .manage(multiplayer::transfer::Transfer::default())
         .setup(|app| {
             // Only the primary process may touch the launcher's shared files.
             #[cfg(windows)]
@@ -128,6 +129,9 @@ pub fn run() {
             commands::change_mods,
             watch::observe_mods,
             multiplayer::room_preview,
+            multiplayer::transfer::share_pack,
+            multiplayer::transfer::download_pack,
+            multiplayer::transfer::stop_pack,
             multiplayer::coop_port,
             network::room_network,
             servers::server_status,

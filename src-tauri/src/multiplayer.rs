@@ -43,6 +43,7 @@ pub async fn coop_port(state: tauri::State<'_,crate::commands::AppState>, key:St
     state.coop.change_port(&key,port).await.map_err(|e|e.to_string())
 }
 
+pub mod transfer;
 const DATA: u8 = 1;
 const CONTROL: u8 = 2;
 const PREVIEW: u8 = 3;
@@ -71,6 +72,7 @@ struct Member {
 
 #[derive(Default)]
 struct Room {
+    share: Option<Arc<transfer::Share>>,
     port: u16,
     approved_dir: Option<std::path::PathBuf>,
     name: String,
@@ -118,6 +120,8 @@ struct Hello {
 
 #[derive(Serialize, Deserialize)]
 struct RoomUpdate {
+    #[serde(default)]
+    offer: Option<transfer::Offer>,
     #[serde(default)]
     contacts: Vec<Contact>,
     #[serde(default)]
@@ -194,7 +198,9 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
                 let line = {
                     let r = room.lock().unwrap();
                     let contacts = if r.members.get(&id).is_some_and(|m| !m.info.pending) { r.contacts() } else { vec![] };
-                    let update = RoomUpdate { contacts, game_port:Some(r.port), self_id: Some(id), name: Some(r.name.clone()), players: r.players(), max: r.max, pack: r.pack.clone() };
+                    let offer = r.members.get(&id).filter(|m|!m.info.pending)
+                        .and_then(|_| r.share.as_ref()).map(|s|s.offer.clone());
+                    let update = RoomUpdate { offer, contacts, game_port:Some(r.port), self_id: Some(id), name: Some(r.name.clone()), players: r.players(), max: r.max, pack: r.pack.clone() };
                     serde_json::to_string(&update).unwrap_or_default() + "\n"
                 };
                 if control.write_all(line.as_bytes()).await.is_err() { break; }
@@ -202,11 +208,21 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
             }
         })
     };
+    let transfers=Arc::new(tokio::sync::Semaphore::new(1));
     while let Ok((mut quic_send, mut quic_recv)) = conn.accept_bi().await {
         let room = room.clone();
+        let transfers=transfers.clone();
         let (streams, sent, received) = (streams.clone(), sent.clone(), received.clone());
         tokio::spawn(async move {
-            if quic_recv.read_u8().await.ok() != Some(DATA) { return; }
+            match tokio::time::timeout(Duration::from_secs(10),quic_recv.read_u8()).await {
+                Ok(Ok(transfer::REQUEST)) => {
+                    let Ok(Ok(_permit))=tokio::time::timeout(Duration::from_secs(3),transfers.acquire()).await else {return};
+                    let _=transfer::serve(room,id,quic_send,quic_recv).await;
+                    return;
+                }
+                Ok(Ok(DATA))=>{},
+                _=>return
+            }
             let target_port={
                 let r=room.lock().unwrap();
                 if r.port==0 || !r.members.get(&id).is_some_and(|m| !m.info.pending) {return;}
@@ -231,6 +247,7 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
 }
 
 struct ActiveSession {
+    connection: Option<iroh::endpoint::Connection>,
     room: Arc<std::sync::Mutex<Room>>,
     roster: Option<Arc<std::sync::Mutex<RoomUpdate>>>,
     status: CoopStatus,
@@ -246,6 +263,7 @@ impl ActiveSession {
         let mut st = self.status.clone();
         if let Some(roster) = &self.roster {
             let r = roster.lock().unwrap();
+            st.offer = r.offer.clone();
             st.players = r.players.clone();
             st.target_port = r.game_port;
             st.self_id = r.self_id;
@@ -262,6 +280,7 @@ impl ActiveSession {
         }
         {
             let r = self.room.lock().unwrap();
+            st.offer = r.share.as_ref().map(|s|s.offer.clone());
             st.players = r.players();
             st.max_players = r.max;
             st.pack = r.pack.clone();
@@ -475,6 +494,7 @@ impl CoopManager {
             let mut guard = self.session.lock().await;
             *guard = Some(ActiveSession {
                 room: room.clone(),
+                connection:None,
                 roster: None,
                 status: status.clone(),
                 stop_tx: Some(stop_tx),
@@ -629,6 +649,7 @@ impl CoopManager {
             let mut guard = self.session.lock().await;
             *guard = Some(ActiveSession {
                 room: room.clone(),
+                connection:Some(conn.clone()),
                 roster: Some(roster.clone()),
                 status: status.clone(),
                 stop_tx: Some(stop_tx),
