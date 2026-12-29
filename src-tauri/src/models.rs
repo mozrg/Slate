@@ -536,6 +536,9 @@ pub struct PlayerInfo {
     pub joined_at: i64,
     pub ping: Option<u32>,
     pub direct: Option<bool>,
+    /// Hash of the player's skin; the image itself is sent once.
+    #[serde(default)]
+    pub skin: Option<String>,
 }
 
 impl Default for CoopStatus {

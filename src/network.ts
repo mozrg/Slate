@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api, isTauri } from "./api";
-import { currentGuest, displayName, hosted, invitations } from "./rooms";
+import { currentGuest, hosted, invitations } from "./rooms";
 import type { CoopStatus } from "./types";
 
 export type Network = {
@@ -73,8 +73,8 @@ export function useNetwork(status: CoopStatus, enabled: boolean, username: strin
         const current = await api.coopGetStatus();
         if (disposed || selectedNetwork() !== key || current.mode !== "idle") return;
         // Never forward yesterday's LAN port on startup.
-        if (room) await api.coopStartHost(0, room.name, displayName(username), room.places, room.approval, null, room.id);
-        else if (invite) await api.coopJoinRoom(invite.code, displayName(username));
+        if (room) await api.coopStartHost(0, room.name, username, room.places, room.approval, null, room.id);
+        else if (invite) await api.coopJoinRoom(invite.code, username);
         if (selectedNetwork() !== key && (await api.coopGetStatus()).roomKey === key) await api.coopStop();
       } catch (e) {
         if (!disposed && room) report(String(e));

@@ -3,6 +3,7 @@ import type { LanguageCode } from "./types";
 
 // Russian source text, then English, Ukrainian and German. Keep user data out of the keys.
 export const messages = {
+  "Ник и скин из раздела «Аккаунты»": ["Name and skin from Accounts", "Нік і скін із розділу «Акаунти»", "Name und Skin aus „Konten“"],
   "Порт Minecraft (необязательно)": ["Minecraft port (optional)", "Порт Minecraft (необов’язково)", "Minecraft-Port (optional)"],
   "Оставьте пустым: порт определится сам, когда вы откроете мир из этой сборки.": ["Leave empty: the port is detected when you open a world from this instance.", "Залиште порожнім: порт визначиться сам, коли ви відкриєте світ із цієї збірки.", "Leer lassen: Der Port wird erkannt, sobald du eine Welt aus dieser Instanz öffnest."],
   "Введён вручную": ["Entered manually", "Введено вручну", "Manuell eingegeben"],
@@ -130,8 +131,6 @@ export const messages = {
   "Друзья": ["Friends", "Друзі", "Freunde"],
   "Сборки": ["Instances", "Збірки", "Instanzen"],
   "Помощь": ["Help", "Допомога", "Hilfe"],
-  "Имя для следующего входа": ["Name for your next session", "Ім’я для наступного входу", "Name beim nächsten Beitritt"],
-  "Имя в комнате": ["Room nickname", "Ім’я в кімнаті", "Name im Raum"],
   "Новая комната сохранится с закрытым доступом. Текущая сессия продолжится.": ["The new room will be saved with access closed. Your current session will continue.", "Нову кімнату буде збережено із закритим доступом. Поточний сеанс триватиме.", "Der neue Raum wird geschlossen gespeichert. Die aktuelle Sitzung läuft weiter."],
   "В игре нажмите Esc → Открыть для сети. Порт подставится сам.": ["In Minecraft press Esc → Open to LAN. The port will be filled in automatically.", "У грі натисніть Esc → Відкрити для мережі. Порт підставиться автоматично.", "Im Spiel Esc → Im LAN öffnen wählen. Der Port wird automatisch eingetragen."],
   "Для подключения к другу сначала": ["To join a friend, first", "Щоб приєднатися до друга, спочатку", "Zum Beitreten zuerst"],

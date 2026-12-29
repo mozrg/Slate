@@ -278,4 +278,5 @@ export interface CoopPlayer {
   joinedAt: number;
   ping: number | null;
   direct: boolean | null;
+  skin?: string | null;
 }

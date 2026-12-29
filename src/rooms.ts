@@ -58,7 +58,6 @@ export function saveHostedRoom(room: HostedRoom) {
   return next;
 }
 export const invitations = () => readList<Invitation>("roomInvites");
-export const displayName = (fallback: string) => localStorage.getItem("roomDisplayName")?.trim() || fallback;
 
 export function rememberGuest(st: CoopStatus) {
   if (st.mode !== "guest" || !st.inviteCode) return;

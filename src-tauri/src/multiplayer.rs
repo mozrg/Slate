@@ -43,6 +43,16 @@ pub async fn coop_port(state: tauri::State<'_,crate::commands::AppState>, key:St
     state.coop.change_port(&key,port).await.map_err(|e|e.to_string())
 }
 
+#[tauri::command]
+pub async fn coop_set_skin(state: tauri::State<'_,crate::commands::AppState>, skin:Option<String>) -> Result<(),String> {
+    state.coop.set_skin(skin).await;
+    Ok(())
+}
+#[tauri::command]
+pub async fn coop_skins(state: tauri::State<'_,crate::commands::AppState>) -> Result<Skins,String> {
+    Ok(state.coop.skins().await)
+}
+
 pub mod transfer;
 const DATA: u8 = 1;
 const CONTROL: u8 = 2;
@@ -68,6 +78,16 @@ struct Member {
     addr: Option<EndpointAddr>,
     info: PlayerInfo,
     conn: Option<iroh::endpoint::Connection>,
+    skin: Option<String>,
+}
+
+/// Skins come from other players, so only small PNG data URLs are accepted.
+fn valid_skin(skin: &str) -> bool {
+    skin.len() <= 16_000 && skin.starts_with("data:image/png;base64,")
+}
+fn skin_hash(skin: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(skin.as_bytes())[..8])
 }
 
 #[derive(Default)]
@@ -89,9 +109,18 @@ impl Room {
     fn add(&mut self, name: &str, host: bool, pending: bool, conn: Option<iroh::endpoint::Connection>) -> u64 {
         self.next_id += 1;
         let name: String = name.chars().filter(|c| !c.is_control()).take(32).collect();
-        let info = PlayerInfo { id: self.next_id, name, host, pending, joined_at: chrono::Utc::now().timestamp(), ping: None, direct: None };
-        self.members.insert(self.next_id, Member { info, conn, addr:None });
+        let info = PlayerInfo { id: self.next_id, name, host, pending, joined_at: chrono::Utc::now().timestamp(), ping: None, direct: None, skin: None };
+        self.members.insert(self.next_id, Member { info, conn, addr:None, skin:None });
         self.next_id
+    }
+    fn set_skin(&mut self, id: u64, skin: Option<String>) {
+        if let Some(m) = self.members.get_mut(&id) {
+            m.skin = skin.filter(|s| valid_skin(s));
+            m.info.skin = m.skin.as_deref().map(skin_hash);
+        }
+    }
+    fn skins(&self) -> Skins {
+        self.members.values().filter_map(|m| Some((m.info.skin.clone()?, m.skin.clone()?))).collect()
     }
     fn contacts(&self) -> Vec<Contact> {
         self.members.values().filter(|m| !m.info.pending).filter_map(|m|
@@ -111,15 +140,21 @@ impl Room {
     }
 }
 
+type Skins = std::collections::BTreeMap<String, String>;
+
 #[derive(Serialize, Deserialize)]
 struct Hello {
     #[serde(default)]
     addr: Option<EndpointAddr>,
     name: String,
+    #[serde(default)]
+    skin: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct RoomUpdate {
+    #[serde(default)]
+    skins: Skins,
     #[serde(default)]
     offer: Option<transfer::Offer>,
     #[serde(default)]
@@ -184,6 +219,7 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
                 .is_some_and(|dir|dir.join(conn.remote_id().to_string()).is_file());
             let id = r.add(&hello.name, false, pending, Some(conn.clone()));
             r.members.get_mut(&id).unwrap().addr=hello.addr;
+            r.set_skin(id, hello.skin);
             Some(id)
         }
     };
@@ -194,13 +230,19 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
     let updates = {
         let room = room.clone();
         tokio::spawn(async move {
+            let mut sent = std::collections::HashSet::new();
             loop {
                 let line = {
                     let r = room.lock().unwrap();
                     let contacts = if r.members.get(&id).is_some_and(|m| !m.info.pending) { r.contacts() } else { vec![] };
                     let offer = r.members.get(&id).filter(|m|!m.info.pending)
                         .and_then(|_| r.share.as_ref()).map(|s|s.offer.clone());
-                    let update = RoomUpdate { offer, contacts, game_port:Some(r.port), self_id: Some(id), name: Some(r.name.clone()), players: r.players(), max: r.max, pack: r.pack.clone() };
+                    // A few at a time keeps each line well below the reader's limit.
+                    let skins: Skins = if r.members.get(&id).is_some_and(|m| !m.info.pending) {
+                        r.skins().into_iter().filter(|(hash, _)| !sent.contains(hash)).take(4).collect()
+                    } else { Skins::new() };
+                    sent.extend(skins.keys().cloned());
+                    let update = RoomUpdate { skins, offer, contacts, game_port:Some(r.port), self_id: Some(id), name: Some(r.name.clone()), players: r.players(), max: r.max, pack: r.pack.clone() };
                     serde_json::to_string(&update).unwrap_or_default() + "\n"
                 };
                 if control.write_all(line.as_bytes()).await.is_err() { break; }
@@ -300,6 +342,7 @@ pub struct CoopManager {
     network: Mutex<Option<NetworkRoom>>,
     starting: Mutex<()>,
     session: Arc<Mutex<Option<ActiveSession>>>,
+    avatar: std::sync::Mutex<Option<String>>,
 }
 
 impl CoopManager {
@@ -307,6 +350,7 @@ impl CoopManager {
         Self {
             dir:None, network:Mutex::new(None), starting:Mutex::new(()),
             session: Arc::new(Mutex::new(None)),
+            avatar: Default::default(),
         }
     }
 
@@ -343,6 +387,24 @@ impl CoopManager {
         if let Some(roster)=&s.roster {return roster.lock().unwrap().contacts.clone()}
         let contacts=s.room.lock().unwrap().contacts();
         contacts
+    }
+
+    /// The skin of the active account, shown to other players.
+    pub async fn set_skin(&self, skin: Option<String>) {
+        *self.avatar.lock().unwrap() = skin.clone();
+        let guard = self.session.lock().await;
+        if let Some(s) = guard.as_ref().filter(|s| s.status.mode == "host") {
+            s.room.lock().unwrap().set_skin(1, skin);
+        }
+    }
+
+    /// Skins of the players in the current network, by hash.
+    pub async fn skins(&self) -> Skins {
+        let guard = self.session.lock().await;
+        let Some(s) = guard.as_ref() else { return Skins::new() };
+        if let Some(roster) = &s.roster { return roster.lock().unwrap().skins.clone() }
+        let skins = s.room.lock().unwrap().skins();
+        skins
     }
 
     pub async fn status(&self) -> CoopStatus {
@@ -467,6 +529,7 @@ impl CoopManager {
             r.approved_dir=self.dir.as_ref().map(|d|d.join("networks").join(endpoint.id().to_string()).join("approved"));
             let id=r.add(&player_name,true,false,None);
             r.members.get_mut(&id).unwrap().addr=addr;
+            r.set_skin(id, self.avatar.lock().unwrap().clone());
         }
         let streams = Arc::new(AtomicUsize::new(0));
         let bytes_sent = Arc::new(AtomicU64::new(0));
@@ -583,7 +646,7 @@ impl CoopManager {
 
         let (mut control_send, mut control_recv) = conn.open_bi().await?;
         let addr=self.network_for(&payload.addr.id.to_string(),true).await?.map(|n|n.addr());
-        let hello = serde_json::to_string(&Hello { addr, name: player_name })? + "\n";
+        let hello = serde_json::to_string(&Hello { addr, name: player_name, skin: self.avatar.lock().unwrap().clone() })? + "\n";
         control_send.write_all(&[CONTROL]).await?;
         control_send.write_all(hello.as_bytes()).await?;
         // The first roster proves that the host let us in.
@@ -600,8 +663,13 @@ impl CoopManager {
             let (roster, mut recv) = (roster.clone(), control_recv);
             tokio::spawn(async move {
                 while let Ok(line) = read_line(&mut recv).await {
-                    if let Ok(update) = serde_json::from_str(&line) {
-                        *roster.lock().unwrap() = update;
+                    if let Ok(mut update) = serde_json::from_str::<RoomUpdate>(&line) {
+                        let mut roster = roster.lock().unwrap();
+                        let mut skins = std::mem::take(&mut roster.skins);
+                        skins.append(&mut update.skins);
+                        skins.retain(|hash, skin| valid_skin(skin) && update.players.iter().any(|p| p.skin.as_ref() == Some(hash)));
+                        update.skins = skins;
+                        *roster = update;
                     }
                 }
             });
@@ -896,4 +964,26 @@ async fn room_reopens_with_previous_invite_and_signals_deletion() {
         while guest.status().await.mode != "idle" { tokio::time::sleep(Duration::from_millis(50)).await; }
     }).await.unwrap();
     assert_eq!(*deleted.lock().unwrap(), second.room_key);
+}
+
+#[tokio::test]
+async fn skins_reach_every_player() {
+    let sink = || StatusSink(Arc::new(|_| {}));
+    let (host, guest) = (CoopManager::new(), CoopManager::new());
+    let skin = |c: &str| format!("data:image/png;base64,{c}");
+    host.set_skin(Some(skin("HOST"))).await;
+    guest.set_skin(Some(skin("GUEST"))).await;
+    let room = host.start_host(sink(), 0, "Skins".into(), "H".into(), 4, false, None, None).await.unwrap();
+    guest.join_room(sink(), room.invite_code.unwrap(), "G".into()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    for side in [&host, &guest] {
+        let all: Vec<String> = side.skins().await.into_values().collect();
+        assert!(all.contains(&skin("HOST")) && all.contains(&skin("GUEST")));
+        assert!(side.status().await.players.iter().all(|p| p.skin.is_some()));
+    }
+    // Anything that is not a small PNG is dropped.
+    host.set_skin(Some("https://example.com/skin.png".into())).await;
+    assert!(host.status().await.players.iter().any(|p| p.host && p.skin.is_none()));
+    guest.stop(&sink()).await;
+    host.stop(&sink()).await;
 }

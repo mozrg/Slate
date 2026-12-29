@@ -8,7 +8,9 @@ import type { LocaleStrings } from "../i18n";
 import { SlateSegmented } from "./SlateUI";
 import { formatBytes } from "../utils/format";
 import { btn, card, field, Friends, primary } from "./Friends";
-import { guides } from "./coopGuides";
+import { helpSections } from "./coopGuides";
+import { PlayerHead } from "./SlateVisuals";
+import { skinOf } from "../coopSkins";
 import { selectNetwork, selectedNetwork, type Network } from "../network";
 import { LivePort, NetworkPanel } from "./NetworkPanel";
 import { HostPack, GuestPack } from "./RoomPack";
@@ -20,7 +22,6 @@ import {
   clearRoom,
   connections,
   currentGuest,
-  displayName,
   hosted,
   nextRoomName,
   roomPort,
@@ -121,8 +122,7 @@ export const CoopView: React.FC<Props> = ({
     active || network || rooms.length || invitations().length ? "rooms" : "play",
   );
   const [editing, edit] = useState<HostedRoom>();
-  const [alias, setAlias] = useState(() => displayName(playerName));
-  const name = alias.trim() || playerName;
+  const name = playerName;
   const [code, setCode] = useState("");
   const savedInvites = invitations().filter(
     (i) =>
@@ -320,7 +320,6 @@ export const CoopView: React.FC<Props> = ({
       </button>
     );
   }
-  const guide = guides[lang];
   function configure(room: HostedRoom) {
     setFormError("");
     edit(room);
@@ -355,6 +354,13 @@ export const CoopView: React.FC<Props> = ({
           <h1 className="text-[28px] font-medium">{t.coop.title}</h1>
           <p className="text-[#a1a1a6]">{t.coop.subtitle}</p>
         </div>
+        <div className="flex items-center gap-3">
+          <PlayerHead username={playerName} skinDataUrl={skinOf(playerName)} size={40} />
+          <div className="min-w-0">
+            <div className="font-medium truncate">{playerName}</div>
+            <div className="text-xs text-white/55">{tr("Ник и скин из раздела «Аккаунты»")}</div>
+          </div>
+        </div>
         <SlateSegmented<Tab>
           value={tab}
           onChange={(value) => {
@@ -378,23 +384,6 @@ export const CoopView: React.FC<Props> = ({
         )}
         {tab === "play" && (
           <>
-            <div className="flex items-center flex-wrap gap-3">
-              <label htmlFor="coop-name" className="text-white/70">
-                {active ? tr("Имя для следующего входа") : tr("Имя в комнате")}
-              </label>
-              <input
-                id="coop-name"
-                className={field + " max-w-52"}
-                value={alias}
-                maxLength={32}
-                placeholder={playerName}
-                disabled={busy}
-                onChange={(e) => {
-                  setAlias(e.target.value);
-                  localStorage.setItem("roomDisplayName", e.target.value);
-                }}
-              />
-            </div>
             <div className="grid gap-4 md:grid-cols-2">
               <section className={card}>
                 <strong>{tr("Создать сеть")}</strong>
@@ -555,9 +544,7 @@ export const CoopView: React.FC<Props> = ({
                   </strong>
                   {players.map((p) => (
                     <div key={p.id} className="flex items-center gap-3 flex-wrap">
-                      <span className="size-8 rounded-lg bg-[#4cc38a]/15 text-[#4cc38a] grid place-items-center font-medium">
-                        {p.name.slice(0, 1).toUpperCase()}
-                      </span>
+                      <PlayerHead username={p.name} skinDataUrl={skinOf(p.name)} />
                       <div className="mr-auto">
                         <b>{p.name}</b>{" "}
                         <span className="text-white/50">
@@ -806,14 +793,18 @@ export const CoopView: React.FC<Props> = ({
           ))}
 
         {tab === "help" && (
-          <section className={card}>
-            <ol className="list-decimal pl-5 space-y-2 text-white/70">
-              {guide.slice(0, 6).map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ol>
-            <p className="text-white/60">{guide[6]}</p>
-          </section>
+          <>
+            {helpSections[lang].map((section) => (
+              <details key={section.title} className="ui-card">
+                <summary className="cursor-pointer font-medium">{section.title}</summary>
+                <ol className="list-decimal pl-5 mt-3 space-y-2 text-white/70">
+                  {section.lines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ol>
+              </details>
+            ))}
+          </>
         )}
       </div>
     </div>

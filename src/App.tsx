@@ -5,7 +5,8 @@ import { within } from "./startup";
 import { createPortal } from "react-dom";
 import { Language, translators, translate } from "./translate";
 import { morph } from "./transitions";
-import { currentGuest, displayName, invitations, proxyRoom, useRoomSession, useRoomPort, type LanPorts } from "./rooms";
+import { currentGuest, invitations, proxyRoom, useRoomSession, useRoomPort, type LanPorts } from "./rooms";
+import { useMySkin, useRoomSkins } from "./coopSkins";
 import { askConfirm, ConfirmHost } from "./components/Dialog";
 import { LaunchStages } from "./components/LaunchStages";
 import { DuplicateDialog } from "./components/InstanceExtras";
@@ -510,6 +511,8 @@ export const App: React.FC = () => {
 
   const modHelper = useRef<ModHelperHandle>(null);
   useRoomPort(coopStatus, lanPorts, e=>notify(e,"error"));
+  useMySkin(activeAccount?.username, activeAccount?.skinDataUrl || activeAccount?.skinUrl);
+  useRoomSkins(coopStatus);
   const network = useNetwork(coopStatus, !splashVisible, activeAccount?.username ?? "Player", e=>notify(e,"error"));
   useRoomSession(coopStatus, error => notify(error, "error"), tr);
 
@@ -528,7 +531,7 @@ export const App: React.FC = () => {
         if (key) {
           const invite = invitations().find(i => i.key === key);
           if (!invite) throw Error(tr("Комната больше недоступна. Запросите новое приглашение."));
-          const name = displayName(activeAccount.username);
+          const name = activeAccount.username;
           let session = await api.coopGetStatus();
           if (session.mode === "idle") {
             session = await api.coopJoinRoom(invite.code, name);

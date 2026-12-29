@@ -133,6 +133,8 @@ pub fn run() {
             multiplayer::transfer::download_pack,
             multiplayer::transfer::stop_pack,
             multiplayer::coop_port,
+            multiplayer::coop_set_skin,
+            multiplayer::coop_skins,
             network::room_network,
             servers::server_status,
             commands::stop_instance,

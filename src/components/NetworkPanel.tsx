@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MessageSquare, Send, Pencil, ChevronDown } from "lucide-react";
 import { useText } from "../translate";
+import { PlayerHead } from "./SlateVisuals";
+import { skinOf } from "../coopSkins";
 import type { Network } from "../network";
 
 export function LivePort({ port, manual, apply, busy }: {
@@ -47,6 +49,7 @@ export function NetworkPanel({ network, activeNames }: {network:Network; activeN
     {network.members.filter(m=>!activeNames.includes(m.name)).map(m=>
       <div key={m.id} className="flex gap-2 items-center text-white/70 animate-slate-enter">
         <span className={"size-2 rounded-full transition-colors "+(m.online?"bg-[#4cc38a]":"bg-white/20")}/>
+        <PlayerHead username={m.name} skinDataUrl={skinOf(m.name)} size={24}/>
         <span className="truncate">{m.name}</span>
         <span className="ml-auto text-xs">{m.online ? tr("В сети") : tr("Не в сети")}</span>
       </div>)}
