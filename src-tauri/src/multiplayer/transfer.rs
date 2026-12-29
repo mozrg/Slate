@@ -627,18 +627,16 @@ async fn receive(
 
 impl CoopManager {
     async fn host_room(&self, key: &str) -> Result<Arc<Mutex<Room>>> {
-        let sessions = self.session.lock().await;
+        let sessions = self.sessions.lock().await;
         let s = sessions
-            .as_ref()
-            .filter(|s| s.status.mode == "host" && s.status.room_key.as_deref() == Some(key))
+            .get(key).filter(|s| s.status.mode == "host")
             .context("Комната не открыта")?;
         Ok(s.room.clone())
     }
     async fn download_source(&self, key: &str, revision: &str) -> Result<(Connection, Offer)> {
-        let sessions = self.session.lock().await;
+        let sessions = self.sessions.lock().await;
         let s = sessions
-            .as_ref()
-            .filter(|s| s.status.mode == "guest" && s.status.room_key.as_deref() == Some(key))
+            .get(key).filter(|s| s.status.mode == "guest")
             .context("Сеть недоступна")?;
         let offer = s
             .snapshot()

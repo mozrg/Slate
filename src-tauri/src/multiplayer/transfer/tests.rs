@@ -63,9 +63,9 @@ async fn direct_transfer_resumes_and_reuses_files() -> Result<()> {
     let id = joined.self_id.unwrap();
     assert!(joined.offer.is_none());
     assert!(permitted(&room, id).is_err());
-    host.player(id, true).await?;
+    host.player(&key, id, true).await?;
     timeout(Duration::from_secs(8), async {
-        while guest.status().await.offer.is_none() {
+        while crate::multiplayer::only(&guest).await.offer.is_none() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })

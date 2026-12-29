@@ -11,7 +11,7 @@ export const field = "ui-input";
 export const card = "ui-card space-y-3";
 
 interface State { state: "online" | "playing" | "hosting" | "offline"; detail?: string; instance?:string; mc?:string; since?:number; code?: string }
-interface Props { hosting: boolean; canJoin: boolean; join: (code: string) => void }
+interface Props { hostKey?: string | null; canJoin: boolean; join: (code: string) => void }
 
 const social = <T,>(action: string, name?: string, code?: string) => invoke<T>("social", { action, name, code });
 const label = (tr: Translate, s?: State) =>
@@ -20,7 +20,7 @@ const label = (tr: Translate, s?: State) =>
   : s.state === "playing" ? tr("Играет")
   : s.state === "online" ? tr("В лаунчере") : tr("Не в сети");
 
-export function Friends({ hosting, canJoin, join }: Props) {
+export function Friends({ hostKey, canJoin, join }: Props) {
   const tr = useText();
   const lang = useContext(Language);
   const [names, setNames] = useState<string[]>([]);
@@ -77,7 +77,7 @@ export function Friends({ hosting, canJoin, join }: Props) {
           <b>{n}</b>
           <span className="mr-auto text-white/60">{label(tr, s)}{s?.instance&&" · "+s.instance+" · MC "+s.mc+(s.since?" · "+Math.max(0,Math.floor((Date.now()/1000-s.since)/60))+tr(" мин"):"")}</span>
           {s?.state === "hosting" && s.code && <button className={primary} disabled={!canJoin} onClick={() => join(s.code!)}>{tr("Присоединиться")}</button>}
-          {hosting && s && s.state !== "offline" && <button className={btn} onClick={() => run(async () => { await social("invite", n); tell(tr("Приглашение доставлено")); })}>{tr("Пригласить")}</button>}
+          {hostKey && s && s.state !== "offline" && <button className={btn} onClick={() => run(async () => { await social("invite", n, hostKey); tell(tr("Приглашение доставлено")); })}>{tr("Пригласить")}</button>}
           <button className={btn} onClick={() => run(async () => {
             await social("remove", n);
             saveGroups(groups.map(g => ({ ...g, members: g.members.filter(x => x !== n) })).filter(g => g.members.length));

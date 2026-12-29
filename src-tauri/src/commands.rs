@@ -859,8 +859,8 @@ pub async fn install_from_url(
 // ── Built-in P2P Multiplayer (iroh) ──────────────────────────────────────────
 
 #[tauri::command]
-pub async fn coop_get_status(state: State<'_, AppState>) -> Result<CoopStatus, String> {
-    Ok(state.coop.status().await)
+pub async fn coop_get_statuses(state: State<'_, AppState>) -> Result<Vec<CoopStatus>, String> {
+    Ok(state.coop.statuses().await)
 }
 
 #[tauri::command]
@@ -903,8 +903,9 @@ pub async fn coop_join_room(
 }
 
 #[tauri::command]
-pub async fn coop_player(state: State<'_, AppState>, id: u64, accept: bool) -> Result<(), String> {
-    state.coop.player(id, accept).await.map_err(map_err)
+pub async fn coop_player(state: State<'_, AppState>, key: String,
+    id: u64, accept: bool) -> Result<(), String> {
+    state.coop.player(&key, id, accept).await.map_err(map_err)
 }
 
 #[tauri::command]
@@ -922,8 +923,12 @@ pub async fn coop_delete_room(app: AppHandle, state: State<'_, AppState>, room_i
 }
 
 #[tauri::command]
-pub async fn coop_stop(app: AppHandle, state: State<'_, AppState>) -> Result<CoopStatus, String> {
-    Ok(state.coop.stop(&app.into()).await)
+pub async fn coop_stop(app: AppHandle, state: State<'_, AppState>, key: Option<String>) -> Result<(), String> {
+    match key {
+        Some(key) => state.coop.stop_room(&app.into(), &key).await,
+        None => { state.coop.stop(&app.into()).await; }
+    }
+    Ok(())
 }
 
 // ── GitHub Releases Auto-Updater ─────────────────────────────────────────────

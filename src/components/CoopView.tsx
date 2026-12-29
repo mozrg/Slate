@@ -5,13 +5,14 @@ import { Ellipsis, Plus, Users } from "lucide-react";
 import { api, isTauri } from "../api";
 import type { CoopPlayer, CoopStatus, Instance, LanguageCode } from "../types";
 import type { LocaleStrings } from "../i18n";
-import { SlateSegmented } from "./SlateUI";
+import { SlateSegmented, SlateSwitch } from "./SlateUI";
 import { formatBytes } from "../utils/format";
 import { btn, card, field, Friends, primary } from "./Friends";
 import { helpSections } from "./coopGuides";
 import { PlayerHead } from "./SlateVisuals";
 import { skinOf } from "../coopSkins";
-import { selectNetwork, selectedNetwork, type Network } from "../network";
+import type { Network } from "../network";
+import { blocked, type Statuses } from "../online";
 import { LivePort, NetworkPanel } from "./NetworkPanel";
 import { HostPack, GuestPack } from "./RoomPack";
 import { publishPack, type PackTransfer } from "../packTransfer";
@@ -30,14 +31,17 @@ import {
   invitations,
   readList,
   type HostedRoom,
+  type Invitation,
 } from "../rooms";
 
 interface Props {
-  network?: Network;
   transfer?: PackTransfer;
   lang: LanguageCode;
   t: LocaleStrings;
-  status: CoopStatus;
+  statuses: Statuses;
+  networks?: Record<string, Network>;
+  online: boolean;
+  setOnline: (value: boolean) => void;
   lanPorts: LanPorts;
   activeInstance: Instance | null;
   instances?: Instance[];
@@ -60,6 +64,8 @@ interface Match {
   compatible: boolean;
   revision: string;
 }
+const offline = { mode: "idle", roomName: "", bytesSent: 0, bytesReceived: 0, connectedPeers: 0 } as CoopStatus;
+type Entry = { id: string; key?: string; name: string; room?: HostedRoom; invite?: Invitation; status?: CoopStatus };
 type Tab = "play" | "rooms" | "friends" | "packs" | "help";
 
 const exchange = <T,>(instanceId: string, action: string, code?: string, expected?: string) =>
@@ -97,7 +103,7 @@ function History({ lang, roomKey, online = [] }: { lang: LanguageCode; roomKey?:
 export const CoopView: React.FC<Props> = ({
   t,
   lang,
-  status, network, transfer,
+  statuses, networks = {}, online, setOnline, transfer,
   lanPorts,
   activeInstance,
   instances = activeInstance ? [activeInstance] : [],
@@ -109,6 +115,22 @@ export const CoopView: React.FC<Props> = ({
   refreshed,
 }) => {
   const tr = translators[lang];
+  const [rooms, saveRooms] = useState(hosted);
+  const [picked, pick] = useState<string>();
+  const [kind, choose] = useState<"create" | "join">("create");
+  const invites = invitations().filter((i) => !rooms.some((r) => r.key && r.key === i.key));
+  const entries: Entry[] = [
+    ...rooms.map((room) => ({ id: room.key ?? room.id, key: room.key, name: room.name, room, status: room.key ? statuses[room.key] : undefined })),
+    ...invites.map((invite) => ({ id: invite.key ?? invite.code, key: invite.key, name: invite.name, invite, status: invite.key ? statuses[invite.key] : undefined })),
+  ];
+  // Networks that are connected but not saved yet.
+  for (const st of Object.values(statuses)) {
+    if (st.roomKey && !entries.some((e) => e.key === st.roomKey))
+      entries.push({ id: st.roomKey, key: st.roomKey, name: st.roomName, status: st });
+  }
+  const current = entries.find((e) => e.id === picked) ?? entries.find((e) => e.status) ?? entries[0];
+  const status = current?.status ?? offline;
+  const network = current?.key ? networks[current.key] : undefined;
   const hosting = status.mode === "host";
   function describe(change: Difference) {
     if (change.kind === "version") return tr("Нужна версия {0}", change.version);
@@ -117,19 +139,10 @@ export const CoopView: React.FC<Props> = ({
     return tr("Отсутствует: {0} · {1}", change.name, side);
   }
   const active = hosting || status.mode === "guest";
-  const [rooms, saveRooms] = useState(hosted);
-  const [tab, setTab] = useState<Tab>(() =>
-    active || network || rooms.length || invitations().length ? "rooms" : "play",
-  );
+  const [tab, setTab] = useState<Tab>(() => (entries.length ? "rooms" : "play"));
   const [editing, edit] = useState<HostedRoom>();
   const name = playerName;
   const [code, setCode] = useState("");
-  const savedInvites = invitations().filter(
-    (i) =>
-      (!status.deletedRoom || status.deletedRoom !== i.key) &&
-      !(status.mode === "guest" && ((i.key && i.key === status.roomKey) || i.code === status.inviteCode)),
-  );
-  const otherRooms = rooms.filter(r => !r.key || (r.key !== network?.key && (!hosting || r.key !== status.roomKey)));
   const [formError, setFormError] = useState("");
   const [packCode, setPackCode] = useState("");
   const [match, setMatch] = useState<Match | null>(null);
@@ -141,8 +154,7 @@ export const CoopView: React.FC<Props> = ({
 
   useEffect(() => {
     saveRooms(hosted());
-    if (active) setTab("rooms");
-  }, [status.mode, status.roomKey]);
+  }, [Object.keys(statuses).join()]);
   useEffect(() => {
     setMatch(null);
   }, [activeInstance?.id]);
@@ -153,13 +165,13 @@ export const CoopView: React.FC<Props> = ({
       sessionStorage.removeItem("slate.invitation");
       const incoming = JSON.parse(value).code;
       setCode(incoming);
-      if (status.mode !== "host" && status.mode !== "guest") join(incoming);
+      join(incoming);
       setTab("play");
     };
     take();
     window.addEventListener("slate-invitation", take);
     return () => window.removeEventListener("slate-invitation", take);
-  }, [status.mode, activeInstance?.id, name]);
+  }, [name]);
   // A guest sees right away how their pack differs from the host's.
   useEffect(() => {
     setRoomDiff(null);
@@ -175,7 +187,7 @@ export const CoopView: React.FC<Props> = ({
     return () => {
       current = false;
     };
-  }, [status.mode, status.pack, status.offer?.revision, activeInstance?.id, revision, activeInstance?.isRunning]);
+  }, [status.mode, status.pack, status.offer?.revision, status.roomKey, activeInstance?.id, revision, activeInstance?.isRunning]);
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
@@ -197,8 +209,8 @@ export const CoopView: React.FC<Props> = ({
     run(async () => {
       setFormError("");
       try {
-        if (open && active) throw Error(tr("Сначала завершите текущее подключение."));
         if (open) {
+          setOnline(true);
           const pack = room.instanceId
             ? await exchange<string>(room.instanceId, "copy").catch(() => null)
             : null;
@@ -222,6 +234,7 @@ export const CoopView: React.FC<Props> = ({
           );
         }
         saveRooms(saveHostedRoom(room));
+        pick(room.key ?? room.id);
         edit(undefined);
         setTab("rooms");
         if (open && share && room.key && room.instanceId) {
@@ -241,7 +254,7 @@ export const CoopView: React.FC<Props> = ({
           tr("Удалить комнату «") +
             room.name +
             tr("» и её историю подключений? ") +
-            (hosting && room.key === status.roomKey ? tr("Игроки отключатся. ") : "") +
+            (room.key && statuses[room.key] ? tr("Игроки отключатся. ") : "") +
             (room.key ? tr("Приглашение перестанет работать. ") : "") +
             tr("Мир Minecraft сохранится."),
           tr("Удалить"),
@@ -249,29 +262,41 @@ export const CoopView: React.FC<Props> = ({
         ))
       )
         return;
-      if (isTauri()) await invoke("coop_delete_room", { roomId: room.id });
-      else if (hosting && room.key === status.roomKey) onStatusChanged(await api.coopStop());
+      // Forget it first, so that the online switch does not reopen it.
       const next = hosted().filter((r) => r.id !== room.id);
       localStorage.setItem("slate.rooms", JSON.stringify(next));
-      if (room.key === selectedNetwork()) selectNetwork(null);
+      if (isTauri()) await invoke("coop_delete_room", { roomId: room.id });
+      else if (room.key && statuses[room.key]) onStatusChanged(await api.coopStop(room.key));
       if (room.key) clearRoom(room.key);
       saveRooms(next);
       tell(tr("Комната удалена"));
     });
   const connect = async (value: string) => {
-    if (active) throw Error(tr("Сначала завершите текущее подключение."));
-    if (selectedNetwork()) selectNetwork(null);
-    onStatusChanged(await api.coopJoinRoom(value.trim(), name));
+    setOnline(true);
+    const st = await api.coopJoinRoom(value.trim(), name);
+    if (st.roomKey) blocked.delete(st.roomKey);
+    onStatusChanged(st);
+    pick(st.roomKey ?? undefined);
+    setCode("");
     setTab("rooms");
   };
   const join = (value: string) => {
-    if (active || busy) return;
+    if (busy) return;
     setCode(value);
     void run(()=>connect(value));
   };
+  const leave = (entry: Entry) =>
+    run(async () => {
+      if (!(await askConfirm(tr("Покинуть сеть «{0}»? Чтобы вернуться, понадобится код.", entry.name), tr("Покинуть"), true))) return;
+      if (entry.key) {
+        clearRoom(entry.key);
+        if (entry.status) onStatusChanged(await api.coopStop(entry.key));
+      }
+      pick(undefined);
+    });
   const player = (id: number, accept: boolean) =>
     run(async () => {
-      await invoke("coop_player", { id, accept });
+      await invoke("coop_player", { key: status.roomKey, id, accept });
     });
 
   const players = status.players ?? [];
@@ -341,7 +366,6 @@ export const CoopView: React.FC<Props> = ({
     defaultName: nextRoomName(rooms, activeInstance?.name),
     instances,
     activeInstance,
-    active,
     busy,
     save: saveRoom,
   };
@@ -356,10 +380,12 @@ export const CoopView: React.FC<Props> = ({
         </div>
         <div className="flex items-center gap-3">
           <PlayerHead username={playerName} skinDataUrl={skinOf(playerName)} size={40} />
-          <div className="min-w-0">
+          <div className="min-w-0 mr-auto">
             <div className="font-medium truncate">{playerName}</div>
             <div className="text-xs text-white/55">{tr("Ник и скин из раздела «Аккаунты»")}</div>
           </div>
+          <span className={online ? "text-[#4cc38a]" : "text-white/55"}>{online ? tr("В сети") : tr("Не в сети")}</span>
+          <SlateSwitch checked={online} onChange={setOnline} ariaLabel={tr("В сети")} />
         </div>
         <SlateSegmented<Tab>
           value={tab}
@@ -383,54 +409,39 @@ export const CoopView: React.FC<Props> = ({
           </p>
         )}
         {tab === "play" && (
-          <>
-            <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-4 max-w-[520px]">
+            <SlateSegmented<"create" | "join">
+              value={kind}
+              onChange={choose}
+              options={[
+                { value: "create", label: tr("Создать сеть") },
+                { value: "join", label: t.coop.joinTitle },
+              ]}
+            />
+            {kind === "create" ? (
               <section className={card}>
-                <strong>{tr("Создать сеть")}</strong>
-                <p className="text-white/60">
-                  {active
-                    ? tr("Новая сеть сохранится офлайн.")
-                    : tr("В игре нажмите Esc → Открыть для сети. Порт подставится сам.")}
-                </p>
+                <p className="text-white/60">{tr("В игре нажмите Esc → Открыть для сети. Порт подставится сам.")}</p>
                 <RoomForm {...formProps} key={activeInstance?.id} />
               </section>
+            ) : (
               <section className={card}>
-                <div className="flex items-center justify-between gap-2">
-                  <strong>{t.coop.joinTitle}</strong>
-                  <span className="text-white/60 truncate">{activeInstance?.name}</span>
-                </div>
-                {active ? (
-                  <p className="text-white/60">
-                    {tr("Для подключения к другу сначала")}{" "}
-                    {tr("выйдите из текущей комнаты")} {tr("на вкладке «Сети».")}
-                  </p>
-                ) : (
-                  <p className="text-white/60">
-                    {tr("Вставьте код приглашения или зайдите к другу из раздела «Друзья».")}
-                  </p>
-                )}
+                <p className="text-white/60">{tr("Вставьте код приглашения или зайдите к другу из раздела «Друзья».")}</p>
                 <textarea
                   className={field + " h-28"}
                   placeholder="SLATE-…"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                 />
-                {active ? (
-                  <button className={btn + " w-full"} onClick={() => setTab("rooms")}>
-                    {tr("К текущей комнате")}
-                  </button>
-                ) : (
-                  <button
-                    className={primary + " w-full"}
-                    disabled={busy || !code.trim()}
-                    onClick={() => join(code.trim().split(/\s+/)[0])}
-                  >
-                    {busy ? tr("Подключаемся…") : tr("Подключиться")}
-                  </button>
-                )}
+                <button
+                  className={primary + " w-full"}
+                  disabled={busy || !code.trim()}
+                  onClick={() => join(code.trim().split(/\s+/)[0])}
+                >
+                  {busy ? tr("Подключаемся…") : tr("Подключиться")}
+                </button>
               </section>
-            </div>
-          </>
+            )}
+          </div>
         )}
 
         {tab === "rooms" && (
@@ -451,6 +462,32 @@ export const CoopView: React.FC<Props> = ({
                 {tr("Создать сеть")}
               </button>
             </div>
+            {entries.length > 0 && (
+              <section className="ui-card divide-y divide-white/5">
+                {entries.map((entry) => (
+                  <div key={entry.id} className="py-2 flex items-center gap-2 flex-wrap">
+                    <button className="mr-auto min-w-0 flex items-center gap-2 text-left" aria-pressed={entry === current} onClick={() => pick(entry.id)}>
+                      <span className={"size-2 rounded-full " + (entry.status ? "bg-[#4cc38a]" : "bg-white/20")} />
+                      <span className={"break-words " + (entry === current ? "font-medium" : "text-white/70")}>{entry.name}</span>
+                      <span className="text-xs text-white/55">
+                        {entry.status
+                          ? tr("Игроки") + " " + (entry.status.players ?? []).filter((p) => !p.pending).length
+                          : entry.key && blocked.has(entry.key) ? tr("Вас отключили")
+                          : online ? tr("Подключаемся…") : tr("Не в сети")}
+                      </span>
+                    </button>
+                    {entry.room ? (
+                      <>
+                        <button className={btn} disabled={busy} onClick={() => configure(entry.room!)}>{tr("Настроить")}</button>
+                        {roomMenu(entry.room)}
+                      </>
+                    ) : (
+                      <button className={btn} disabled={busy} onClick={() => leave(entry)}>{tr("Покинуть")}</button>
+                    )}
+                  </div>
+                ))}
+              </section>
+            )}
             {active && (
               <>
                 <section className={card}>
@@ -483,17 +520,6 @@ export const CoopView: React.FC<Props> = ({
                         {queued ? tr("Отменить вход") : preparing ? tr("Запуск…") : tr("Зайти на сервер")}
                       </button>
                     )}
-                    <button
-                      className={btn}
-                      disabled={busy}
-                      onClick={() => run(async () => {
-                        selectNetwork(null);
-                        onStatusChanged(await api.coopStop());
-                      })}
-                    >
-                      {tr("Перейти офлайн")}
-                    </button>
-                    {hosting && myRoom && roomMenu(myRoom)}
                   </div>
                   {hosting && status.roomKey && <LivePort key={status.roomKey} port={status.targetPort ?? 0}
                     manual={myRoom?.manualPort} busy={busy} apply={manualPort=>run(async()=>{
@@ -585,83 +611,14 @@ export const CoopView: React.FC<Props> = ({
                 )}
               </>
             )}
-            {!active && network && <section className="space-y-2">
-              <div className="flex items-center gap-2">
-                <strong className="mr-auto">{savedInvites.find(i=>i.key===network.key)?.name ?? rooms.find(r=>r.key===network.key)?.name} · {tr("В сети")}</strong>
-                <button className={btn} onClick={()=>selectNetwork(null)}>{tr("Перейти офлайн")}</button>
-              </div>
-              <p className="text-white/60">{tr("Мир пока не подключён")}</p>
-              <NetworkPanel network={network} activeNames={[]}/>
+            {!active && current && <section className="space-y-2">
+              <p className="text-white/60">
+                {online ? tr("Нет связи с сетью. Чат работает, если кто-то из участников в сети.") : tr("Включите «В сети», чтобы подключиться.")}
+              </p>
+              {network && <NetworkPanel key={network.key} network={network} activeNames={[]}/>}
+              <History lang={lang} roomKey={current.key} />
             </section>}
-            {otherRooms.length > 0 && (
-              <section className={card}>
-                <strong>{tr("Не в сети")}</strong>
-                {active && (
-                  <p className="text-white/60">
-                    {tr("Чтобы сменить сеть,")}{" "}
-                    {tr("выйдите из текущей")}.
-                  </p>
-                )}
-                <div className="divide-y divide-white/5">
-                  {otherRooms.map((r) => {
-                    const instance = instances.find((i) => i.id === r.instanceId);
-                    return (
-                      <div key={r.id} className="py-2 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <div className="mr-auto min-w-0">
-                            <div className="font-medium break-words">{r.name}</div>
-                            <div className="text-xs text-white/55">
-                              {instance && instance.name !== r.name && instance.name + " · "}
-                              {tr("Мест")} {r.places} {r.manualPort && <>{tr("· порт")} {r.manualPort}</>}
-                              {r.approval && tr(" · вход по запросу")}
-                            </div>
-                          </div>
-                          {!active && (
-                            <button
-                              className={btn}
-                              disabled={busy}
-                              onClick={() => {
-                                if (!instance) configure(r);
-                                else void saveRoom(r, true);
-                              }}
-                            >
-                              {tr("Войти в сеть")}
-                            </button>
-                          )}
-                          <button className={btn} disabled={busy} onClick={() => configure(r)}>
-                            {tr("Настроить")}
-                          </button>
-                          {roomMenu(r)}
-                        </div>
-                        <History lang={lang} roomKey={r.key} />
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-            {savedInvites.some(i=>!network || i.key!==network.key) && (
-              <section className={card}>
-                <strong>{tr("Сети друзей")}</strong>
-                {savedInvites.filter(i=>!network || i.key!==network.key).map((i) => (
-                  <div key={i.code} className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="mr-auto break-all">{i.name}</span>
-                      <button
-                        className={btn}
-                        disabled={busy || active}
-                        title={active ? tr("Сначала завершите текущее подключение") : undefined}
-                        onClick={() => { if (i.key) selectNetwork(i.key); else join(i.code); }}
-                      >
-                        {tr("Войти в сеть")}
-                      </button>
-                    </div>
-                    <History lang={lang} roomKey={i.key} />
-                  </div>
-                ))}
-              </section>
-            )}
-            {!active && !otherRooms.length && !savedInvites.length && (
+            {!entries.length && (
               <section className={card + " text-center py-10"}>
                 <Users className="mx-auto text-white/50" size={24} />
                 <strong className="block font-medium">{tr("Здесь пока нет комнат")}</strong>
@@ -688,7 +645,7 @@ export const CoopView: React.FC<Props> = ({
           </SlateDialog>
         )}
 
-        {tab === "friends" && <Friends hosting={hosting} canJoin={!active && !busy} join={join} />}
+        {tab === "friends" && <Friends hostKey={hosting ? status.roomKey : undefined} canJoin={!busy} join={join} />}
 
         {tab === "packs" &&
           (activeInstance ? (

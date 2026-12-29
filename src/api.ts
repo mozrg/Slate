@@ -667,9 +667,9 @@ export const api = {
   },
 
   // ── P2P Multiplayer (iroh) ──
-  async coopGetStatus(): Promise<CoopStatus> {
-    if (!isTauri()) return { ...previewState.coop };
-    return invoke("coop_get_status");
+  async coopGetStatuses(): Promise<CoopStatus[]> {
+    if (!isTauri()) return previewState.coop.mode === "idle" ? [] : [{ ...previewState.coop }];
+    return invoke("coop_get_statuses");
   },
 
   async coopStartHost(targetPort: number, roomName: string, playerName: string, maxPlayers: number, approval: boolean, pack: string | null,roomId?:string): Promise<CoopStatus> {
@@ -715,7 +715,7 @@ export const api = {
     return invoke("coop_join_room", { inviteCode, playerName });
   },
 
-  async coopStop(): Promise<CoopStatus> {
+  async coopStop(key?: string): Promise<CoopStatus> {
     if (!isTauri()) {
       previewState.coop = {
         mode: "idle",
@@ -732,7 +732,8 @@ export const api = {
       };
       return { ...previewState.coop };
     }
-    return invoke("coop_stop");
+    await invoke("coop_stop", { key });
+    return { ...previewState.coop, mode: "idle", roomKey: key ?? null };
   },
 
   async getAppVersion(): Promise<string> {

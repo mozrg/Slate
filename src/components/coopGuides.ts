@@ -5,11 +5,11 @@ type Section = { title: string; lines: string[] };
 export const helpSections: Record<LanguageCode, Section[]> = {
   ru: [
     { title: "Как создать и открыть сеть", lines: [
-      "Во вкладке «Играть» укажите название, выберите сборку и нажмите «Создать сеть». Порт можно не заполнять.",
+      "Во вкладке «Играть» выберите «Создать сеть», укажите название и сборку. Порт и другие настройки — в разделе «Дополнительно».",
       "Скопируйте приглашение SLATE-… и отправьте другу лично. Он вставляет код во вкладке «Играть» и нажимает «Подключиться».",
       "Запустите сборку этой сети и откройте мир: Esc → Открыть для сети. Порт подставится сам, иначе введите его вручную во вкладке «Сети».",
       "Друг нажимает «Зайти на сервер». После перезапуска мира код остаётся прежним.",
-      "Slate возвращается в последнюю сеть при запуске. Кнопка «Перейти офлайн» отключает это.",
+      "Переключатель «В сети» рядом с профилем подключает сразу все ваши сети. Выключите его, чтобы уйти из всех.",
       "Чат работает и без хозяина, пока Slate открыт у участников. Для игры хозяин и мир должны быть в сети.",
     ] },
     { title: "Раздача с вашего компьютера", lines: [
@@ -23,11 +23,11 @@ export const helpSections: Record<LanguageCode, Section[]> = {
   ],
   en: [
     { title: "How to create and open a network", lines: [
-      "In Play, enter a name, choose an instance and click Create network. The port is optional.",
+      "In Play, choose Create network, enter a name and an instance. The port and other settings are under More options.",
       "Send the SLATE-… invitation to your friend privately. They paste it in Play and click Connect.",
       "Launch the network’s instance and open the world: Esc → Open to LAN. The port is detected, or enter it in Networks.",
       "Your friend clicks Join server. The code stays the same after you reopen the world.",
-      "Slate returns to the last network on startup. Go offline turns this off.",
+      "The Online switch next to your profile connects all your networks at once. Turn it off to leave them all.",
       "Chat works without the host while members keep Slate open. Playing requires the host and world online.",
     ] },
     { title: "Sharing from your computer", lines: [
@@ -41,11 +41,11 @@ export const helpSections: Record<LanguageCode, Section[]> = {
   ],
   uk: [
     { title: "Як створити й відкрити мережу", lines: [
-      "На вкладці «Грати» вкажіть назву, виберіть збірку та натисніть «Створити мережу». Порт необов’язковий.",
+      "На вкладці «Грати» виберіть «Створити мережу», вкажіть назву та збірку. Порт та інші налаштування — у розділі «Додатково».",
       "Надішліть запрошення SLATE-… другу приватно. Він вставляє код на вкладці «Грати» й підключається.",
       "Запустіть збірку цієї мережі та відкрийте світ для мережі. Порт підставиться сам, інакше введіть його на вкладці «Мережі».",
       "Друг натискає «Увійти на сервер». Після перезапуску світу код не змінюється.",
-      "Slate повертається в останню мережу при запуску. «Перейти офлайн» вимикає це.",
+      "Перемикач «У мережі» біля профілю підключає всі ваші мережі одразу. Вимкніть його, щоб вийти з усіх.",
       "Чат працює без хазяїна, поки в учасників відкритий Slate. Для гри хазяїн і світ мають бути в мережі.",
     ] },
     { title: "Роздача з вашого комп’ютера", lines: [
@@ -59,11 +59,11 @@ export const helpSections: Record<LanguageCode, Section[]> = {
   ],
   de: [
     { title: "Netzwerk erstellen und öffnen", lines: [
-      "Unter „Spielen“ Namen eingeben, Instanz wählen und „Netzwerk erstellen“ klicken. Der Port ist optional.",
+      "Unter „Spielen“ „Netzwerk erstellen“ wählen, Namen und Instanz angeben. Port und Weiteres stehen unter „Mehr Optionen“.",
       "Sende die SLATE-… Einladung privat. Dein Freund fügt sie unter „Spielen“ ein und verbindet sich.",
       "Starte die Instanz des Netzwerks und öffne die Welt im LAN. Der Port wird erkannt, sonst unter „Netzwerke“ eingeben.",
       "Dein Freund klickt auf „Server beitreten“. Der Code bleibt auch nach einem Neustart der Welt gültig.",
-      "Slate verbindet sich beim Start mit dem letzten Netzwerk. „Offline gehen“ schaltet das ab.",
+      "Der Schalter „Online“ neben dem Profil verbindet alle Netzwerke zugleich. Ausschalten trennt alle.",
       "Der Chat funktioniert ohne Host, solange Slate offen ist. Zum Spielen müssen Host und Welt online sein.",
     ] },
     { title: "Freigabe von deinem Computer", lines: [

@@ -159,7 +159,7 @@ pub async fn social(
             let app = handle.clone();
             Box::pin(async move {
                 let state = app.state::<AppState>();
-                let room = state.coop.status().await;
+                let room = state.coop.statuses().await.into_iter().find(|s|s.mode=="host").unwrap_or_default();
                 let playing=state.running.lock().await.keys().next().cloned();
                 let mut status=if room.mode=="host"{json!({"state":"hosting","detail":room.room_name,"code":room.invite_code})}else{json!({"state":"online"})};
                 if let Some(i)=playing.and_then(|id|state.storage.load_instance(&id).ok()){
@@ -224,7 +224,10 @@ pub async fn social(
             .cloned()
             .context("Обменяйтесь кодами друзей")?;
         let msg = if action == "invite" {
-            let status = state.coop.status().await;
+            // The caller names the network to invite into.
+            let status = state.coop.statuses().await.into_iter()
+                .find(|s| s.mode == "host" && code.as_ref().is_none_or(|k| s.room_key.as_ref() == Some(k)))
+                .unwrap_or_default();
             ensure!(status.mode == "host", "Сначала откройте комнату");
             status.invite_code.context("Нет кода комнаты")?
         } else {

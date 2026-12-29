@@ -337,28 +337,44 @@ impl ActiveSession {
     }
 }
 
+type Sessions = std::collections::BTreeMap<String, ActiveSession>;
+
+/// Marks a network as connecting, so that it cannot be opened twice at once.
+struct Starting<'a>(&'a std::sync::Mutex<std::collections::HashSet<String>>, String);
+impl Drop for Starting<'_> {
+    fn drop(&mut self) { self.0.lock().unwrap().remove(&self.1); }
+}
+
+/// Every network the player is online in has its own session, keyed by room key.
 pub struct CoopManager {
     dir: Option<std::path::PathBuf>,
-    network: Mutex<Option<NetworkRoom>>,
-    starting: Mutex<()>,
-    session: Arc<Mutex<Option<ActiveSession>>>,
+    networks: Mutex<std::collections::HashMap<String, NetworkRoom>>,
+    starting: std::sync::Mutex<std::collections::HashSet<String>>,
+    sessions: Arc<Mutex<Sessions>>,
     avatar: std::sync::Mutex<Option<String>>,
 }
 
 impl CoopManager {
     pub fn new() -> Self {
         Self {
-            dir:None, network:Mutex::new(None), starting:Mutex::new(()),
-            session: Arc::new(Mutex::new(None)),
+            dir:None, networks:Default::default(), starting:Default::default(),
+            sessions: Default::default(),
             avatar: Default::default(),
         }
     }
 
     pub fn with_dir(dir:std::path::PathBuf)->Self { Self{dir:Some(dir),..Self::new()} }
 
+    async fn reserve(&self, key: &str) -> Result<Starting<'_>> {
+        let sessions = self.sessions.lock().await;
+        anyhow::ensure!(!sessions.contains_key(key), "Вы уже в этой сети");
+        anyhow::ensure!(self.starting.lock().unwrap().insert(key.to_owned()), "Подключение уже выполняется");
+        Ok(Starting(&self.starting, key.to_owned()))
+    }
+
     pub async fn change_port(&self,key:&str,port:u16)->Result<CoopStatus>{
-        let mut guard=self.session.lock().await;
-        let s=guard.as_mut().filter(|s|s.status.mode=="host" && s.status.room_key.as_deref()==Some(key)).context("Комната не открыта")?;
+        let mut sessions=self.sessions.lock().await;
+        let s=sessions.get_mut(key).filter(|s|s.status.mode=="host").context("Комната не открыта")?;
         s.room.lock().unwrap().port=port;
         s.status.target_port=Some(port);
         Ok(s.snapshot())
@@ -366,24 +382,21 @@ impl CoopManager {
 
     pub async fn network_for(&self,key:&str,start:bool)->Result<Option<NetworkRoom>> {
         let Some(dir)=&self.dir else{return Ok(None)};
-        let mut guard=self.network.lock().await;
-        if guard.as_ref().is_some_and(|n|n.key==key){return Ok(guard.clone())}
+        let mut networks=self.networks.lock().await;
+        if let Some(network)=networks.get(key){return Ok(Some(network.clone()))}
         if !start{return Ok(None)}
         let network=NetworkRoom::open(dir,key).await?;
-        if let Some(old)=guard.replace(network.clone()) {tokio::spawn(old.close());}
+        networks.insert(key.to_owned(),network.clone());
         Ok(Some(network))
     }
 
     pub async fn disconnect_network(&self,key:&str){
-        let mut guard=self.network.lock().await;
-        if guard.as_ref().is_some_and(|n|n.key==key) {
-            if let Some(old)=guard.take(){tokio::spawn(old.close());}
-        }
+        if let Some(old)=self.networks.lock().await.remove(key){tokio::spawn(old.close());}
     }
 
     pub async fn contacts(&self,key:&str)->Vec<Contact>{
-        let guard=self.session.lock().await;
-        let Some(s)=guard.as_ref().filter(|s|s.status.room_key.as_deref()==Some(key)) else{return vec![]};
+        let sessions=self.sessions.lock().await;
+        let Some(s)=sessions.get(key) else{return vec![]};
         if let Some(roster)=&s.roster {return roster.lock().unwrap().contacts.clone()}
         let contacts=s.room.lock().unwrap().contacts();
         contacts
@@ -392,32 +405,30 @@ impl CoopManager {
     /// The skin of the active account, shown to other players.
     pub async fn set_skin(&self, skin: Option<String>) {
         *self.avatar.lock().unwrap() = skin.clone();
-        let guard = self.session.lock().await;
-        if let Some(s) = guard.as_ref().filter(|s| s.status.mode == "host") {
-            s.room.lock().unwrap().set_skin(1, skin);
+        for s in self.sessions.lock().await.values().filter(|s| s.status.mode == "host") {
+            s.room.lock().unwrap().set_skin(1, skin.clone());
         }
     }
 
-    /// Skins of the players in the current network, by hash.
+    /// Skins of the players in all current networks, by hash.
     pub async fn skins(&self) -> Skins {
-        let guard = self.session.lock().await;
-        let Some(s) = guard.as_ref() else { return Skins::new() };
-        if let Some(roster) = &s.roster { return roster.lock().unwrap().skins.clone() }
-        let skins = s.room.lock().unwrap().skins();
-        skins
+        let mut all = Skins::new();
+        for s in self.sessions.lock().await.values() {
+            match &s.roster {
+                Some(roster) => all.extend(roster.lock().unwrap().skins.clone()),
+                None => all.extend(s.room.lock().unwrap().skins()),
+            }
+        }
+        all
     }
 
-    pub async fn status(&self) -> CoopStatus {
-        let guard = self.session.lock().await;
-        guard
-            .as_ref()
-            .map(ActiveSession::snapshot)
-            .unwrap_or_default()
+    pub async fn statuses(&self) -> Vec<CoopStatus> {
+        self.sessions.lock().await.values().map(ActiveSession::snapshot).collect()
     }
 
-    pub async fn player(&self, id: u64, accept: bool) -> Result<()> {
-        let guard = self.session.lock().await;
-        let session = guard.as_ref().filter(|s| s.status.mode == "host").context("Комната не открыта")?;
+    pub async fn player(&self, key: &str, id: u64, accept: bool) -> Result<()> {
+        let sessions = self.sessions.lock().await;
+        let session = sessions.get(key).filter(|s| s.status.mode == "host").context("Комната не открыта")?;
         let mut room = session.room.lock().unwrap();
         let room_approval = room.approval;
         let approved_dir = room.approved_dir.clone();
@@ -443,17 +454,16 @@ impl CoopManager {
     }
 
     pub async fn update_pack(&self, key: &str, pack: String) {
-        let guard = self.session.lock().await;
-        if let Some(s) = guard.as_ref().filter(|s| s.status.mode == "host" && s.status.room_key.as_deref() == Some(key)) {
+        if let Some(s) = self.sessions.lock().await.get(key).filter(|s| s.status.mode == "host") {
             s.room.lock().unwrap().pack = Some(pack);
         }
     }
 
     pub async fn delete_room(&self, app: &StatusSink, key: &str) {
         self.disconnect_network(key).await;
-        let mut guard = self.session.lock().await;
-        if guard.as_ref().is_some_and(|s| s.status.mode == "host" && s.status.room_key.as_deref() == Some(key)) {
-            if let Some(mut s) = guard.take() {
+        let mut sessions = self.sessions.lock().await;
+        if sessions.get(key).is_some_and(|s| s.status.mode == "host") {
+            if let Some(mut s) = sessions.remove(key) {
                 for member in s.room.lock().unwrap().members.values() {
                     if let Some(conn) = &member.conn {
                         conn.close(3u32.into(), "Хозяин удалил комнату".as_bytes());
@@ -461,21 +471,28 @@ impl CoopManager {
                 }
                 if let Some(tx) = s.stop_tx.take() { let _ = tx.send(()); }
             }
-            (app.0)(&CoopStatus::default());
+            (app.0)(&CoopStatus { room_key: Some(key.to_owned()), ..CoopStatus::default() });
         }
     }
 
-    pub async fn stop(&self, app: &StatusSink) -> CoopStatus {
-        if let Some(key)=self.status().await.room_key {self.disconnect_network(&key).await;}
-        let mut guard = self.session.lock().await;
-        if let Some(mut s) = guard.take() {
+    /// Leaves one network.
+    pub async fn stop_room(&self, app: &StatusSink, key: &str) {
+        self.disconnect_network(key).await;
+        if let Some(mut s) = self.sessions.lock().await.remove(key) {
             if let Some(tx) = s.stop_tx.take() {
                 let _ = tx.send(());
             }
         }
-        let idle = CoopStatus::default();
-        (app.0)(&idle);
-        idle
+        (app.0)(&CoopStatus { room_key: Some(key.to_owned()), ..CoopStatus::default() });
+    }
+
+    /// Goes offline everywhere.
+    pub async fn stop(&self, app: &StatusSink) -> CoopStatus {
+        let keys: Vec<String> = self.sessions.lock().await.keys().cloned().collect();
+        for key in keys { self.stop_room(app, &key).await; }
+        let networks: Vec<String> = self.networks.lock().await.keys().cloned().collect();
+        for key in networks { self.disconnect_network(&key).await; }
+        CoopStatus::default()
     }
 
     /// Host a local Minecraft LAN / server port over iroh P2P QUIC (with automatic relay fallback).
@@ -490,8 +507,8 @@ impl CoopManager {
         pack: Option<String>,
         key: Option<iroh::SecretKey>,
     ) -> Result<CoopStatus> {
-        let _starting = self.starting.try_lock().map_err(|_|anyhow!("Подключение уже выполняется"))?;
-        anyhow::ensure!(self.session.lock().await.is_none(),"Сначала завершите текущее подключение.");
+        let key = key.unwrap_or_else(iroh::SecretKey::generate);
+        let _starting = self.reserve(&key.public().to_string()).await?;
 
         let clean_name = if room_name.trim().is_empty() {
             "Slate World".to_string()
@@ -500,7 +517,7 @@ impl CoopManager {
         };
 
         let endpoint = Endpoint::builder(Network)
-            .secret_key(key.unwrap_or_else(iroh::SecretKey::generate))
+            .secret_key(key)
             .alpns(vec![SLATE_COOP_ALPN.to_vec()])
             .bind()
             .await
@@ -553,9 +570,9 @@ impl CoopManager {
             ..CoopStatus::default()
         };
 
+        let room_key = endpoint.id().to_string();
         {
-            let mut guard = self.session.lock().await;
-            *guard = Some(ActiveSession {
+            self.sessions.lock().await.insert(room_key.clone(), ActiveSession {
                 room: room.clone(),
                 connection:None,
                 roster: None,
@@ -568,10 +585,10 @@ impl CoopManager {
             });
         }
 
-        let status = self.status().await;
+        let status = self.sessions.lock().await.get(&room_key).context("Комната не открыта")?.snapshot();
         (app.0)(&status);
 
-        let sessions = self.session.clone();
+        let sessions = self.sessions.clone();
         // Background accept loop
         let mut ticker = tokio::time::interval(Duration::from_millis(500));
         tokio::spawn(async move {
@@ -579,7 +596,7 @@ impl CoopManager {
                 tokio::select! {
                     _ = ticker.tick() => {
                         let guard = sessions.lock().await;
-                        if let Some(s) = guard.as_ref().filter(|s| Arc::ptr_eq(&s.peers, &peers)) {
+                        if let Some(s) = guard.get(&room_key).filter(|s| Arc::ptr_eq(&s.peers, &peers)) {
                             {
                                 let mut r = s.room.lock().unwrap();
                                 let now = (s.bytes_sent.load(Ordering::Relaxed), s.bytes_recv.load(Ordering::Relaxed));
@@ -622,8 +639,8 @@ impl CoopManager {
         let payload: InvitePayload =
             serde_json::from_slice(&raw).context("Corrupted Slate invite code")?;
 
-        let _starting = self.starting.try_lock().map_err(|_|anyhow!("Подключение уже выполняется"))?;
-        anyhow::ensure!(self.session.lock().await.is_none(),"Сначала завершите текущее подключение.");
+        let room_key = payload.addr.id.to_string();
+        let _starting = self.reserve(&room_key).await?;
 
         let mut builder=Endpoint::builder(Network);
         if let Some(dir)=&self.dir {
@@ -714,8 +731,7 @@ impl CoopManager {
         };
 
         {
-            let mut guard = self.session.lock().await;
-            *guard = Some(ActiveSession {
+            self.sessions.lock().await.insert(room_key.clone(), ActiveSession {
                 room: room.clone(),
                 connection:Some(conn.clone()),
                 roster: Some(roster.clone()),
@@ -728,7 +744,7 @@ impl CoopManager {
             });
         }
 
-        let status = self.status().await;
+        let status = self.sessions.lock().await.get(&room_key).context("Комната не открыта")?.snapshot();
         (app.0)(&status);
 
         // Spawn Minecraft LAN Multicast Announcer (224.0.2.60:4445)
@@ -754,7 +770,7 @@ impl CoopManager {
         });
 
         // Local TCP proxy -> iroh QUIC streams
-        let sessions = self.session.clone();
+        let sessions = self.sessions.clone();
         let mut ticker = tokio::time::interval(Duration::from_millis(500));
         tokio::spawn(async move {
             let _control = control_send;
@@ -762,7 +778,7 @@ impl CoopManager {
                 tokio::select! {
                     _ = ticker.tick() => {
                         let guard = sessions.lock().await;
-                        if let Some(s) = guard.as_ref().filter(|s| Arc::ptr_eq(&s.peers, &peers)) {
+                        if let Some(s) = guard.get(&room_key).filter(|s| Arc::ptr_eq(&s.peers, &peers)) {
                             {
                                 let mut r = s.room.lock().unwrap();
                                 let now = (s.bytes_sent.load(Ordering::Relaxed), s.bytes_recv.load(Ordering::Relaxed));
@@ -780,24 +796,24 @@ impl CoopManager {
                     }
                     _ = conn.closed() => {
                         let mut guard = sessions.lock().await;
-                        if guard.as_ref().is_some_and(|s| Arc::ptr_eq(&s.peers, &peers)) {
+                        if guard.get(&room_key).is_some_and(|s| Arc::ptr_eq(&s.peers, &peers)) {
                             let deleted_room = match conn.close_reason() {
                                 Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code == 3u32.into() =>
-                                    guard.as_ref().and_then(|s| s.status.room_key.clone()),
+                                    Some(room_key.clone()),
                                 _ => None,
                             };
                             let disconnected_room = match conn.close_reason() {
                                 Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code == 1u32.into() =>
-                                    guard.as_ref().and_then(|s| s.status.room_key.clone()),
+                                    Some(room_key.clone()),
                                 _ => None,
                             };
-                            guard.take();
+                            guard.remove(&room_key);
                             let notice = match conn.close_reason() {
                                 Some(iroh::endpoint::ConnectionError::ApplicationClosed(c)) if c.error_code != 0u32.into() =>
                                     Some(String::from_utf8_lossy(&c.reason).into_owned()),
                                 _ => Some("Комната закрыта".to_string()),
                             };
-                            (app.0)(&CoopStatus { notice, deleted_room, disconnected_room, ..CoopStatus::default() });
+                            (app.0)(&CoopStatus { room_key: Some(room_key.clone()), notice, deleted_room, disconnected_room, ..CoopStatus::default() });
                         }
                         drop(guard);
                         let _ = lan_stop_tx.send(());
@@ -887,7 +903,7 @@ async fn local_room_round_trip_and_host_disconnect() {
             .await
             .unwrap();
         assert_eq!(room_preview(room.invite_code.clone().unwrap()).await.unwrap().as_deref(),Some("SLATE-PACK-test"));
-        assert_eq!(host.status().await.players.len(),1);
+        assert_eq!(only(&host).await.players.len(),1);
         let joined = guest
             .join_room(sink(), room.invite_code.unwrap(), "Гость".into())
             .await
@@ -897,16 +913,16 @@ async fn local_room_round_trip_and_host_disconnect() {
         assert!(joined.players.iter().any(|p| Some(p.id) == joined.self_id && p.pending));
         let port = joined.local_port.unwrap();
         // Approval is on: the guest waits until the host lets them in.
-        let waiting = host.status().await.players;
+        let waiting = only(&host).await.players;
         assert_eq!(waiting.len(), 2);
         assert!(waiting[1].pending);
-        host.player(waiting[1].id, true).await.unwrap();
+        host.player(room.room_key.as_deref().unwrap(), waiting[1].id, true).await.unwrap();
         host.update_pack(room.room_key.as_deref().unwrap(), "updated".into()).await;
-        while guest.status().await.pack.as_deref() != Some("updated") {
+        while only(&guest).await.pack.as_deref() != Some("updated") {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        assert!(!guest.status().await.players[1].pending);
-        assert_eq!(host.status().await.connected_peers, 1);
+        assert!(!only(&guest).await.players[1].pending);
+        assert_eq!(only(&host).await.connected_peers, 1);
         assert!(host.change_port("wrong",9999).await.is_err());
         let game = TcpListener::bind("127.0.0.1:0").await.unwrap();
         host.change_port(room.room_key.as_deref().unwrap(),game.local_addr().unwrap().port()).await.unwrap();
@@ -926,12 +942,12 @@ async fn local_room_round_trip_and_host_disconnect() {
         let other = CoopManager::new();
         let waiting = other.join_room(StatusSink(Arc::new(move |st| {
             *capture.lock().unwrap() = st.disconnected_room.clone();
-        })),host.status().await.invite_code.unwrap(),"C".into()).await.unwrap();
-        host.player(waiting.self_id.unwrap(),false).await.unwrap();
-        while other.status().await.mode != "idle" {tokio::time::sleep(Duration::from_millis(50)).await;}
+        })),only(&host).await.invite_code.unwrap(),"C".into()).await.unwrap();
+        host.player(room.room_key.as_deref().unwrap(),waiting.self_id.unwrap(),false).await.unwrap();
+        while only(&other).await.mode != "idle" {tokio::time::sleep(Duration::from_millis(50)).await;}
         assert_eq!(*ended.lock().unwrap(),room.room_key);
         host.stop(&sink()).await;
-        while guest.status().await.mode != "idle" {
+        while only(&guest).await.mode != "idle" {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
@@ -961,7 +977,7 @@ async fn room_reopens_with_previous_invite_and_signals_deletion() {
     assert_eq!(joined.room_name, "Новое имя");
     host.delete_room(&sink(), second.room_key.as_deref().unwrap()).await;
     tokio::time::timeout(Duration::from_secs(8), async {
-        while guest.status().await.mode != "idle" { tokio::time::sleep(Duration::from_millis(50)).await; }
+        while only(&guest).await.mode != "idle" { tokio::time::sleep(Duration::from_millis(50)).await; }
     }).await.unwrap();
     assert_eq!(*deleted.lock().unwrap(), second.room_key);
 }
@@ -979,11 +995,34 @@ async fn skins_reach_every_player() {
     for side in [&host, &guest] {
         let all: Vec<String> = side.skins().await.into_values().collect();
         assert!(all.contains(&skin("HOST")) && all.contains(&skin("GUEST")));
-        assert!(side.status().await.players.iter().all(|p| p.skin.is_some()));
+        assert!(only(&side).await.players.iter().all(|p| p.skin.is_some()));
     }
     // Anything that is not a small PNG is dropped.
     host.set_skin(Some("https://example.com/skin.png".into())).await;
-    assert!(host.status().await.players.iter().any(|p| p.host && p.skin.is_none()));
+    assert!(only(&host).await.players.iter().any(|p| p.host && p.skin.is_none()));
     guest.stop(&sink()).await;
     host.stop(&sink()).await;
+}
+
+#[cfg(test)]
+pub(crate) async fn only(manager: &CoopManager) -> CoopStatus {
+    manager.statuses().await.into_iter().next().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn one_player_is_online_in_several_networks() {
+    let sink = || StatusSink(Arc::new(|_| {}));
+    let (me, friend) = (CoopManager::new(), CoopManager::new());
+    let mine = me.start_host(sink(), 0, "Mine".into(), "Me".into(), 4, false, None, None).await.unwrap();
+    let theirs = friend.start_host(sink(), 0, "Theirs".into(), "Friend".into(), 4, false, None, None).await.unwrap();
+    me.join_room(sink(), theirs.invite_code.clone().unwrap(), "Me".into()).await.unwrap();
+    assert_eq!(me.statuses().await.len(), 2);
+    // The same network is not opened twice.
+    assert!(me.join_room(sink(), theirs.invite_code.unwrap(), "Me".into()).await.is_err());
+    assert!(me.join_room(sink(), mine.invite_code.unwrap(), "Me".into()).await.is_err());
+    me.stop_room(&sink(), theirs.room_key.as_deref().unwrap()).await;
+    assert_eq!(me.statuses().await.len(), 1);
+    me.stop(&sink()).await;
+    assert!(me.statuses().await.is_empty());
+    friend.stop(&sink()).await;
 }

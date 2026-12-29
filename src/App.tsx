@@ -1,12 +1,13 @@
 import { version as buildVersion } from "../package.json";
 import { usePackTransfer } from "./packTransfer";
-import { useNetwork } from "./network";
+import type { Network } from "./network";
+import { blocked, NetworkPresence, RoomEffects, useOnline, type Statuses } from "./online";
 import { within } from "./startup";
 import { createPortal } from "react-dom";
 import { Language, translators, translate } from "./translate";
 import { morph } from "./transitions";
-import { currentGuest, invitations, proxyRoom, useRoomSession, useRoomPort, type LanPorts } from "./rooms";
-import { useMySkin, useRoomSkins } from "./coopSkins";
+import { clearRoom, currentGuest, hosted, invitations, proxyRoom, type LanPorts } from "./rooms";
+import { useMySkin } from "./coopSkins";
 import { askConfirm, ConfirmHost } from "./components/Dialog";
 import { LaunchStages } from "./components/LaunchStages";
 import { DuplicateDialog } from "./components/InstanceExtras";
@@ -113,7 +114,20 @@ export const App: React.FC = () => {
   const [checkingUpdates, setCheckingUpdates] = useState(false);
 
   // Built-in P2P Multiplayer (iroh) state
-  const [coopStatus, setCoopStatus] = useState<CoopStatus>(IDLE_COOP);
+  const langRef = useRef<LanguageCode>("ru");
+  const [statuses, setStatuses] = useState<Statuses>({});
+  const [networks, setNetworks] = useState<Record<string, Network>>({});
+  const updateNetwork = useCallback((key: string, data?: Network) => setNetworks((all) => {
+    if (data) return { ...all, [key]: data };
+    const { [key]: _, ...rest } = all;
+    return rest;
+  }), []);
+  const applyStatus = useCallback((st: CoopStatus) => setStatuses((all) => {
+    if (!st.roomKey) return st.mode === "idle" ? {} : all;
+    if (st.mode !== "idle") return { ...all, [st.roomKey]: st };
+    const { [st.roomKey]: _, ...rest } = all;
+    return rest;
+  }), []);
   const [lanPorts, setLanPorts] = useState<LanPorts>({});
 
   // Drag-and-drop & smart file import review state
@@ -166,6 +180,7 @@ export const App: React.FC = () => {
       : "ru";
   const t = LOCALES[lang];
   const tr = translators[lang];
+  langRef.current = lang;
 
   const notify = useCallback(
     (text: string, tone: "neutral" | "error" = "neutral") => {
@@ -240,7 +255,7 @@ export const App: React.FC = () => {
         api.getSystemInfo(),
         api.listInstances(),
         api.listAccounts(),
-        within(api.coopGetStatus(), 3000, "coop").catch(() => IDLE_COOP),
+        within(api.coopGetStatuses(), 3000, "coop").catch(() => [] as CoopStatus[]),
       ]), 20000, tr("Превышено время ожидания"));
       if (cancelled) return;
       const loc =
@@ -252,7 +267,7 @@ export const App: React.FC = () => {
       setSystemInfo(sys);
       setInstances(insts);
       setAccounts(accs);
-      setCoopStatus(coop);
+      coop.forEach(applyStatus);
 
       const initialId =
         cfg.activeInstanceId && insts.some((i) => i.id === cfg.activeInstanceId)
@@ -464,7 +479,10 @@ export const App: React.FC = () => {
 
     api
       .onCoopStatus((st) => {
-        setCoopStatus(st);
+        if (st.deletedRoom) clearRoom(st.deletedRoom);
+        if (st.disconnectedRoom) blocked.add(st.disconnectedRoom);
+        if (st.notice) notify(translate(langRef.current, st.notice), "error");
+        applyStatus(st);
       })
       .then((u) => {
         unsubCoop = u;
@@ -480,16 +498,24 @@ export const App: React.FC = () => {
   }, [notify, refreshInstances, tr]);
 
   // Join and leave notices work on every page.
-  const roster = useRef<Map<number, string>>(new Map());
+  const roster = useRef<Map<string, string>>(new Map());
   useEffect(() => {
-    const next = new Map((coopStatus?.players ?? []).filter(p => !p.host).map(p => [p.id, p.name]));
-    if (coopStatus?.mode === "host") {
-      for (const [id, name] of next) if (!roster.current.has(id)) notify(tr("{0}: подключение к комнате", name));
-      for (const [id, name] of roster.current) if (!next.has(id)) notify(tr("{0} вышел из комнаты", name));
+    const next = new Map<string, string>();
+    for (const st of Object.values(statuses)) {
+      if (st.mode !== "host") continue;
+      for (const p of st.players ?? []) if (!p.host) next.set(st.roomKey + ":" + p.id, p.name);
     }
+    for (const [id, name] of next) if (!roster.current.has(id)) notify(tr("{0}: подключение к комнате", name));
+    for (const [id, name] of roster.current) if (!next.has(id)) notify(tr("{0} вышел из комнаты", name));
     roster.current = next;
-    if (coopStatus?.notice) notify(translate(lang, coopStatus.notice), "error");
-  }, [coopStatus, notify]);
+  }, [statuses, notify]);
+
+  // The single status shown in the title bar and the sidebar.
+  const coopStatus = useMemo<CoopStatus>(() => {
+    const list = Object.values(statuses);
+    const first = list.find((st) => st.mode === "host") ?? list[0];
+    return first ? { ...first, connectedPeers: list.reduce((n, st) => n + st.connectedPeers, 0) } : IDLE_COOP;
+  }, [statuses]);
 
   const activeInstance = useMemo(
     () =>
@@ -510,11 +536,13 @@ export const App: React.FC = () => {
   );
 
   const modHelper = useRef<ModHelperHandle>(null);
-  useRoomPort(coopStatus, lanPorts, e=>notify(e,"error"));
   useMySkin(activeAccount?.username, activeAccount?.skinDataUrl || activeAccount?.skinUrl);
-  useRoomSkins(coopStatus);
-  const network = useNetwork(coopStatus, !splashVisible, activeAccount?.username ?? "Player", e=>notify(e,"error"));
-  useRoomSession(coopStatus, error => notify(error, "error"), tr);
+  const reportCoop = useCallback((error: string) => notify(error, "error"), [notify]);
+  const [online, setOnline] = useOnline(!splashVisible, activeAccount?.username ?? "Player", applyStatus, reportCoop);
+  const roomKeys = online
+    ? [...new Set([...hosted().map((r) => r.key), ...invitations().map((i) => i.key), ...Object.keys(statuses)])]
+        .filter((key): key is string => !!key && !blocked.has(key))
+    : [];
 
   const handleLaunch = useCallback(
     async (inst: Instance, server?: string, mode?: string) => {
@@ -532,13 +560,14 @@ export const App: React.FC = () => {
           const invite = invitations().find(i => i.key === key);
           if (!invite) throw Error(tr("Комната больше недоступна. Запросите новое приглашение."));
           const name = activeAccount.username;
-          let session = await api.coopGetStatus();
-          if (session.mode === "idle") {
+          let session = (await api.coopGetStatuses()).find((st) => st.roomKey === key);
+          if (!session) {
+            setOnline(true);
             session = await api.coopJoinRoom(invite.code, name);
-            setCoopStatus(session);
+            applyStatus(session);
           }
-          if (session.mode !== "guest" || session.roomKey !== key || !session.localPort)
-            throw Error(tr("Сначала выйдите из другой комнаты."));
+          if (session.mode !== "guest" || !session.localPort)
+            throw Error(tr("Комната больше недоступна. Запросите новое приглашение."));
           if (currentGuest(session, name)?.pending) {
             setActivePage("coop");
             setPreparingId(null);
@@ -817,11 +846,11 @@ export const App: React.FC = () => {
 
           {activePage === "coop" && (
             <CoopView
-              key="coop" network={network} transfer={transfer}
+              key="coop" networks={networks} online={online} setOnline={setOnline} transfer={transfer}
               instances={instances}
               lang={lang}
               t={t}
-              status={coopStatus}
+              statuses={statuses}
               lanPorts={lanPorts}
               activeInstance={activeInstance}
               playerName={activeAccount?.username ?? "Player"}
@@ -829,7 +858,7 @@ export const App: React.FC = () => {
               refreshed={refreshInstances}
               launch={handleLaunch}
               imported={async inst=>{await refreshInstances();setActiveInstanceId(inst.id);notify(tr("Создана сборка ")+inst.name)}}
-              onStatusChanged={setCoopStatus}
+              onStatusChanged={applyStatus}
             />
           )}
 
@@ -956,6 +985,14 @@ export const App: React.FC = () => {
       {duplicating && <DuplicateDialog instance={duplicating} notify={notify} close={() => setDuplicating(null)}
         done={async copy => { await refreshInstances(); setActiveInstanceId(copy.id); setDetailId(null); }} />}
 
+      {/* Outside <main>: networks keep working on every page. */}
+      {Object.entries(statuses).map(([key, st]) => (
+        <RoomEffects key={"room:" + key} status={st} lanPorts={lanPorts} report={reportCoop} tr={tr} />
+      ))}
+      {roomKeys.map((key) => (
+        <NetworkPresence key={"net:" + key} roomKey={key} report={reportCoop} update={updateNetwork}
+          pending={statuses[key]?.mode === "guest" && !!currentGuest(statuses[key], activeAccount?.username ?? "Player")?.pending} />
+      ))}
       <ConfirmHost />
       <LaunchStages instances={instances} />
       <ModHelper ref={modHelper} instances={instances} launch={handleLaunch} notify={notify} />

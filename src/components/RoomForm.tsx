@@ -9,7 +9,6 @@ interface Props {
   defaultName: string;
   instances: Instance[];
   activeInstance: Instance | null;
-  active: boolean;
   busy: boolean;
   save: (room: HostedRoom, open: boolean, share?: boolean) => void;
 }
@@ -19,7 +18,6 @@ export function RoomForm({
   defaultName,
   instances,
   activeInstance,
-  active,
   busy,
   save,
 }: Props) {
@@ -79,7 +77,10 @@ export function RoomForm({
           />
         </div>
       )}
-      {!active && !initial && instanceId && <SlateCheckbox checked={share} onChange={setShare}
+      <details className="space-y-3">
+        <summary className="cursor-pointer text-white/70">{tr("Дополнительно")}</summary>
+        <div className="space-y-3 pt-3">
+      {!initial && instanceId && <SlateCheckbox checked={share} onChange={setShare}
         label={tr("Раздавать моды, ресурспаки и шейдеры участникам сети")}/>}
       <label className="block space-y-1">
         <span>{tr("Порт Minecraft (необязательно)")}</span>
@@ -101,6 +102,8 @@ export function RoomForm({
         </div>
       </div>
       <SlateCheckbox checked={approval} onChange={setApproval} label={tr("Подтверждать вход игроков")} />
+        </div>
+      </details>
       {(!valid || missing) && (
         <p className="text-amber-200">
           {missing
@@ -108,7 +111,7 @@ export function RoomForm({
             : tr("Укажите название, порт от 1 до 65535 и от 2 до 16 мест.")}
         </p>
       )}
-      <button className="ui-btn-primary w-full" disabled={!ready} onClick={() => submit(!initial && !active)}>
+      <button className="ui-btn-primary w-full" disabled={!ready} onClick={() => submit(!initial)}>
         {initial ? tr("Сохранить") : tr("Создать сеть")}
       </button>
     </fieldset>

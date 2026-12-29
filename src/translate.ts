@@ -3,6 +3,12 @@ import type { LanguageCode } from "./types";
 
 // Russian source text, then English, Ukrainian and German. Keep user data out of the keys.
 export const messages = {
+  "Дополнительно": ["More options", "Додатково", "Mehr Optionen"],
+  "Включите «В сети», чтобы подключиться.": ["Turn on Online to connect.", "Увімкніть «У мережі», щоб підключитися.", "„Online“ einschalten, um zu verbinden."],
+  "Нет связи с сетью. Чат работает, если кто-то из участников в сети.": ["No connection to the network. Chat works while a member is online.", "Немає зв’язку з мережею. Чат працює, якщо хтось з учасників у мережі.", "Keine Verbindung zum Netzwerk. Der Chat geht, solange ein Mitglied online ist."],
+  "Вас отключили": ["You were removed", "Вас відключили", "Du wurdest entfernt"],
+  "Покинуть": ["Leave", "Покинути", "Verlassen"],
+  "Покинуть сеть «{0}»? Чтобы вернуться, понадобится код.": ["Leave “{0}”? You will need the code to return.", "Покинути мережу «{0}»? Щоб повернутися, знадобиться код.", "„{0}“ verlassen? Zum Zurückkehren brauchst du den Code."],
   "Ник и скин из раздела «Аккаунты»": ["Name and skin from Accounts", "Нік і скін із розділу «Акаунти»", "Name und Skin aus „Konten“"],
   "Порт Minecraft (необязательно)": ["Minecraft port (optional)", "Порт Minecraft (необов’язково)", "Minecraft-Port (optional)"],
   "Оставьте пустым: порт определится сам, когда вы откроете мир из этой сборки.": ["Leave empty: the port is detected when you open a world from this instance.", "Залиште порожнім: порт визначиться сам, коли ви відкриєте світ із цієї збірки.", "Leer lassen: Der Port wird erkannt, sobald du eine Welt aus dieser Instanz öffnest."],

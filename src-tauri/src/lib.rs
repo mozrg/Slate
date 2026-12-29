@@ -151,7 +151,7 @@ pub fn run() {
             commands::execute_import_plan,
             commands::inspect_url_source,
             commands::install_from_url,
-            commands::coop_get_status,
+            commands::coop_get_statuses,
             commands::coop_start_host,
             commands::coop_join_room,
             commands::coop_stop,
