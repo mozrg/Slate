@@ -33,7 +33,9 @@ export function LivePort({ port, manual, apply, busy }: {
   </div>;
 }
 
-export function NetworkPanel({ network, activeNames }: {network:Network; activeNames:string[]}) {
+export function NetworkPanel({ network, activeNames, onUpdate }: {
+  network:Network; activeNames:string[]; onUpdate?:(key:string, data?:Network)=>void;
+}) {
   const tr = useText();
   const [open, toggle] = useState(false);
   const [value, set] = useState("");
@@ -42,6 +44,7 @@ export function NetworkPanel({ network, activeNames }: {network:Network; activeN
   const log = useRef<HTMLDivElement>(null);
   const last = network.messages.at(-1)?.id ?? 0;
   const [seen, read] = useState(0);
+  const hasOthers = activeNames.length > 1 || network.members.some(m=>m.online);
   useEffect(()=>{
     if (open && log.current) {log.current.scrollTop=log.current.scrollHeight;read(last)}
   },[last,open]);
@@ -58,29 +61,36 @@ export function NetworkPanel({ network, activeNames }: {network:Network; activeN
       {!open && last>seen && <span className="text-[var(--accent)]">{last-seen}</span>}
       <ChevronDown size={16} className={"ml-auto transition-transform "+(open?"rotate-180":"")}/>
     </button>
-    <div className="network-fold" data-open={open} inert={!open}>
-      <div className="overflow-hidden">
-        <div ref={log} role="log" className="max-h-60 overflow-y-auto space-y-1 py-2 select-text">
-          {network.messages.map(m=><div key={m.id} className="animate-slate-enter break-words">
-            <time className="text-white/40 mr-2 text-xs">{new Date(m.time*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time>
-            <b className={m.mine?"text-[var(--accent)]":"text-white/75"}>{m.mine?tr("Вы"):m.name}</b> {m.text}
-          </div>)}
+    <div className="network-fold !mt-0 -mx-1.5" data-open={open} inert={!open}>
+      <div className="overflow-hidden min-w-0">
+        <div className="px-1.5 pb-1.5">
+          <div ref={log} role="log" className="max-h-60 overflow-y-auto space-y-1 py-2 select-text">
+            {!network.messages.length && !hasOthers && (
+              <p className="text-xs text-white/45">{tr("В сети пока никого нет — сообщения сохранятся только у вас.")}</p>
+            )}
+            {network.messages.map(m=><div key={m.id} className="animate-slate-enter break-words">
+              <time className="text-white/40 mr-2 text-xs">{new Date(m.time*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time>
+              <b className={m.mine?"text-[var(--accent)]":"text-white/75"}>{m.mine?tr("Вы"):m.name}</b> {m.text}
+              {m.mine && m.delivered === false && <span className="text-white/40 text-xs ml-2">{tr("только у вас")}</span>}
+            </div>)}
+          </div>
+          <form className="flex gap-2 pt-1" onSubmit={async e=>{
+            e.preventDefault();
+            if (!value.trim() || busy) return;
+            sending(true); fail("");
+            try {
+              const next = await invoke<Network>("room_network",{action:"send",key:network.key,text:value});
+              onUpdate?.(network.key, next);
+              set("");
+            } catch {fail(tr("Не удалось отправить сообщение."))}
+            finally {sending(false)}
+          }}>
+            <input className="ui-input flex-1" maxLength={500} placeholder={tr("Сообщение")} disabled={busy}
+              value={value} onChange={e=>set(e.target.value)}/>
+            <button aria-label={tr("Отправить")} className="ui-btn-primary shrink-0" disabled={!value.trim()||busy}><Send size={15}/></button>
+          </form>
+          {error && <p role="alert" className="text-amber-200 mt-2">{error}</p>}
         </div>
-        <form className="flex gap-2" onSubmit={async e=>{
-          e.preventDefault();
-          if (!value.trim() || busy) return;
-          sending(true); fail("");
-          try {
-            await invoke("room_network",{action:"send",key:network.key,text:value});
-            set("");
-          } catch {fail(tr("Не удалось доставить сообщение. Проверьте, кто в сети."))}
-          finally {sending(false)}
-        }}>
-          <input className="ui-input flex-1" maxLength={500} placeholder={tr("Сообщение")} disabled={busy}
-            value={value} onChange={e=>set(e.target.value)}/>
-          <button aria-label={tr("Отправить")} className="ui-btn-primary" disabled={!value.trim()||busy}><Send size={15}/></button>
-        </form>
-        {error && <p role="alert" className="text-amber-200 mt-2">{error}</p>}
       </div>
     </div>
   </section>;

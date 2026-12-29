@@ -5,7 +5,7 @@ import { isTauri } from "./api";
 export type Network = {
   key: string;
   members: { id: string; name: string; online: boolean }[];
-  messages: { id: number; name: string; mine: boolean; text: string; time: number }[];
+  messages: { id: number; name: string; mine: boolean; text: string; time: number; delivered?: boolean }[];
 };
 
 /** Keeps presence independent of the Minecraft tunnel and the visible tab. */

@@ -93,6 +93,7 @@ fn skin_hash(skin: &str) -> String {
 #[derive(Default)]
 struct Room {
     share: Option<Arc<transfer::Share>>,
+    network: Option<NetworkRoom>,
     port: u16,
     approved_dir: Option<std::path::PathBuf>,
     name: String,
@@ -123,8 +124,11 @@ impl Room {
         self.members.values().filter_map(|m| Some((m.info.skin.clone()?, m.skin.clone()?))).collect()
     }
     fn contacts(&self) -> Vec<Contact> {
-        self.members.values().filter(|m| !m.info.pending).filter_map(|m|
-            Some(Contact { name:m.info.name.clone(), addr:m.addr.clone()? })).collect()
+        let live_host = self.network.as_ref().map(NetworkRoom::addr);
+        self.members.values().filter(|m| !m.info.pending).filter_map(|m| {
+            let addr = if m.info.host { live_host.clone().or_else(|| m.addr.clone()) } else { m.addr.clone() }?;
+            Some(Contact { name: m.info.name.clone(), addr })
+        }).collect()
     }
     fn players(&self) -> Vec<PlayerInfo> {
         self.members.values().map(|m| {
@@ -209,20 +213,24 @@ async fn serve_guest(conn: iroh::endpoint::Connection, room: Arc<std::sync::Mute
         Ok::<_, anyhow::Error>((send, hello))
     }).await;
     let Ok(Ok((mut control, hello))) = hello else { return };
-    let id = {
+    let (id, learn) = {
         let mut r = room.lock().unwrap();
         // The host occupies one place too.
         if r.members.len() >= r.max {
-            None
+            (None, None)
         } else {
             let pending = r.approval && !r.approved_dir.as_ref()
                 .is_some_and(|dir|dir.join(conn.remote_id().to_string()).is_file());
             let id = r.add(&hello.name, false, pending, Some(conn.clone()));
             r.members.get_mut(&id).unwrap().addr=hello.addr;
             r.set_skin(id, hello.skin);
-            Some(id)
+            let learn = (!pending).then(|| r.network.clone().map(|net| (net, r.contacts()))).flatten();
+            (Some(id), learn)
         }
     };
+    if let Some((net, contacts)) = learn {
+        let _ = net.learn(contacts);
+    }
     let Some(id) = id else {
         conn.close(2u32.into(), "В комнате нет мест".as_bytes());
         return;
@@ -442,13 +450,19 @@ impl CoopManager {
                 } else if path.exists(){std::fs::remove_file(path)?;}
             }
         }
-        if accept {
+        let learn = if accept {
             member.info.pending = false;
+            room.network.clone().map(|net| (net, room.contacts()))
         } else {
             if let Some(conn) = &member.conn {
                 conn.close(1u32.into(), "Хозяин отключил вас от комнаты".as_bytes());
             }
             room.members.remove(&id);
+            None
+        };
+        drop(room);
+        if let Some((net, contacts)) = learn {
+            let _ = net.learn(contacts);
         }
         Ok(())
     }
@@ -540,9 +554,11 @@ impl CoopManager {
 
         let peers = Arc::new(AtomicUsize::new(0));
         let room = Arc::new(std::sync::Mutex::new(Room { port:target_port, name: clean_name.clone(), max: max_players.clamp(2, 16), approval, pack, ..Room::default() }));
-        let addr=self.network_for(&endpoint.id().to_string(),true).await?.map(|n|n.addr());
+        let network = self.network_for(&endpoint.id().to_string(), true).await?;
+        let addr = network.as_ref().map(NetworkRoom::addr);
         {
             let mut r=room.lock().unwrap();
+            r.network = network;
             r.approved_dir=self.dir.as_ref().map(|d|d.join("networks").join(endpoint.id().to_string()).join("approved"));
             let id=r.add(&player_name,true,false,None);
             r.members.get_mut(&id).unwrap().addr=addr;
@@ -662,7 +678,8 @@ impl CoopManager {
         })??;
 
         let (mut control_send, mut control_recv) = conn.open_bi().await?;
-        let addr=self.network_for(&payload.addr.id.to_string(),true).await?.map(|n|n.addr());
+        let network = self.network_for(&payload.addr.id.to_string(), true).await?;
+        let addr = network.as_ref().map(NetworkRoom::addr);
         let hello = serde_json::to_string(&Hello { addr, name: player_name, skin: self.avatar.lock().unwrap().clone() })? + "\n";
         control_send.write_all(&[CONTROL]).await?;
         control_send.write_all(hello.as_bytes()).await?;
@@ -675,12 +692,19 @@ impl CoopManager {
             });
         };
         let room = Arc::new(std::sync::Mutex::new(Room::default()));
-        let roster = Arc::new(std::sync::Mutex::new(serde_json::from_str::<RoomUpdate>(&first)?));
+        let first_update = serde_json::from_str::<RoomUpdate>(&first)?;
+        if let Some(net) = &network {
+            let _ = net.learn(first_update.contacts.clone());
+        }
+        let roster = Arc::new(std::sync::Mutex::new(first_update));
         {
-            let (roster, mut recv) = (roster.clone(), control_recv);
+            let (roster, mut recv, net) = (roster.clone(), control_recv, network);
             tokio::spawn(async move {
                 while let Ok(line) = read_line(&mut recv).await {
                     if let Ok(mut update) = serde_json::from_str::<RoomUpdate>(&line) {
+                        if let Some(net) = &net {
+                            let _ = net.learn(update.contacts.clone());
+                        }
                         let mut roster = roster.lock().unwrap();
                         let mut skins = std::mem::take(&mut roster.skins);
                         skins.append(&mut update.skins);
@@ -881,13 +905,26 @@ async fn chat_survives_host_disconnect() {
     host.stop(&sink()).await;
     host.disconnect_network(&key).await;
     a.broadcast("Hello").await.unwrap();
+    assert_eq!(a.snapshot()["messages"][0]["delivered"], true);
     assert_eq!(b.snapshot()["messages"][0]["text"],"Hello");
     assert_eq!(b.snapshot()["messages"][0]["name"],"A");
+    assert_eq!(b.snapshot()["messages"][0]["delivered"], true);
     assert!(a.broadcast(&"x".repeat(2049)).await.is_err());
     first.disconnect_network(&key).await;
     let again=first.network_for(&key,true).await.unwrap().unwrap();
     assert_eq!(a.addr().id,again.addr().id);
     assert_eq!(again.snapshot()["members"].as_array().unwrap().len(),2);
+    // Solo host can still write in chat and gets delivered=false when no peers are online.
+    let solo = CoopManager::with_dir(dir.path().join("solo"));
+    let st = solo.start_host(sink(), 0, "Solo".into(), "S".into(), 4, false, None, None).await.unwrap();
+    let solo_net = solo.network_for(st.room_key.as_deref().unwrap(), false).await.unwrap().unwrap();
+    solo_net.broadcast("Solo note").await.unwrap();
+    let solo_msgs = solo_net.snapshot()["messages"].as_array().unwrap().clone();
+    assert_eq!(solo_msgs.len(), 1);
+    assert_eq!(solo_msgs[0]["text"], "Solo note");
+    assert_eq!(solo_msgs[0]["mine"], true);
+    assert_eq!(solo_msgs[0]["delivered"], false);
+    solo.stop(&sink()).await;
 }
 
 #[tokio::test]

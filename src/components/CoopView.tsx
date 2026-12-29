@@ -40,6 +40,7 @@ interface Props {
   t: LocaleStrings;
   statuses: Statuses;
   networks?: Record<string, Network>;
+  onNetwork?: (key: string, data?: Network) => void;
   online: boolean;
   setOnline: (value: boolean) => void;
   lanPorts: LanPorts;
@@ -103,7 +104,7 @@ function History({ lang, roomKey, online = [] }: { lang: LanguageCode; roomKey?:
 export const CoopView: React.FC<Props> = ({
   t,
   lang,
-  statuses, networks = {}, online, setOnline, transfer,
+  statuses, networks = {}, onNetwork, online, setOnline, transfer,
   lanPorts,
   activeInstance,
   instances = activeInstance ? [activeInstance] : [],
@@ -521,7 +522,7 @@ export const CoopView: React.FC<Props> = ({
                       </button>
                     )}
                   </div>
-                  {hosting && status.roomKey && <LivePort key={status.roomKey} port={status.targetPort ?? 0}
+                  {hosting && status.roomKey && <LivePort key={"port:" + status.roomKey} port={status.targetPort ?? 0}
                     manual={myRoom?.manualPort} busy={busy} apply={manualPort=>run(async()=>{
                       const room = myRoom && {...myRoom, manualPort};
                       if (room) saveRooms(saveHostedRoom(room));
@@ -529,7 +530,7 @@ export const CoopView: React.FC<Props> = ({
                       onStatusChanged(isTauri() ? await invoke<CoopStatus>("coop_port", {key:status.roomKey,port}) : {...status,targetPort:port});
                     })}/>}
                   {hosting && status.roomKey && (sharedInstance || status.offer) &&
-                    <HostPack key={status.roomKey} roomKey={status.roomKey} instance={sharedInstance} offer={status.offer}/>}
+                    <HostPack key={"pack:" + status.roomKey} roomKey={status.roomKey} instance={sharedInstance} offer={status.offer}/>}
                   {!hosting && status.targetPort === 0 && <p className="text-white/60">{tr("Мир пока не подключён")}</p>}
                   {!hosting && (status.targetPort !== 0 || me?.pending) && (
                     <div className="flex items-center flex-wrap gap-2 text-white/70">
@@ -562,7 +563,7 @@ export const CoopView: React.FC<Props> = ({
                   </p>
                 </section>
                 {!hosting && !me?.pending && status.roomKey && transfer &&
-                  <GuestPack key={status.roomKey} roomKey={status.roomKey} offer={status.offer} transfer={transfer}/>}
+                  <GuestPack key={"guest:" + status.roomKey} roomKey={status.roomKey} offer={status.offer} transfer={transfer}/>}
                 <section className={card}>
                   <strong>
                     {tr("Игроки")} {players.filter((p) => !p.pending).length} {tr("из")} {status.maxPlayers}
@@ -597,7 +598,7 @@ export const CoopView: React.FC<Props> = ({
                   <History lang={lang} roomKey={status.roomKey} online={players} />
                 </section>
                 {network && network.key === status.roomKey && !me?.pending &&
-                  <NetworkPanel key={network.key} network={network} activeNames={players.map(p=>p.name)}/>}
+                  <NetworkPanel key={"network:" + network.key} network={network} activeNames={players.map(p=>p.name)} onUpdate={onNetwork}/>}
                 {!status.offer && roomDiff && roomDiff.changes.length > 0 && status.pack && (
                   <section className={card + " border-amber-400/40"}>
                     <strong>{tr("Ваша сборка отличается от сборки хозяина")}</strong>
@@ -615,7 +616,7 @@ export const CoopView: React.FC<Props> = ({
               <p className="text-white/60">
                 {online ? tr("Нет связи с сетью. Чат работает, если кто-то из участников в сети.") : tr("Включите «В сети», чтобы подключиться.")}
               </p>
-              {network && <NetworkPanel key={network.key} network={network} activeNames={[]}/>}
+              {network && <NetworkPanel key={"network:" + network.key} network={network} activeNames={[]} onUpdate={onNetwork}/>}
               <History lang={lang} roomKey={current.key} />
             </section>}
             {!entries.length && (

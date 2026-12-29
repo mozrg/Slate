@@ -179,3 +179,61 @@ test("A network takes the port of its own instance, and a manual port wins", () 
   // Ports saved by older versions are stale and must not block detection.
   expect(roomPort({ ...room, port: 1234 } as typeof room, {})).toBe(0);
 });
+
+test("Host and guest network views keep sibling keys unique and render chat without clipping", () => {
+  storage();
+  saveHostedRoom({ id: "one", name: "Pack One", key: "room", places: 8, approval: false, instanceId: "inst-1" });
+  const errors: string[] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  };
+  try {
+    const inst = { id: "inst-1", name: "Pack One", mcVersion: "1.20.1" } as Instance;
+    const net = {
+      key: "room",
+      members: [],
+      messages: [{ id: 1, name: "", mine: true, text: "hello", time: 100, delivered: false }],
+    };
+    const hostHtml = renderToStaticMarkup(
+      <CoopView
+        {...view}
+        activeInstance={inst}
+        instances={[inst]}
+        statuses={{ room: { ...status, mode: "host", selfId: 1, targetPort: 0 } }}
+        networks={{ room: net }}
+      />,
+    );
+    expect(hostHtml.match(/Порт Minecraft/g)).toHaveLength(1);
+    expect(hostHtml).toContain("Поделиться сборкой");
+    expect(hostHtml).toContain("только у вас");
+    expect(hostHtml).toContain("px-1.5 pb-1.5");
+    expect(hostHtml).toContain("-mx-1.5");
+
+    const transfer = { job: null, progress: null, start: async () => {}, stop: async () => {} };
+    const guestHtml = renderToStaticMarkup(
+      <CoopView
+        {...view}
+        playerName="Guest"
+        activeInstance={inst}
+        instances={[inst]}
+        transfer={transfer}
+        statuses={{
+          room: {
+            ...status,
+            mode: "guest",
+            players: [
+              { ...player, id: 1, pending: false, host: true },
+              { ...player, pending: false },
+            ],
+          },
+        }}
+        networks={{ room: { key: "room", members: [], messages: [] } }}
+      />,
+    );
+    expect(guestHtml).toContain("Чат сети");
+    expect(errors.filter((e) => /same key/i.test(e))).toEqual([]);
+  } finally {
+    console.error = origError;
+  }
+});

@@ -846,7 +846,7 @@ export const App: React.FC = () => {
 
           {activePage === "coop" && (
             <CoopView
-              key="coop" networks={networks} online={online} setOnline={setOnline} transfer={transfer}
+              key="coop" networks={networks} onNetwork={updateNetwork} online={online} setOnline={setOnline} transfer={transfer}
               instances={instances}
               lang={lang}
               t={t}

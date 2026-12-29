@@ -27,12 +27,12 @@ struct State {
     sequence: u64,
 }
 impl State {
-    fn push(&mut self, from: &str, text: &str, mine: bool) {
+    fn push(&mut self, from: &str, text: &str, mine: bool, delivered: bool) {
         self.sequence += 1;
         if self.messages.len() >= 100 {
             self.messages.pop_front();
         }
-        self.messages.push_back(json!({"id":self.sequence,"name":from,"text":text,"mine":mine,"time":chrono::Utc::now().timestamp()}));
+        self.messages.push_back(json!({"id":self.sequence,"name":from,"text":text,"mine":mine,"delivered":delivered,"time":chrono::Utc::now().timestamp()}));
     }
 }
 #[derive(Clone)]
@@ -52,6 +52,8 @@ impl NetworkRoom {
             .alpns(vec![ALPN.to_vec()])
             .bind()
             .await?;
+        #[cfg(not(test))]
+        let _ = timeout(Duration::from_secs(3), ep.online()).await;
         let path = folder.join("members.json");
         let known = std::fs::read(&path)
             .ok()
@@ -78,7 +80,7 @@ impl NetworkRoom {
                             let name = s.known.get(&id).context("unknown member")?.name.clone();
                             s.seen.insert(id, Instant::now());
                             if !data.is_empty() {
-                                s.push(&name, &data, false);
+                                s.push(&name, &data, false, true);
                             }
                         }
                         tx.write_all(b"ok").await?;
@@ -98,14 +100,7 @@ impl NetworkRoom {
         })
     }
     pub fn addr(&self) -> EndpointAddr {
-        #[cfg(test)]
-        {
-            self.ep.addr()
-        }
-        #[cfg(not(test))]
-        {
-            EndpointAddr::new(self.ep.id())
-        }
+        self.ep.addr()
     }
     pub async fn close(self) {
         self.ep.close().await;
@@ -154,11 +149,7 @@ impl NetworkRoom {
         let results = join_all(peers.into_iter().map(|peer| async move {
             let id = peer.addr.id.to_string();
             let reply = timeout(Duration::from_secs(6), async {
-                #[cfg(test)]
-                let dest = peer.addr;
-                #[cfg(not(test))]
-                let dest = peer.addr.id;
-                let conn = self.ep.connect(dest, ALPN).await?;
+                let conn = self.ep.connect(peer.addr, ALPN).await?;
                 let (mut tx, mut rx) = conn.open_bi().await?;
                 tx.write_all(text.as_bytes()).await?;
                 tx.finish()?;
@@ -175,8 +166,8 @@ impl NetworkRoom {
         }))
         .await;
         if !text.is_empty() {
-            ensure!(results.contains(&true), "Нет участников в сети");
-            self.state.lock().unwrap().push("", text, true);
+            let delivered = results.contains(&true);
+            self.state.lock().unwrap().push("", text, true, delivered);
         }
         Ok(())
     }
@@ -196,12 +187,10 @@ pub async fn room_network(
             return Ok::<_, anyhow::Error>(Value::Null);
         }
         let network = coop
-            .network_for(&key, action == "resume")
+            .network_for(&key, action == "resume" || action == "send")
             .await?
             .context("Сеть недоступна")?;
-        if action != "resume" {
-            network.learn(coop.contacts(&key).await)?;
-        }
+        network.learn(coop.contacts(&key).await)?;
         if action == "send" {
             let text = text.context("empty")?;
             ensure!(!text.trim().is_empty());
