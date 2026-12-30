@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio::fs;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 
 #[derive(Debug, Clone)]
@@ -25,7 +25,8 @@ pub fn build_http_client() -> Result<Client> {
         .user_agent(format!("SlateLauncher/{} (https://github.com/mozrg/Slate)", crate::updater::CURRENT_VERSION))
         .pool_max_idle_per_host(32)
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(300))
+        .read_timeout(Duration::from_secs(30))
+        .tcp_keepalive(Duration::from_secs(15))
         .build()
         .context("Failed to initialize HTTP client")
 }
@@ -115,8 +116,59 @@ pub fn mod_transfer(paused: Option<bool>) -> u64 {
     MOD_BYTES.load(TransferOrder::Relaxed)
 }
 
-/// Report both the chunk length and bytes written in this attempt.
-/// A retry starts at zero, even when the previous stream was partially written.
+fn parse_content_range(header: &str) -> Option<(u64, Option<u64>)> {
+    let rest = header.trim();
+    if rest.len() < 6 || !rest[..6].eq_ignore_ascii_case("bytes ") {
+        return None;
+    }
+    let (range, total) = rest[6..].trim().split_once('/')?;
+    let (start, end) = range.split_once('-')?;
+    let start: u64 = start.trim().parse().ok()?;
+    let end: u64 = end.trim().parse().ok()?;
+    if start > end {
+        return None;
+    }
+    let total = match total.trim() {
+        "*" => None,
+        s => {
+            let t: u64 = s.parse().ok()?;
+            if end >= t {
+                return None;
+            }
+            Some(t)
+        }
+    };
+    Some((start, total))
+}
+
+fn parse_unsatisfied_range_total(header: &str) -> Option<u64> {
+    let rest = header.trim();
+    if rest.len() < 6 || !rest[..6].eq_ignore_ascii_case("bytes ") {
+        return None;
+    }
+    rest[6..].trim().strip_prefix("*/")?.trim().parse().ok()
+}
+
+fn strong_if_range(resp: &reqwest::Response) -> Option<String> {
+    if let Some(etag) = resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with("W/"))
+    {
+        return Some(etag.to_owned());
+    }
+    resp.headers()
+        .get(reqwest::header::LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// Report both the chunk length and total bytes written so far.
+/// Resumes interrupted streams via HTTP Range when the server supports it.
 pub async fn download_with_progress(
     client: &Client,
     url: &str,
@@ -128,19 +180,144 @@ pub async fn download_with_progress(
         fs::create_dir_all(parent).await?;
     }
 
+    const MAX_ATTEMPTS: usize = 16;
+    const MAX_STALLS: usize = 4;
+
+    let tmp_path = dest.with_extension(format!("part.{}", uuid::Uuid::new_v4().simple()));
+    let mut written = 0u64;
+    let mut expected_total: Option<u64> = None;
+    let mut validator: Option<String> = None;
+    let mut stalls = 0usize;
     let mut last_err = None;
-    for attempt in 0..3 {
+
+    for _attempt in 0..MAX_ATTEMPTS {
         wait_for_resume().await;
-        let res = client.get(url).send().await;
+        let before = written;
+        let mut req = client
+            .get(url)
+            .header(reqwest::header::ACCEPT_ENCODING, "identity");
+        if written > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={written}-"));
+            if let Some(ref v) = validator {
+                req = req.header(reqwest::header::IF_RANGE, v);
+            }
+        }
+
+        let res = req.send().await;
+        let mut complete = false;
+        let mut reset_file = false;
+
         match res {
-            Ok(resp) if resp.status().is_success() => {
-                let tmp_path =
-                    dest.with_extension(format!("part.{}", uuid::Uuid::new_v4().simple()));
+            Ok(resp) if resp.status() == reqwest::StatusCode::PARTIAL_CONTENT && written > 0 => {
+                let cr = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(parse_content_range);
+                match cr {
+                    Some((start, total))
+                        if start == written
+                            && expected_total.is_none_or(|exp| total.is_none_or(|t| t == exp)) =>
+                    {
+                        if let Some(t) = total {
+                            expected_total = Some(t);
+                        }
+                        if validator.is_none() {
+                            validator = strong_if_range(&resp);
+                        }
+                        let chunk_expected = resp.content_length();
+                        let mut file = fs::OpenOptions::new()
+                            .write(true)
+                            .open(&tmp_path)
+                            .await?;
+                        file.set_len(written).await?;
+                        file.seek(std::io::SeekFrom::Start(written)).await?;
+
+                        let mut stream = resp.bytes_stream();
+                        let mut stream_err = None;
+                        while let Some(chunk_res) = stream.next().await {
+                            match chunk_res {
+                                Ok(chunk) => {
+                                    wait_for_resume().await;
+                                    if MOD_QUEUE.try_with(|v| *v).unwrap_or_default() {
+                                        MOD_BYTES.fetch_add(chunk.len() as u64, TransferOrder::Relaxed);
+                                    }
+                                    if let Err(e) = file.write_all(&chunk).await {
+                                        stream_err = Some(anyhow!("Write error: {}", e));
+                                        break;
+                                    }
+                                    let len = chunk.len() as u64;
+                                    written += len;
+                                    progress(len, written);
+                                }
+                                Err(e) => {
+                                    stream_err = Some(anyhow!("Stream error: {}", e));
+                                    break;
+                                }
+                            }
+                        }
+                        let _ = file.flush().await;
+                        drop(file);
+
+                        let chunk_written = written - before;
+                        if let Some(e) = stream_err {
+                            last_err = Some(e);
+                        } else if chunk_expected.is_some_and(|exp| chunk_written < exp) {
+                            last_err = Some(anyhow!(
+                                "Incomplete chunk for {} ({} / {} bytes)",
+                                url,
+                                chunk_written,
+                                chunk_expected.unwrap_or(0)
+                            ));
+                        } else if let Some(total) = expected_total {
+                            if written < total {
+                                last_err = Some(anyhow!(
+                                    "Incomplete stream for {} ({} / {} bytes)",
+                                    url,
+                                    written,
+                                    total
+                                ));
+                            } else if written > total {
+                                last_err = Some(anyhow!(
+                                    "Oversized stream for {} ({} / {} bytes)",
+                                    url,
+                                    written,
+                                    total
+                                ));
+                                reset_file = true;
+                            } else {
+                                complete = true;
+                            }
+                        } else {
+                            complete = true;
+                        }
+                    }
+                    _ => {
+                        last_err = Some(anyhow!("Invalid Content-Range for {}", url));
+                        reset_file = true;
+                    }
+                }
+            }
+            Ok(resp) if resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && written > 0 => {
+                let total = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(parse_unsatisfied_range_total);
+                if total == Some(written) {
+                    expected_total = total;
+                    complete = true;
+                } else {
+                    last_err = Some(anyhow!("HTTP 416 for {}", url));
+                    reset_file = true;
+                }
+            }
+            Ok(resp) if resp.status().is_success() && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT => {
+                expected_total = resp.content_length();
+                validator = strong_if_range(&resp);
+                written = 0;
                 let mut file = fs::File::create(&tmp_path).await?;
                 let mut stream = resp.bytes_stream();
-                let mut hasher = Sha1::new();
-                let mut written = 0u64;
-
                 let mut stream_err = None;
                 while let Some(chunk_res) = stream.next().await {
                     match chunk_res {
@@ -148,9 +325,6 @@ pub async fn download_with_progress(
                             wait_for_resume().await;
                             if MOD_QUEUE.try_with(|v| *v).unwrap_or_default() {
                                 MOD_BYTES.fetch_add(chunk.len() as u64, TransferOrder::Relaxed);
-                            }
-                            if expected_sha1.is_some() {
-                                hasher.update(&chunk);
                             }
                             if let Err(e) = file.write_all(&chunk).await {
                                 stream_err = Some(anyhow!("Write error: {}", e));
@@ -166,48 +340,97 @@ pub async fn download_with_progress(
                         }
                     }
                 }
-
-                if let Some(e) = stream_err {
-                    let _ = fs::remove_file(&tmp_path).await;
-                    last_err = Some(e);
-                    tokio::time::sleep(Duration::from_millis(300 * (attempt + 1) as u64)).await;
-                    continue;
-                }
-
-                file.flush().await?;
+                let _ = file.flush().await;
                 drop(file);
 
-                if let Some(expected) = expected_sha1 {
-                    let actual = hex::encode(hasher.finalize());
-                    if !actual.eq_ignore_ascii_case(expected) {
-                        let _ = fs::remove_file(&tmp_path).await;
+                if let Some(e) = stream_err {
+                    last_err = Some(e);
+                } else if let Some(total) = expected_total {
+                    if written < total {
                         last_err = Some(anyhow!(
-                            "SHA-1 mismatch for {}: expected {}, got {}",
+                            "Incomplete stream for {} ({} / {} bytes)",
                             url,
-                            expected,
-                            actual
+                            written,
+                            total
                         ));
-                        tokio::time::sleep(Duration::from_millis(300 * (attempt + 1) as u64)).await;
-                        continue;
+                    } else if written > total {
+                        last_err = Some(anyhow!(
+                            "Oversized stream for {} ({} / {} bytes)",
+                            url,
+                            written,
+                            total
+                        ));
+                        reset_file = true;
+                    } else {
+                        complete = true;
                     }
+                } else {
+                    complete = true;
                 }
+            }
+            Ok(resp) => {
+                let status = resp.status();
+                last_err = Some(anyhow!("HTTP {} for {}", status, url));
+                let non_retryable = status.is_client_error()
+                    && status != reqwest::StatusCode::REQUEST_TIMEOUT
+                    && status != reqwest::StatusCode::TOO_MANY_REQUESTS;
+                if non_retryable && written > 0 {
+                    // Some proxies reject Range/If-Range with 400/403; retry cleanly from byte 0.
+                    reset_file = true;
+                } else if non_retryable {
+                    break;
+                }
+            }
+            Err(e) => {
+                last_err = Some(anyhow!("Request failed for {}: {}", url, e));
+            }
+        }
 
+        if complete {
+            if let Some(expected) = expected_sha1 {
+                let path = tmp_path.clone();
+                let exp = expected.to_owned();
+                let valid = tokio::task::spawn_blocking(move || verify_sha1_sync(&path, &exp))
+                    .await
+                    .unwrap_or(false);
+                if !valid {
+                    last_err = Some(anyhow!("SHA-1 mismatch for {}", url));
+                    reset_file = true;
+                }
+            }
+            if !reset_file {
                 if dest.exists() {
                     let _ = fs::remove_file(dest).await;
                 }
                 fs::rename(&tmp_path, dest).await?;
                 return Ok(written);
             }
-            Ok(resp) => {
-                last_err = Some(anyhow!("HTTP {} for {}", resp.status(), url));
-            }
-            Err(e) => {
-                last_err = Some(anyhow!("Request failed for {}: {}", url, e));
-            }
         }
-        tokio::time::sleep(Duration::from_millis(350 * (attempt + 1) as u64)).await;
+
+        if reset_file {
+            let _ = fs::remove_file(&tmp_path).await;
+            written = 0;
+            expected_total = None;
+            validator = None;
+            stalls += 1;
+        } else if written > before {
+            stalls = 0;
+        } else {
+            stalls += 1;
+        }
+
+        if stalls >= MAX_STALLS {
+            break;
+        }
+        let delay_ms = if stalls == 0 {
+            350
+        } else {
+            (400 * stalls as u64).min(2500)
+        };
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
     }
 
+    let _ = fs::remove_file(&tmp_path).await;
     Err(last_err.unwrap_or_else(|| anyhow!("Failed to download {}", url)))
 }
 
@@ -415,4 +638,165 @@ async fn pause_is_scoped_to_one_batch() {
         })
         .await;
     PAUSES.lock().unwrap().remove("test");
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[test]
+    fn parses_content_range_headers() {
+        assert_eq!(parse_content_range("bytes 100-199/200"), Some((100, Some(200))));
+        assert_eq!(parse_content_range("BYTES 0-0/1"), Some((0, Some(1))));
+        assert_eq!(parse_content_range("bytes 50-99/*"), Some((50, None)));
+        assert_eq!(parse_content_range("bytes 100-99/200"), None);
+        assert_eq!(parse_content_range("bytes 100-200/200"), None);
+        assert_eq!(parse_unsatisfied_range_total("bytes */256"), Some(256));
+        assert_eq!(parse_unsatisfied_range_total("bytes 0-10/256"), None);
+    }
+
+    async fn read_request_headers(stream: &mut tokio::net::TcpStream) -> String {
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 1024];
+        loop {
+            let n = stream.read(&mut tmp).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    }
+
+    #[tokio::test]
+    async fn resumes_after_repeated_stream_drops_and_verifies_sha1() {
+        let payload: Vec<u8> = (0..131_072usize).map(|i| (i * 31 % 251) as u8).collect();
+        let expected_sha1 = hex::encode(Sha1::digest(&payload));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let data = payload.clone();
+        let server = tokio::spawn(async move {
+            let mut requests = 0usize;
+            while let Ok((mut sock, _)) = listener.accept().await {
+                requests += 1;
+                let req = read_request_headers(&mut sock).await;
+                let lower = req.to_ascii_lowercase();
+                assert!(lower.contains("accept-encoding: identity"));
+
+                let start = req
+                    .lines()
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        if k.eq_ignore_ascii_case("range") {
+                            v.trim().strip_prefix("bytes=")?.strip_suffix('-')?.parse::<usize>().ok()
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or(0);
+
+                if start > 0 {
+                    assert!(req.lines().any(|l| {
+                        l.split_once(':').is_some_and(|(k, v)| {
+                            k.eq_ignore_ascii_case("if-range") && v.trim() == "\"v1\""
+                        })
+                    }));
+                }
+
+                // Cut each response after 24 KiB to force >5 mid-stream EOFs.
+                let chunk_end = (start + 24 * 1024).min(data.len());
+                let header = if start == 0 {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                        data.len()
+                    )
+                } else {
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                        data.len() - start,
+                        start,
+                        data.len() - 1,
+                        data.len()
+                    )
+                };
+                let _ = sock.write_all(header.as_bytes()).await;
+                let _ = sock.write_all(&data[start..chunk_end]).await;
+                let _ = sock.flush().await;
+                drop(sock);
+                if chunk_end == data.len() {
+                    break;
+                }
+            }
+            requests
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("payload.bin");
+        let client = build_http_client().unwrap();
+        let mut peaks = Vec::new();
+        let size = download_with_progress(
+            &client,
+            &format!("http://{addr}/payload.bin"),
+            &dest,
+            Some(&expected_sha1),
+            |_, cur| peaks.push(cur),
+        )
+        .await
+        .unwrap();
+
+        let total_requests = server.await.unwrap();
+        assert!(total_requests >= 6);
+        assert_eq!(size, payload.len() as u64);
+        assert_eq!(std::fs::read(&dest).unwrap(), payload);
+        assert!(peaks.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[tokio::test]
+    async fn restarts_when_server_ignores_range_with_200_ok() {
+        let payload: Vec<u8> = (0..40_000usize).map(|i| (i * 17 % 253) as u8).collect();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let data = payload.clone();
+        let server = tokio::spawn(async move {
+            for attempt in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let _ = read_request_headers(&mut sock).await;
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    data.len()
+                );
+                let _ = sock.write_all(header.as_bytes()).await;
+                if attempt == 0 {
+                    // Truncate first response; second response sends full 200 OK.
+                    let _ = sock.write_all(&data[..10_000]).await;
+                } else {
+                    let _ = sock.write_all(&data).await;
+                }
+                let _ = sock.flush().await;
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("full.bin");
+        let client = build_http_client().unwrap();
+        let size = download_with_progress(
+            &client,
+            &format!("http://{addr}/full.bin"),
+            &dest,
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert_eq!(size, payload.len() as u64);
+        assert_eq!(std::fs::read(&dest).unwrap(), payload);
+    }
 }

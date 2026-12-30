@@ -46,18 +46,41 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
     parse_semver(latest) > parse_semver(current)
 }
 
-pub async fn check_for_updates(client: &Client) -> Result<UpdateInfo> {
+async fn fetch_latest_release(client: &Client) -> Result<Option<GhRelease>> {
     let url = format!(
         "https://api.github.com/repos/{}/releases/latest",
         GITHUB_REPO
     );
-    let resp = client
-        .get(&url)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await?;
+    let mut last_err = None;
+    for attempt in 0..3 {
+        let res = client
+            .get(&url)
+            .header("Accept", "application/vnd.github+json")
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .send()
+            .await;
+        match res {
+            Ok(resp) if resp.status().as_u16() == 404 => return Ok(None),
+            Ok(resp) if resp.status().is_success() => match resp.json::<GhRelease>().await {
+                Ok(rel) => return Ok(Some(rel)),
+                Err(e) => last_err = Some(anyhow!("Failed to read release info: {}", e)),
+            },
+            Ok(resp) => {
+                let status = resp.status();
+                last_err = Some(anyhow!("GitHub API HTTP {}", status));
+                if status.is_client_error() && status.as_u16() != 429 && status.as_u16() != 408 {
+                    break;
+                }
+            }
+            Err(e) => last_err = Some(e.into()),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(400 * (attempt + 1) as u64)).await;
+    }
+    Err(last_err.unwrap_or_else(|| anyhow!("Failed to fetch latest release")))
+}
 
-    if resp.status().as_u16() == 404 {
+pub async fn check_for_updates(client: &Client) -> Result<UpdateInfo> {
+    let Some(rel) = fetch_latest_release(client).await? else {
         return Ok(UpdateInfo {
             current_version: CURRENT_VERSION.to_string(),
             latest_version: CURRENT_VERSION.to_string(),
@@ -70,9 +93,8 @@ pub async fn check_for_updates(client: &Client) -> Result<UpdateInfo> {
             asset_name: None,
             asset_size: 0,
         });
-    }
+    };
 
-    let rel: GhRelease = resp.error_for_status()?.json().await?;
     let latest_clean = rel
         .tag_name
         .trim()
@@ -132,15 +154,9 @@ pub async fn download_and_install_update(
     version: &str,
 ) -> Result<()> {
     // Resolve the asset from GitHub again. Never execute a URL supplied by the UI.
-    let release: GhRelease = client
-        .get(format!(
-            "https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-        ))
-        .send()
+    let release = fetch_latest_release(client)
         .await?
-        .error_for_status()?
-        .json()
-        .await?;
+        .ok_or_else(|| anyhow!("No releases published yet"))?;
     anyhow::ensure!(
         release.tag_name == format!("v{version}") && is_newer_version(version, CURRENT_VERSION),
         "Release changed. Check for updates again."
